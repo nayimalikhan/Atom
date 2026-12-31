@@ -9,6 +9,7 @@ from pathlib import Path
 from .settings import Settings
 
 MAX_BYTES = 200_000
+BETWEEN = "\n\n---\n\n"  # separates results that are judged private one by one
 
 
 class ToolError(Exception):
@@ -25,6 +26,9 @@ class Tool:
     check: Callable[[dict, str], bool]  # looks at the real result afterwards
     preview: Callable[[dict], str] = lambda args: ""
     fingerprint: Callable[[dict], str] = lambda args: ""  # what the owner saw when asked
+    outside: bool = False  # the result contains words written by other people
+    noun: str = ""  # what it acts on, when no argument names it in plain words
+    safe: bool = False  # harmless even if outside words asked for it, such as an unsent draft
 
     @property
     def schema(self) -> dict:
@@ -34,6 +38,12 @@ class Tool:
             "required": list(self.params),
             "additionalProperties": False,
         }
+
+    def target(self, args) -> str:
+        """What this is about, in the owner's words."""
+        if self.noun or not isinstance(args, dict):
+            return self.noun
+        return next((str(args[k])[:200] for k in ("name", "title", "subject", "text", "message", "query") if args.get(k)), "")
 
     def accepts(self, args) -> bool:
         return isinstance(args, dict) and set(args) == set(self.params) and all(isinstance(v, str) for v in args.values())

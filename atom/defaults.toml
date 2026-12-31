@@ -15,6 +15,24 @@ folder = "~/Atom"    # the only folder Atom can touch
 "files.save" = "tell"
 "files.replace" = "ask"
 "files.delete" = "confirm"
+"memory.facts" = "tell"
+"memory.habits" = "ask"      # changing how Atom behaves
+"memory.forget" = "ask"
+"list.change" = "tell"
+"mail.read" = "go"
+"mail.draft" = "go"
+"mail.archive" = "tell"      # newsletters only
+"mail.send" = "ask"
+"mail.send_new" = "confirm"  # the first message to someone new
+"calendar.read" = "go"
+"calendar.add" = "tell"      # with no other guests
+"calendar.invite" = "ask"
+"calendar.move" = "ask"
+"calendar.answer" = "ask"
+"calendar.cancel" = "confirm"
+"channels.read" = "go"
+"flows.read" = "go"
+"flows.instruct" = "ask"
 
 [monthly_usd]
 # Monthly limits for paid AI, in US dollars before tax. 0 means paid AI stays off until you choose a limit.

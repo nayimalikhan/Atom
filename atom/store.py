@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -25,14 +26,31 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE TABLE IF NOT EXISTS spending (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, month TEXT NOT NULL, model TEXT NOT NULL,
   usd REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS memories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+  source TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER);
+CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, text TEXT NOT NULL, due REAL, source TEXT NOT NULL,
+  private INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open', reminded INTEGER NOT NULL DEFAULT 0,
+  done_at REAL);
 """
+
+
+class OneAtATime(sqlite3.Connection):
+    """Lookups run in the background, so writes from different threads must take turns."""
+
+    turn = threading.RLock()
+
+    def execute(self, *args):
+        with self.turn:
+            return super().execute(*args)
 
 
 class Store:
     def __init__(self, path: Path):
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         os.chmod(path, 0o600)
-        self.db = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False)
+        self.db = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False, factory=OneAtATime)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self._bring_up_to_date()
@@ -57,6 +75,14 @@ class Store:
     def stopped(self) -> bool:
         return bool(self._rows("SELECT 1 FROM state WHERE key='stopped' AND value='1'"))
 
+    def note(self, key: str, value: str | None = None) -> str | None:
+        """Small facts Atom keeps for itself, such as when it last looked at something."""
+        if value is not None:
+            self.db.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (f"note:{key}", value))
+            return value
+        rows = self._rows("SELECT value FROM state WHERE key=?", f"note:{key}")
+        return rows[0]["value"] if rows else None
+
     def set_stopped(self, stopped: bool) -> None:
         self.db.execute("INSERT OR REPLACE INTO state VALUES ('stopped', ?)", ("1" if stopped else "0",))
         self.log("stop switch", "on" if stopped else "off", {})
@@ -64,7 +90,7 @@ class Store:
     # Conversation
     def add_message(self, role, text, private=False, brain=None, task=None, ack_ms=None, first_ms=None,
                     record=None) -> int:
-        """`role` is user, atom, or note for a problem Atom reported, which AI never sees."""
+        """`role` is user, atom, notice for a reminder or report, or note for a problem, which AI never sees."""
         return self.db.execute(
             "INSERT INTO messages (at, role, text, private, brain, task, ack_ms, first_ms, record) "
             "VALUES (?,?,?,?,?,?,?,?,?)",

@@ -9,10 +9,28 @@ import re
 SAVING = r"(?:sav|creat|updat|replac|chang|edit|add|renam)(?:ed|ing)|written|overwritten"
 DELETING = r"(?:delet|eras)(?:ed|ing)|gone|trashed"
 EITHER = r"remov(?:ed|ing)"
-ACTS = f"{SAVING}|{DELETING}|{EITHER}"
+KEEPING = r"remembered|noted|forgotten|finished|ticked"
+SENDING = r"sent|sending|archiv(?:ed|ing)|unsubscribed"
+PLANNING = r"(?:schedul|book|mov|invit|cancell|accept|declin)(?:ed|ing)"
+ACTS = f"{SAVING}|{DELETING}|{EITHER}|{KEEPING}|{SENDING}|{PLANNING}"
 # What each tool's real "done" allows Atom to say.
-MEANS = {"save_file": f"{SAVING}|{EITHER}", "delete_file": f"{DELETING}|{EITHER}"}
-SAID_AS = {"save_file": ("Saved", "save"), "delete_file": ("Deleted", "delete")}
+MEANS = {
+    "save_file": f"{SAVING}|{EITHER}", "delete_file": f"{DELETING}|{EITHER}",
+    "remember": f"{SAVING}|remembered|noted", "forget": f"{DELETING}|{EITHER}|forgotten",
+    "add_to_list": f"{SAVING}|noted|scheduled", "finish_item": f"{EITHER}|{SAVING}|finished|ticked",
+    "draft_email": f"{SAVING}", "send_draft": "sent|sending", "archive_newsletter": f"archiv(?:ed|ing)|{EITHER}",
+    "add_event": f"{SAVING}|(?:schedul|book|invit)(?:ed|ing)", "change_event": f"{SAVING}|(?:mov|schedul)(?:ed|ing)",
+    "cancel_event": f"cancell(?:ed|ing)|{DELETING}|{EITHER}", "answer_invite": f"(?:accept|declin)(?:ed|ing)|{SENDING}",
+    "tell_admin_agent": "sent|sending",
+}
+SAID_AS = {
+    "save_file": ("Saved", "save"), "delete_file": ("Deleted", "delete"), "remember": ("Remembered:", "remember this:"),
+    "forget": ("Forgot", "forget"), "add_to_list": ("Added to your list:", "add this to your list:"),
+    "finish_item": ("Ticked off", "tick off"), "draft_email": ("Drafted", "draft"), "send_draft": ("Sent", "send"),
+    "archive_newsletter": ("Archived", "archive"), "add_event": ("Added", "add"), "change_event": ("Moved", "move"),
+    "cancel_event": ("Cancelled", "cancel"), "answer_invite": ("Answered", "answer"),
+    "tell_admin_agent": ("Told the Admin agent:", "tell the Admin agent:"),
+}
 
 _FLAGS = re.IGNORECASE
 _BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -20,6 +38,7 @@ _BREAK_KEPT = re.compile(r".+?(?:(?<=[.!?])\s+|\n+|$)|\n+", re.DOTALL)
 _NOT = re.compile(r"\b(?:not|no|nothing|never|none|cannot|without|before|until)\b|n[’']t\b", _FLAGS)
 _ASKING = re.compile(
     r"^\W*(?:do|does|shall|should|would|can|could|what|which|how|if|once|when|where|whether)\b", _FLAGS)
+_WRONG_WAY = re.compile(r"\b(?:say|type|reply|answer)\b.{0,25}\b(?:yes|go ahead|confirm)\b", _FLAGS)  # only the card counts
 _CARD = re.compile(r"\bwaiting (?:for|on) you|\bneeds? your (?:approval|yes|ok)\b|\bapproval card\b", _FLAGS)
 _DONE = re.compile(r"^\W*(?:(?:it[’']s|it is|that[’']s|all) )?(?:all )?done\b", _FLAGS)
 _PLAIN_CLAIM = re.compile(
@@ -27,26 +46,32 @@ _PLAIN_CLAIM = re.compile(
     rf"|(?:\bI(?:[’']ve|[’']m| have| am)?|(?:\b(?:it|that|they|files?|notes?|lists?)|\.\w{{2,4}}`?)"
     rf"(?:[’']s| has| have| is| was| are| were)(?: been)?)\s+"
     rf"(?:(?:now|just|already|successfully|been)\s+)*(?P<b>{ACTS})\b", _FLAGS)
+_OWN_CLAIM = re.compile(rf"\bI(?:[’']ve|[’']m| have| am)?\s+(?:(?:now|just|already|successfully)\s+)*(?P<a>{ACTS})\b(?P<b>)", _FLAGS)
 _ANY_CLAIM = re.compile(
     rf"\b(?P<a>{ACTS})\b|\bI(?:[’']ll| will| am going to|[’']m going to)\s+(?:\w+\s+)?"
-    r"(?P<b>save|create|update|replace|change|edit|add|rename|write|delete|erase|remove)\b", _FLAGS)
+    r"(?P<b>save|create|update|replace|change|edit|add|rename|write|delete|erase|remove|send|move|cancel|remember|archive)\b", _FLAGS)
 
 _WANTS_CHANGE = re.compile(
-    r"\b(?:delete|erase|remove|save|replace|overwrite|rename|get rid of|clear out|bin|trash)\b", _FLAGS)
-_LOOKING_BACK = re.compile(r"^\W*(?:what|which|did|have|has|when|where|why|who|was|were|is|are)\b", _FLAGS)
+    r"\b(?:delete|erase|remove|save|replace|overwrite|rename|get rid of|clear out|bin|trash|send|draft"
+    r"|archive|schedule|cancel|remind|remember|forget|invite|add|move|tick off)\b", _FLAGS)
+_QUESTION = re.compile(
+    r"^\W*(?:what|which|did|do|does|have|has|when|where|why|who|how|was|were|is|are|am|should|shall)\b", _FLAGS)
 _ASKS_FOR_YES = re.compile(
     r"(?:^|[.!?]\s+)(?:shall I|should I|do you want me to|would you like me to|are you sure|can you confirm)\b"
-    r"[^.!?\n]*\?", _FLAGS | re.MULTILINE)
+    r"[^!?\n]*\?|\b(?:did you want|want) me to (?:delete|remove|save|send|go ahead)\b[^!?\n]*\?", _FLAGS | re.MULTILINE)
 _NODS = re.compile(r"^\W*(?:ok|okay|understood|sure|noted|got it|all ?right|on it|will do|consider it)\b", _FLAGS)
 
 
 class Truth:
     """Judges one reply. `did` is the live list of (tool, target, status) from the permission gate."""
 
-    def __init__(self, asked: str, did: list):
-        self.did = did
-        self.looking_back = bool(_LOOKING_BACK.search(asked))
-        self.wants_change = not self.looking_back and bool(_WANTS_CHANGE.search(asked))
+    def __init__(self, asked: str, did: list, before: str = "", pending=()):
+        """`before` is the owner's previous message, which a short "yes, go on" still means.
+        `pending` lists the tools whose cards are still waiting, from this request or an earlier one."""
+        self.did, self.pending = did, set(pending)
+        self.looking_back = bool(_QUESTION.search(asked))
+        wanted = f"{asked} {before}" if len(asked) <= 25 else asked
+        self.wants_change = not self.looking_back and bool(_WANTS_CHANGE.search(wanted))
 
     def _tools(self, status: str) -> list[tuple[str, str]]:
         return [(tool, name) for tool, name, got in self.did if tool in MEANS and got.startswith(status)]
@@ -61,15 +86,29 @@ class Truth:
 
     def false_claim(self, sentence: str) -> bool:
         """Does this sentence say something happened that the record doesn't show?"""
-        if self.looking_back or _NOT.search(sentence):
-            return False
-        if _CARD.search(sentence):
-            return not self.waiting
+        def denied(claim) -> bool:  # "nothing was deleted" is honest, "it was deleted, so I cannot open it" is not
+            return bool(_NOT.search(sentence[:claim.start()] + claim[0][:-1]))
+
+        if _WRONG_WAY.search(sentence) and (self.waiting or self.pending):
+            return True
+        if card := _CARD.search(sentence):
+            return not (self.waiting or self.pending or denied(card))
+        if self.looking_back:  # it may describe earlier work, but never something whose card still waits
+            return any(re.fullmatch(MEANS[t], c["a"] or c["b"], _FLAGS) and t not in {d for d, _ in self._tools("done")}
+                       for t in self.pending if t in MEANS for c in _ANY_CLAIM.finditer(sentence) if not denied(c))
         if _ASKING.search(sentence):
             return False
-        if _DONE.search(sentence):
+        if done := _DONE.search(sentence):
+            if _NOT.search(sentence[done.end():]):
+                return False
             return self.waiting or not self.changed
-        for claim in (_ANY_CLAIM if self.wants_change else _PLAIN_CLAIM).finditer(sentence):
+        # After reading a file or an email, "it was updated on Monday" describes that, not Atom's own work.
+        read = any(tool not in MEANS and got.startswith("done") for tool, _, got in self.did)
+        pattern = _OWN_CLAIM if read and not (self.wants_change and not self.changed) else (
+            _ANY_CLAIM if self.wants_change else _PLAIN_CLAIM)
+        for claim in pattern.finditer(sentence):
+            if denied(claim):
+                continue
             word = claim["a"] or claim["b"]
             waiting = {tool for tool, _ in self._tools("waiting")}
             allowed = [MEANS[tool] for tool, _ in self._tools("done") if tool not in waiting]
@@ -90,11 +129,13 @@ class Truth:
 
     def facts(self) -> str:
         """What really happened, in Atom's own fixed words."""
-        parts = [f"{SAID_AS[tool][0]} {name}." for tool, name in self._tools("done")]
+        parts = [f"{SAID_AS[tool][0]} {name}".rstrip(".") + "." for tool, name in self._tools("done")]
         for tool, name in self._tools("waiting"):
-            parts.append(f"I need your yes on the card before I {SAID_AS[tool][1]} {name}. It isn't done yet.")
+            parts.append(f"I need your yes on the card before I {SAID_AS[tool][1]} {name}".rstrip(".") + ". It isn't done yet.")
         for tool, name in [*self._tools("failed"), *self._tools("refused")]:
-            parts.append(f"I couldn't {SAID_AS[tool][1]} {name}.")
+            parts.append(f"I couldn't {SAID_AS[tool][1]} {name}".rstrip(".") + ".")
+        if not parts and self.pending:
+            return "Nothing has changed yet. A card is still waiting for your yes."
         return " ".join(dict.fromkeys(parts)) or "I haven't saved, changed or deleted anything."
 
 

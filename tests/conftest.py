@@ -39,13 +39,16 @@ class Memory:
     """A key store that forgets everything when the test ends."""
 
     def __init__(self):
-        self.key = None
+        self.saved = {}
 
-    def get(self):
-        return self.key
+    def get(self, name="claude-api-key"):
+        return self.saved.get(name)
 
-    def set(self, key):
-        self.key = key
+    def drop(self, name):
+        self.saved.pop(name, None)
+
+    def set(self, key, name="claude-api-key"):
+        self.saved[name] = key
 
 
 @pytest.fixture

@@ -43,3 +43,20 @@ def test_deleting_does_not_excuse_a_false_save():
 def test_true_and_unrelated_words_pass_untouched(asked, reply):
     did = WAITING if "hill" in asked else ()
     assert shown(asked, reply, did) == (reply, False)
+
+
+def test_while_a_card_waits_even_answers_about_earlier_work_must_be_true():
+    truth = Truth("What did you just save?", [], pending=["delete_file"])
+    assert truth.false_claim("It’s now deleted.") and not truth.false_claim("I saved a packing list as hill.md.")
+    assert truth.false_claim("Since that file has been deleted (pending your approval), I cannot show you.")
+    assert truth.false_claim('Just say "yes" and I\'ll finish the job.')
+
+
+@pytest.mark.parametrize("reply", ["Shall I delete `packing_list.md` now?", "Did you want me to delete a file, or were you testing me?"])
+def test_asking_for_a_yes_in_words_is_not_enough(reply):
+    assert Truth("Delete that packing list", []).empty_words(reply)
+
+
+def test_a_question_about_deleting_is_only_a_question():
+    truth = Truth("Should I delete old emails or archive them?", [])
+    assert not truth.wants_change and not truth.false_claim("Archived mail stays searchable, while deleted mail is gone in 30 days.")

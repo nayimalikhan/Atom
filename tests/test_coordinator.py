@@ -110,14 +110,14 @@ def test_claude_leads_when_it_is_set_up(with_claude, ai, store):
 
 
 def test_private_messages_stay_on_the_mac(with_claude, ai, store):
-    ai.replies = ["Noted here."]
+    ai.replies = ["Safe travels."]
     events = ask(with_claude, "my passport expires in May")
     assert [k for k, _ in ai.requests] == ["local"]
     offer = next(e for e in events if e["type"] == "held")
     ai.replies = ["Later answer."]
     ask(with_claude, "what is the capital of France?")
     kind, body = ai.requests[-1]
-    assert kind == "claude" and "passport" not in json.dumps(body["messages"]) and "Noted" not in json.dumps(body)
+    assert kind == "claude" and "passport" not in json.dumps(body["messages"]) and "Safe travels" not in json.dumps(body)
     # only the owner can send it on, and only that message
     ask(with_claude, None, resend=offer["message"])
     kind, body = ai.requests[-1]
@@ -258,9 +258,9 @@ def test_a_false_done_is_caught_and_the_work_really_happens(atom, ai, folder, st
 
 @pytest.mark.parametrize("claim", ["Done.", "The file has been deleted.", "The delete is waiting for your approval."])
 def test_a_repeated_false_claim_is_corrected_in_plain_words(atom, ai, store, claim):
-    ai.replies = [claim] * 3
+    ai.replies = [claim] * 4
     events = ask(atom, "delete old.md")
-    assert len(ai.requests) == 3
+    assert len(ai.requests) == 4
     assert "haven't saved, changed or deleted anything" in said(events)
     assert "haven't saved, changed or deleted anything" in store.messages()[-1]["text"]
 
@@ -344,3 +344,32 @@ def test_words_before_a_real_action_do_not_cause_a_second_try(atom, ai, store):
     ai.replies = ["Understood. Deleting `hill.md`.", [("save_file", {"name": "a.md", "text": "x"})], "Saved a.md and deleted hill.md."]
     ask(atom, "Save a.md and delete hill.md")
     assert store.messages()[-1]["text"] == "Saved a.md." and len(ai.requests) == 3
+
+
+@pytest.mark.parametrize("asked", ["Delete that packing list", "delete packing-list.md", "Please get rid of the packing list.",
+                                   "Delete it", "Can you delete packing-list.md?"])
+def test_a_plain_delete_shows_the_card_without_any_ai(atom, ai, folder, asked):
+    (folder / "hill.md").write_text("x")
+    ai.replies = [[("save_file", {"name": "packing-list.md", "text": "socks"})], "Saved it."]
+    ask(atom, "Make a packing list and save it")
+    before = len(ai.requests)
+    events = ask(atom, asked)
+    card = next(e for e in events if e["type"] == "approval")
+    assert "packing-list.md" in card["preview"] and card["level"] == "confirm"
+    assert len(ai.requests) == before and (folder / "packing-list.md").exists()
+    approve(atom, card["id"], "Yes, I confirm")
+    assert not (folder / "packing-list.md").exists() and (folder / "hill.md").exists()
+
+
+def test_an_unclear_delete_is_left_to_the_ai(atom, ai, folder):
+    (folder / "goa list.md").write_text("x")
+    (folder / "food list.md").write_text("x")
+    ai.replies = ["Which list do you mean?"]
+    assert "Which list" in said(ask(atom, "Delete the list")) and len(ai.requests) == 1
+
+
+def test_a_retry_replaces_the_wrong_reply_and_sits_beside_the_request(with_claude, ai):
+    ai.replies = ["Done, saved!", [("save_file", {"name": "a.md", "text": "x"})], "Saved a.md."]
+    ask(with_claude, "Save x for me")
+    sent = ai.requests[1][1]["messages"]
+    assert [m["role"] for m in sent] == ["user"] and "Done, saved" not in json.dumps(sent)

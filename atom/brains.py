@@ -2,7 +2,7 @@
 
 A brain never acts. It returns what it would like done, and the coordinator takes that to the
 permission gate. To add another brain, write a class with the same `start`, and
-a session with `step`, `add_results`, `add_note` and `close`.
+a session with `step`, `add_results`, `retry` and `close`.
 """
 
 import asyncio
@@ -177,8 +177,13 @@ class LocalSession:
     async def close(self) -> None:
         pass
 
-    def add_note(self, text: str) -> None:
-        self.messages.append({"role": "user", "content": text})
+    def retry(self, note: str) -> None:
+        """Forget the last reply and ask again, with a note beside the owner's message."""
+        self.messages.pop()
+        if self.messages[-1]["role"] != "user":
+            self.messages.append({"role": "user", "content": note})
+        elif note not in self.messages[-1]["content"]:
+            self.messages[-1] = {"role": "user", "content": f"{self.messages[-1]['content']}\n\n{note}"}
 
     def add_results(self, results: list[tuple[Call, str, bool]]) -> None:
         self.messages += [{"role": "tool", "tool_call_id": c.id, "content": text} for c, text, _ in results]
@@ -272,8 +277,12 @@ class ClaudeSession:
     async def close(self) -> None:
         await self.client.close()
 
-    def add_note(self, text: str) -> None:
-        self.messages.append({"role": "user", "content": text})
+    def retry(self, note: str) -> None:
+        self.messages.pop()
+        said = self.messages[-1]["content"]
+        parts = [{"type": "text", "text": said}] if isinstance(said, str) else said
+        fresh = {"type": "text", "text": note}
+        self.messages[-1] = {"role": "user", "content": parts if fresh in parts else [*parts, fresh]}
 
     def add_results(self, results: list[tuple[Call, str, bool]]) -> None:
         self.messages.append({"role": "user", "content": [

@@ -10,10 +10,15 @@ from .privacy import hide_secrets
 from .settings import LEVELS, Settings
 from .store import Store
 from .tools import Tool, ToolError
+from .truth import MEANS
 
 PHRASE = "yes, i confirm"
 FORBIDDEN = ("payments.", "banking.", "passwords.", "security.")
-MINIMUM = {"files.replace": "ask", "files.delete": "confirm"}  # settings may tighten these, never loosen them
+MINIMUM = {
+    "files.replace": "ask", "files.delete": "confirm", "memory.habits": "ask", "memory.forget": "ask",
+    "mail.send": "ask", "mail.send_new": "confirm", "calendar.invite": "ask", "calendar.move": "ask",
+    "calendar.answer": "ask", "calendar.cancel": "confirm", "flows.instruct": "ask",
+}  # settings may tighten these, never loosen them
 
 
 @dataclass(frozen=True)
@@ -35,8 +40,12 @@ class Gate:
         chosen = self.settings["rules"].get(rule, "never")
         return max(chosen, MINIMUM.get(rule, "go"), key=LEVELS.index)
 
-    def request(self, name: str, args, task: str | None = None) -> Result:
-        """An AI, or anything else, asks for an action."""
+    def request(self, name: str, args, task: str | None = None, wary: bool = False) -> Result:
+        """An AI, or anything else, asks for an action.
+
+        `wary` means it has just read words from outside, such as an email. Those words might be trying to steer it,
+        so a change that would normally go ahead waits for the owner instead.
+        """
         tool = self.tools.get(name)
         if self.store.stopped:
             return self._refuse(name, "The stop switch is on.")
@@ -47,6 +56,8 @@ class Gate:
         try:
             rule = tool.rule(args)
             level = self.level(rule)
+            if wary and name in MEANS and not tool.safe and level in ("go", "tell"):
+                level = "ask"
             if level == "never":
                 return self._refuse(name, "Atom's rules never allow this.")
             if level in ("ask", "confirm"):
@@ -75,7 +86,7 @@ class Gate:
             unchanged = False
         if not unchanged:
             self.store.close_approval(approval_id, "expired")
-            return self._refuse(tool.name, "The file changed after Atom asked, so nothing was done. Ask again.")
+            return self._refuse(tool.name, "This changed after Atom asked, or couldn't be checked again, so nothing was done. Ask again.")
         if self.level(approval["rule"]) == "never" or not self.store.close_approval(approval_id, "approved"):
             return Result("refused", "That request is no longer open.")
         self.store.log(tool.name, "approved", self._detail(args))
@@ -108,7 +119,7 @@ class Gate:
 
     @staticmethod
     def _reason(error: Exception) -> str:
-        return str(error) if isinstance(error, ToolError) else "The Mac wouldn't allow that file operation."
+        return str(error) if isinstance(error, ToolError) else "The Mac wouldn't allow that."
 
     @staticmethod
     def _detail(args: dict) -> dict:
