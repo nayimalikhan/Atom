@@ -1,10 +1,15 @@
 """Atom's ears: speech into English text, entirely on this Mac.
 
-The model is NVIDIA's Parakeet TDT 0.6B v2, run by sherpa-onnx. Sound is never saved or sent anywhere.
+The model is NVIDIA's Parakeet TDT 0.6B v2, run by sherpa-onnx in a process of its own
+that lives only while the owner is talking. Sound is never saved or sent anywhere.
 """
 
 import hashlib
+import json
 import shutil
+import struct
+import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -16,7 +21,7 @@ import httpx
 
 RATE = 16_000
 LONGEST = 300  # seconds
-REST = 180  # seconds without speech before the model leaves memory
+REST = 60  # seconds without speech before the model leaves memory. It loads again while the owner speaks
 FOLDER = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{FOLDER}.tar.bz2"
 SHA = "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775"
@@ -30,11 +35,13 @@ class EarsError(Exception):
 
 class Ears:
     size_mb = 480
+    rest = REST
+    listener = (sys.executable, "-m", "atom.listener")
 
     def __init__(self, data_dir: Path, sha: str = SHA, transport: httpx.BaseTransport | None = None):
         self.home = Path(data_dir) / "speech"
         self.sha, self.transport = sha, transport
-        self._lock, self._model, self._timer, self._used = threading.Lock(), None, None, 0.0
+        self._lock, self._model, self._used = threading.Lock(), None, 0.0
 
     @property
     def ready(self) -> bool:
@@ -86,44 +93,46 @@ class Ears:
 
     def hear(self, sound: bytes) -> str:
         """`sound` is 16-bit, one channel, 16,000 samples a second."""
-        import numpy as np
-
-        samples = np.frombuffer(sound[:len(sound) // 2 * 2], np.int16).astype(np.float32) / 32768
-        if len(samples) < RATE // 5:
+        sound = sound[:len(sound) // 2 * 2]
+        if len(sound) < RATE // 5 * 2:
             return ""
         with self._lock:
             model = self._load()
-            stream = model.create_stream()
-            stream.accept_waveform(RATE, samples)
-            model.decode_stream(stream)
-            return stream.result.text.strip()
-
-    def _load(self):
-        self._used = time.monotonic()
-        if self._model is None:
-            import sherpa_onnx
-
-            home = self.home / FOLDER
             try:
-                self._model = sherpa_onnx.OfflineRecognizer.from_transducer(
-                    encoder=str(home / "encoder.int8.onnx"), decoder=str(home / "decoder.int8.onnx"),
-                    joiner=str(home / "joiner.int8.onnx"), tokens=str(home / "tokens.txt"),
-                    model_type="nemo_transducer", num_threads=4,
-                )
-            except Exception as e:
-                raise EarsError("I couldn't start the speech model.") from e
-            self._rest_later(REST)
+                model.stdin.write(struct.pack("<I", len(sound)) + sound)
+                model.stdin.flush()
+                return json.loads(model.stdout.readline())["text"]
+            except (OSError, ValueError, KeyError) as e:
+                self._let_go()
+                raise EarsError("The speech model stopped before it finished. Please say that again.") from e
+
+    def _load(self) -> subprocess.Popen:
+        self._used = time.monotonic()
+        if self._model is None or self._model.poll() is not None:
+            self._let_go()
+            self._model = subprocess.Popen([*self.listener, str(self.home / FOLDER)], stdin=subprocess.PIPE,
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            if b'"ready": true' not in self._model.stdout.readline():
+                self._let_go()
+                raise EarsError("I couldn't start the speech model.")
+            self._rest_later(self.rest)
         return self._model
 
+    def _let_go(self) -> None:
+        if self._model:
+            self._model.kill()
+            self._model.communicate()
+            self._model = None
+
     def _rest_later(self, seconds: float) -> None:
-        self._timer = threading.Timer(seconds, self._rest)
-        self._timer.daemon = True
-        self._timer.start()
+        timer = threading.Timer(seconds, self._rest)
+        timer.daemon = True
+        timer.start()
 
     def _rest(self) -> None:
         with self._lock:
-            left = REST - (time.monotonic() - self._used)
-            if left > 1:
-                self._rest_later(left)
+            left = self.rest - (time.monotonic() - self._used)
+            if left > 0:
+                self._rest_later(left + 0.05)
             else:
-                self._model = None
+                self._let_go()

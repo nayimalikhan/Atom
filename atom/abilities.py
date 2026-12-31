@@ -1,0 +1,56 @@
+"""What Atom can do, told from what is really set up on this Mac. No AI writes this, so it can't promise too much."""
+
+import re
+
+ASKED = re.compile(
+    r"(?:(?:hey|hi|hello|so|ok|okay|and|atom|please|can you|could you|tell me|show me|explain)[\s,.!]+)*"
+    r"(?:(?:what|which)(?: all| else| kind of| sort of| kinds of| sorts of)?(?: the)?(?: \w+)?(?: that)? (?:can|could|do|will) (?:you|atom)(?: all| actually| really)?"
+    r"(?: (?:do|help(?: me| us)?(?: with)?|handle|offer))"
+    r"|(?:what|which) (?:all )?(?:you|atom) can (?:all )?(?:do|help(?: me)?(?: with)?)"
+    r"|how (?:can|could|do|will) (?:you|atom) help(?: me| us)?"
+    r"|what (?:are|is) (?:you|atom) (?:able to do|capable of|good at)"
+    r"|what (?:are|is) (?:your|atom['’]s) (?:abilities|capabilities|features|skills|powers))"
+    r"(?: (?:for me|right now|now|today|with|through|via|together with|using|and|or|claude|gpt|chatgpt|on this mac|on my mac))*[\s?.!]*",
+    re.IGNORECASE)
+
+# What each connection opens up once the owner signs in.
+OPENS = {
+    "Gmail": "find the emails that need you and draft the replies in your voice",
+    "Google Calendar": "see your day, spot clashes and add events",
+    "YouTube": "tell you how every channel is doing and which videos went out",
+    "n8n": "watch your workflows and tell you what broke, where and how to fix it",
+    "Telegram": "reach you on your phone with reminders, and take voice notes",
+}
+
+
+def asked(text: str) -> bool:
+    return bool(ASKED.fullmatch(text.strip()))
+
+
+def answer(claude: bool, connections) -> str:
+    """`claude` says whether Claude can be used now. `connections` have a name and a `ready` flag."""
+    ready = [c.name for c in connections if c.ready]
+    waiting = [c.name for c in connections if not c.ready]
+    said = ["I can take a goal, plan it, do the steps and check that they really happened. "
+            + ("Give me the big thinking too, because I bring in Claude when a job deserves it." if claude else
+               "Add a Claude key in Settings and I can take on much bigger thinking too.")]
+    big = ["Plan your week, a launch or a whole project around what is already on your list",
+           "Turn a rough idea into a strategy, compare the options and tell you which I would pick",
+           "Write scripts, hooks, emails, proposals and posts, then sharpen them until they sound like you",
+           "Read a long file and give you the summary, the weak spots and a better version, saved next to it",
+           "Argue with your plan before the world does, or teach you something hard in plain English",
+           "Write and debug code, or design an automation step by step"]
+    said.append(("**With Claude’s help, now**\n" if claude else "**Once Claude is added**\n") + "\n".join(f"- {b}" for b in big))
+    said.append("**By myself, free and private on this Mac**\n"
+                "- Remember what you tell me, and use it without being asked\n"
+                "- Keep your list and remind you on time\n"
+                "- Find, read, write and tidy files in your Atom folder\n"
+                "- Turn messy speech into clean words, and talk back\n"
+                "- Handle private things that must never leave this Mac")
+    if ready:
+        said.append("**Connected**\n" + "\n".join(f"- {n}: I can {OPENS[n]}" for n in ready if n in OPENS))
+    if waiting:
+        said.append("**Opens when you sign in**\n" + "\n".join(f"- {n}: I’ll {OPENS[n]}" for n in waiting if n in OPENS))
+    said.append("**Coming next**\n- GPT for creative direction and personal life, beside Claude. It isn’t connected yet.")
+    said.append("Try: “Plan my launch and save it as a file”, “Here’s my idea, find the holes”, or “Remind me at 6 to call home”.")
+    return "\n\n".join(said)

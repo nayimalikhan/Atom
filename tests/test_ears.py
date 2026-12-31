@@ -2,7 +2,9 @@
 
 import hashlib
 import io
+import sys
 import tarfile
+import time
 
 import httpx
 import pytest
@@ -45,3 +47,40 @@ def test_a_wrong_or_partial_download_is_thrown_away(tmp_path, sha, names):
 
 def test_a_very_short_sound_is_not_sent_to_the_model(tmp_path):
     assert Ears(tmp_path).hear(b"\x00\x00" * 100) == ""
+
+
+# Stands in for the speech model: it answers with how much sound it was given, and breaks on a loud one.
+LISTENER = """
+import json, struct, sys
+print(json.dumps({"ready": True}), flush=True)
+while size := sys.stdin.buffer.read(4):
+    sound = sys.stdin.buffer.read(struct.unpack("<I", size)[0])
+    if sound[0] == 255: sys.exit(1)
+    print(json.dumps({"text": f"{len(sound)} bytes"}), flush=True)
+"""
+
+
+def test_the_speech_model_lives_in_its_own_process_and_leaves(tmp_path):
+    ears = Ears(tmp_path)
+    ears.listener, ears.rest = (sys.executable, "-c", LISTENER), 0.4
+    ears.warm()
+    first = ears._model
+    assert ears.hear(b"\x01\x00" * 8000) == "16000 bytes" and ears._model is first
+    for _ in range(60):
+        if ears._model is None:
+            break
+        time.sleep(0.05)
+    assert ears._model is None and first.returncode is not None
+    assert ears.hear(b"\x01\x00" * 8000) == "16000 bytes"  # and it comes back
+    ears._let_go()
+
+
+def test_a_speech_model_that_breaks_says_so_and_recovers(tmp_path):
+    ears = Ears(tmp_path)
+    ears.listener = (sys.executable, "-c", LISTENER)
+    with pytest.raises(EarsError):
+        ears.hear(b"\xff\xff" * 8000)
+    assert ears.hear(b"\x01\x00" * 8000) == "16000 bytes"
+    ears._let_go()
+    with pytest.raises(EarsError):  # the real one, with no model to load
+        Ears(tmp_path).warm()

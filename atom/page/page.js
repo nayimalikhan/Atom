@@ -147,8 +147,8 @@ function taskCard(t) {
   return card;
 }
 
-// A quiet line under each reply, so it is always clear which AI did the work.
-const WORKERS = { claude: "Claude", local: "AI on this Mac", atom: "Atom, no AI needed" };
+// Atom is always the one speaking. A quiet line under each reply says who helped.
+const WORKERS = { claude: "Atom, with Claude’s help", local: "Atom, on this Mac", atom: "Atom" };
 const doneBy = (brain) => WORKERS[brain] || WORKERS.atom;
 
 const choice = () => ($("mac-only").checked ? "local" : "auto");
@@ -190,6 +190,13 @@ async function read(path, body, each) {
   }
 }
 
+// Keeps up with an answer, but a long one stays at its beginning, where reading starts.
+function follow() {
+  const asked = [...log.querySelectorAll(".message.user")].at(-1);
+  const start = asked ? asked.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 12 : Infinity;
+  main.scrollTop = Math.min(main.scrollHeight, start);
+}
+
 async function run(path, body) {
   if (busy) return;
   setBusy(true);
@@ -206,13 +213,13 @@ async function run(path, body) {
   try {
     await read(path, body, (e) => {
       if (e.type === "ack") waitingText.textContent = e.text;
-      else if (e.type === "brain") { by = e.name; waitingText.textContent = by === "claude" ? "Claude is on it…" : "Thinking on this Mac…"; }
+      else if (e.type === "brain") { by = e.name; waitingText.textContent = by === "claude" ? "I’m on it, with Claude’s help…" : "Thinking on this Mac…"; }
       else if (e.type === "text") {
         if (!box) { box = add(el("div", "", "message")); boxes.push(box); text = ""; speaker.done = 0; }
         text += e.text;
         render(box, text);
         speakAlong(text);
-        main.scrollTop = main.scrollHeight;
+        follow();
       } else {
         if (e.type === "plan") {
           const plan = el("div", "", "line plan"), steps = el("ol");
@@ -292,6 +299,8 @@ $("ask").addEventListener("submit", (event) => {
   showMessage({ role: "user", text });
   $("text").value = "";
   show("chat");
+  const wanted = text.match(/^\W*(?:(?:atom|please|can|could|you)[\s,]+)*(?:speak|talk)(?: to me)?(?: a (?:bit|little)| much| even)? (faster|quicker|slower)(?: please)?[.!?]*$/i);
+  if (wanted) { changePace(/slower/i.test(wanted[1]) ? -1 : 1); main.scrollTop = main.scrollHeight; return; }
   main.scrollTop = main.scrollHeight;
   run("/api/chat", { text, choice: choice() });
   $("mac-only").checked = false;
@@ -313,12 +322,29 @@ function bestVoice() {
   return all.find((v) => v.voiceURI === localStorage.getItem("voice")) || all.sort((a, b) => grade(b) - grade(a))[0];
 }
 
+// How fast Atom speaks: 1 is a calm reading voice, 2 is twice as fast.
+const PACES = [1, 1.5, 2, 2.5, 3];
+const pace = () => PACES.find((p) => p === Number(localStorage.getItem("pace"))) || 2;
+// The Mac's own scale: 2 is the fastest it can go, far more than double.
+const macRate = (p) => 1 + (p - 1) * 0.4;
+
+function changePace(step) {
+  const next = PACES[Math.min(PACES.length - 1, Math.max(0, PACES.indexOf(pace()) + step))], same = next === pace();
+  localStorage.setItem("pace", next);
+  quiet();
+  const words = same ? `This is as ${step > 0 ? "fast" : "slow"} as I go.` : `I’ll speak ${step > 0 ? "faster" : "slower"} from now on. How is this?`;
+  showMessage({ role: "atom", text: words, brain: "atom", at: Date.now() / 1000 });
+  if (speaker.on()) say(words);
+}
+
 function say(text) {
   const voice = bestVoice();
   if (!voice || !text) return;
   const words = new SpeechSynthesisUtterance(text);
   words.voice = voice;
   words.lang = voice.lang;
+  words.pace = pace();
+  words.rate = macRate(words.pace);
   words.onstart = () => { if (!recorder) mood("speaking"); };
   words.onend = () => { if (document.body.dataset.state === "speaking" && !speech.pending) mood(busy ? "thinking" : "idle"); };
   speech.speak(words);
@@ -330,7 +356,7 @@ function startSpeaking() {
   quiet();
   if (!speaker.on()) return;
   speech.speak(new SpeechSynthesisUtterance("")); // browsers allow speech only if it begins with a click
-  speaker.room = 260;
+  speaker.room = 260 * pace(); // about the same time out loud at any speed
 }
 
 // Speaks whole sentences as they arrive, then leaves the rest to the screen.
@@ -344,7 +370,7 @@ function speakAlong(text, last = false) {
     const part = plain.slice(speaker.done, end).trim();
     speaker.done = end;
     if (!part) continue;
-    if (part.length > speaker.room && speaker.room < 260) { speaker.room = 0; say("The rest is on the screen."); return; }
+    if (part.length > speaker.room && speaker.room < 260 * pace()) { speaker.room = 0; say("The rest is on the screen."); return; }
     say(part);
     speaker.room = Math.max(1, speaker.room - part.length);
   }
@@ -477,14 +503,22 @@ $("show-settings").addEventListener("click", () => {
   $("spent").value = state.spending.stop ? Math.min(1, state.spending.month / state.spending.stop) : 0;
   $("spent-text").textContent = `$${state.spending.month.toFixed(2)} spent this month, before tax.`;
   $("voice").replaceChildren(...voices().map((v) => new Option(`${v.name} (${v.lang})`, v.voiceURI, false, v === bestVoice())));
+  $("pace").value = pace();
   $("settings").showModal();
 });
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = { name: $("name").value.trim(), monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) } };
   if ($("key").value.trim()) body.key = $("key").value.trim();
-  try { await post("/api/settings", body); if ($("voice").value) localStorage.setItem("voice", $("voice").value); $("settings").close(); refresh(); }
+  try { await post("/api/settings", body); if ($("voice").value) localStorage.setItem("voice", $("voice").value); localStorage.setItem("pace", $("pace").value); $("settings").close(); refresh(); }
   catch (error) { $("settings-error").textContent = error.message; }
+});
+$("try-voice").addEventListener("click", () => {
+  const kept = ["voice", "pace"].map((k) => [k, localStorage.getItem(k)]);
+  quiet();
+  for (const k of ["voice", "pace"]) localStorage.setItem(k, $(k).value);
+  say("Good to see you. This is how fast I’ll read my answers to you.");
+  for (const [k, v] of kept) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
 });
 $("settings-close").addEventListener("click", () => $("settings").close());
 

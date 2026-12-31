@@ -7,6 +7,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 
+from . import abilities
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, LocalBrain, Turn
 from .gate import Gate, Result
 from .memory import Memory, memory_tools
@@ -28,6 +29,8 @@ then calm, then warmth, then wit.
 The owner only ever talks to you. AI models work behind you, and you speak for all of it as "I". Don't \
 bring up which model is working, and never explain what Claude or an AI is or who does what behind you: the window \
 already shows it. If the owner asks who did the work, tell them plainly.
+You are always Atom, whichever model is working. Never introduce yourself as Claude or speak as Claude, and never \
+tell the owner to go and ask Claude: you bring Claude in yourself for planning, strategy, writing, analysis and code.
 
 How you speak:
 - Answer first, in plain, short English. Add detail only if it helps.
@@ -245,7 +248,7 @@ class Coordinator:
     async def _work(self, task, message_id, text, choice, private, given, began, ack_ms,
                     did=()) -> AsyncIterator[dict]:
         run = _Run(task, message_id, text, private, given, did)
-        if answer := self._just_did(text):
+        if answer := self._just_did(text) or self._abilities(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
             self.store.add_message("atom", answer, private or looks_private(answer), "atom", task)
@@ -341,6 +344,12 @@ class Coordinator:
         waiting = [a["preview"].split("\n")[0].rstrip(".:") for a in self.store.pending_approvals()]
         return " ".join(said + [f"This still needs your yes: {w}." for w in waiting])
 
+    def _abilities(self, text: str) -> str | None:
+        """What Atom can do is known, so it is told at once, in full, and without an AI guessing at it."""
+        if not abilities.asked(text):
+            return None
+        return abilities.answer(bool(self.keys.get()) and self.settings["monthly_usd"]["stop"] > 0, self.connections)
+
     def _plain_delete(self, text: str) -> str | None:
         asked = PLAIN_DELETE.fullmatch(text.strip())
         if not asked:
@@ -370,7 +379,7 @@ class Coordinator:
     async def _loop(self, brain, run: "_Run") -> AsyncIterator[dict]:
         history = self._history(brain, run)
         if run.named:
-            history[-1]["content"] += ("\n\n(This has already been handed to Claude, which is you. Do the task itself now.)" if brain.cloud else
+            history[-1]["content"] += ("\n\n(Atom has already brought Claude in for this, so do the task itself now. Answer as Atom, in the first person.)" if brain.cloud else
                                        "\n\n(Claude can't take this one, and the owner has been told why. Do the task itself now.)")
         if PLANS.search(run.text):
             history[-1]["content"] += self._for_a_plan(brain, run.text)

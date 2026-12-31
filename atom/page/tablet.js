@@ -31,6 +31,7 @@ if (window.AtomTablet) {
     speak(words) {
       if (!words.text.trim()) return;
       waiting.set(String(++count), words);
+      if (words.pace) AtomTablet.pace?.(words.pace);
       AtomTablet.say(String(count), words.text);
     },
     cancel() { waiting.clear(); AtomTablet.hush(); },

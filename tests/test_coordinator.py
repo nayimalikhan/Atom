@@ -419,6 +419,30 @@ def test_atom_answers_what_it_just_did_from_its_own_record(atom, ai, folder):
     assert "haven't deleted anything" in said(ask(atom, "What did you just delete?"))
 
 
+@pytest.mark.parametrize("text", [
+    "What all can you help me with?", "what can you do", "Hey Atom, what can you do for me?", "how can you help me", "What are you capable of?",
+    "What all things can you do with Claude and GPT?", "tell me what you can do", "What are your abilities?", "what can Atom do right now"])
+def test_atom_shows_what_it_can_do_as_itself_and_for_free(with_claude, ai, text):
+    events = ask(with_claude, text)
+    answer = said(events)
+    assert not ai.requests and with_claude.store.messages()[-1]["brain"] == "atom"
+    assert "With Claude’s help, now" in answer and "GPT" in answer and "isn’t connected yet" in answer
+
+
+def test_what_atom_can_do_follows_what_is_really_set_up(atom):
+    from types import SimpleNamespace
+
+    atom.connections = [SimpleNamespace(name="Gmail", ready=True), SimpleNamespace(name="n8n", ready=False)]
+    ready, _, later = said(ask(atom, "What can you do?")).partition("Opens when you sign in")
+    assert "Once Claude is added" in ready and "Gmail" in ready and "n8n" not in ready and "n8n" in later
+
+
+@pytest.mark.parametrize("text", ["What can you do about my rent?", "How can you help me write a speech?", "What can you do with garden.txt", "What do you do when it fails"])
+def test_a_question_about_one_thing_still_gets_a_real_answer(atom, ai, text):
+    ai.replies = ["Here is an idea."] * 4
+    assert "Here is an idea." in said(ask(atom, text))
+
+
 def test_a_named_file_is_opened_before_the_ai_can_guess(atom, ai, folder):
     (folder / "garden.txt").write_text("tomatoes")
     ai.replies = ["Tomatoes."]
@@ -460,7 +484,7 @@ def test_asking_for_claude_by_name_really_uses_claude(with_claude, ai, asked):
     ai.replies = ["Monday: finish the big thing first. Tuesday: rest."]
     ask(with_claude, asked)
     [(kind, sent)] = ai.requests
-    assert kind == "claude" and "which is you" in json.dumps(sent["messages"])
+    assert kind == "claude" and "Answer as Atom" in json.dumps(sent["messages"])
     assert with_claude.store.messages()[-1]["brain"] == "claude"
 
 

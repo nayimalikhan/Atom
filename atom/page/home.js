@@ -110,6 +110,15 @@ async function lookAtDay(again = false) {
 const money = (usd) => `$${usd.toFixed(2)}`, whole = (n) => n.toLocaleString("en-US");
 let watching = 0;
 
+// The other apps, by kind. Only their names and sizes are known, and only this page shows them.
+function restOfMac(u, line) {
+  if (!u.others) return [];
+  const rows = u.others.flatMap((g) => [line(g.kind, `${g.gb.toFixed(1)} GB`), el("p", g.apps.join(", "), "apps")]);
+  if (u.macos_gb >= 0.05) rows.push(line("macOS itself", `${u.macos_gb.toFixed(1)} GB`));
+  if (u.squeezed_gb >= 0.3) rows.push(el("p", `Your Mac has squeezed about ${u.squeezed_gb.toFixed(1)} GB of this to make room, so the parts add up to more than what is taken.`, "note"));
+  return [el("p", "The rest of your Mac", "group"), ...rows];
+}
+
 async function lookAtUsage() {
   let u;
   try {
@@ -126,8 +135,10 @@ async function lookAtUsage() {
   const stop = state?.spending.stop || 0, c = u.claude;
   $("using").replaceChildren(el("h3", "What Atom is using"),
     ...(known ? [
-      line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb),
+      ...(u.free_gb === undefined ? [line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb)]
+        : [line("Free now", `${u.free_gb.toFixed(1)} of ${u.mac_gb} GB`, true), bar(u.mac_gb - u.free_gb, u.mac_gb)]),
       line("AI on this Mac", `${u.local_gb.toFixed(1)} GB`), line("Atom itself", `${u.atom_gb.toFixed(1)} GB`),
+      ...restOfMac(u, line),
       line("Processor", `${Math.round(work)}%`, true), bar(work, 100),
       el("p", "The AI on this Mac mostly uses the graphics chip, which isn’t counted here.", "note")] : [el("p", "I couldn’t measure memory and processor.", "note")]),
     line("Claude this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),

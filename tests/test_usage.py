@@ -3,7 +3,7 @@
 import pytest
 
 from atom.spending import Spending
-from atom.usage import processes, sort_out
+from atom.usage import as_the_mac_counts, in_use, kind, processes, sort_out, whole_mac
 
 LISTING = """
   100     1  120000   1.0 /Users/x/Applications/Atom.app/Contents/MacOS/Atom
@@ -18,7 +18,9 @@ LISTING = """
 
 def test_atom_and_the_ai_on_this_mac_are_counted_apart_and_nothing_else_is(monkeypatch):
     monkeypatch.setattr("atom.usage.os.cpu_count", lambda: 10)
-    assert sort_out(processes(LISTING), 101) == {"atom_gb": 0.33, "local_gb": 5.63, "atom_cpu": 0.8, "local_cpu": 9.2}
+    seen = sort_out(processes(LISTING), 101)
+    assert seen.pop("pids") == {100, 101, 103, 200, 201}
+    assert seen == {"atom_gb": 0.33, "local_gb": 5.63, "atom_cpu": 0.8, "local_cpu": 9.2}
 
 
 def test_the_mac_app_s_own_memory_figure_is_used(monkeypatch):
@@ -27,6 +29,47 @@ def test_the_mac_app_s_own_memory_figure_is_used(monkeypatch):
     monkeypatch.setattr("atom.usage.footprint", lambda pid: 8 * 1024**3 if pid == 201 else None)
     seen = sort_out(processes(LISTING), 101)
     assert seen["local_gb"] == 8.29 and seen["atom_gb"] == 0.33  # where the Mac won't say, the plain figure stays
+
+
+VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               20000.
+Pages active:                            300000.
+Pages purgeable:                          10000.
+Pages wired down:                        150000.
+"Translation faults":                 123456789.
+Anonymous pages:                         400000.
+File-backed pages:                       200000.
+Pages occupied by compressor:            100000.
+"""
+
+
+def test_the_rest_of_the_mac_is_grouped_and_what_is_free_is_really_free(monkeypatch):
+    monkeypatch.setattr("atom.usage.sys.platform", "darwin")
+    monkeypatch.setattr("atom.usage.footprint", lambda pid: None)
+    monkeypatch.setattr("atom.usage.owner", lambda pid: 300 if pid in (301, 302) else None)
+    rows = as_the_mac_counts(processes(LISTING + """
+  301     1  500000   0.0 /System/Library/Frameworks/WebKit.framework/com.apple.WebKit.WebContent.xpc/com.apple.WebKit.WebContent
+  302     1  100000   0.0 /usr/local/bin/helper
+  400     1  700000   0.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper
+  500     1  200000   0.0 /Applications/Something New.app/Contents/MacOS/New
+  600     1  400000   0.0 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+"""))
+    gb = 1024**3
+    taken = in_use(VM_STAT)
+    assert taken == (400000 - 10000 + 150000 + 100000) * 16384 and in_use("nothing useful") is None
+    seen = whole_mac(rows, sort_out(rows, 101), taken, 16 * gb)
+    assert [(g["kind"], g["apps"]) for g in seen["others"]] == [("Browsers", ["Safari", "Google Chrome"]), ("Other apps", ["Something New"])]
+    assert seen["free_gb"] == round(16 - taken / gb, 2) and seen["squeezed_gb"] == 0
+    parts = 0.33 + 5.63 + sum(g["gb"] for g in seen["others"]) + seen["macos_gb"] + seen["free_gb"]
+    assert parts == pytest.approx(16, abs=0.05)  # everything adds up to the whole Mac
+    assert whole_mac(rows, sort_out(rows, 101), 2 * gb, 16 * gb)["squeezed_gb"] > 0
+
+
+@pytest.mark.parametrize("name, group", [
+    ("Claude", "AI apps"), ("Microsoft Word", "Work and notes"), ("Visual Studio Code", "Building"), ("WhatsApp", "Messages and calls"),
+    ("Spotify", "Photo, video and music"), ("Microsoft Edge", "Browsers"), ("Barcode Maker", "Other apps")])
+def test_apps_go_where_a_person_would_put_them(name, group):
+    assert kind(name) == group
 
 
 def test_tokens_and_dollars_are_added_up(settings, store):
