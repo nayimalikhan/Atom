@@ -126,6 +126,7 @@ class Coordinator:
         """`connections` are services such as email. Each has a name, a `ready` flag and its own tools."""
         self.settings, self.store, self.keys = settings, store, keys
         self.memory, self.connections = Memory(store), list(connections)
+        self.phone = None  # Telegram, once attached
         self.tools: dict[str, Tool] = {}
         self.refresh_tools()
         self.gate = Gate(settings, store, self.tools)
@@ -348,7 +349,8 @@ class Coordinator:
         """What Atom can do is known, so it is told at once, in full, and without an AI guessing at it."""
         if not abilities.asked(text):
             return None
-        return abilities.answer(bool(self.keys.get()) and self.settings["monthly_usd"]["stop"] > 0, self.connections)
+        return abilities.answer(bool(self.keys.get()) and self.settings["monthly_usd"]["stop"] > 0,
+                                [*self.connections, *([self.phone] if self.phone else [])])
 
     def _plain_delete(self, text: str) -> str | None:
         asked = PLAIN_DELETE.fullmatch(text.strip())

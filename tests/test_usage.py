@@ -56,8 +56,8 @@ def test_the_rest_of_the_mac_is_grouped_and_what_is_free_is_really_free(monkeypa
   600     1  400000   0.0 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
 """))
     gb = 1024**3
-    now = room(VM_STAT, "total = 12288.00M  used = 11161.60M  free = 1126.40M  (encrypted)\n2\n")
-    assert now == {"free": 31000 * 16384, "parked_gb": 10.9, "short": True} and room("nothing useful", "") is None
+    now = room(VM_STAT, "total = 12288.00M  used = 11161.60M  free = 1126.40M  (encrypted)\n")
+    assert now == {"free": 31000 * 16384, "parked_gb": 10.9} and room("nothing useful", "") is None
     seen = whole_mac(rows, sort_out(rows, 101), now, 16 * gb)
     assert [(g["kind"], g["apps"]) for g in seen["others"]] == [("Browsers", ["Safari", "Google Chrome"]), ("Other apps", ["Something New"])]
     assert seen["free_gb"] == round(31000 * 16384 / gb, 2) and seen["squeezed_gb"] == 0

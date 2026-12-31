@@ -67,17 +67,17 @@ def kind(name: str) -> str:
 
 
 def room(counts: str, extra: str) -> dict | None:
-    """What `vm_stat` and `sysctl` say: memory nothing is using, what is parked on disk, and whether the Mac feels short.
+    """What `vm_stat` and `sysctl` say: memory nothing is using, and what is parked on disk.
 
     Files kept ready are not called free, because the AI's own model is one of them while it is loaded.
     """
     size, pages = re.search(r"page size of (\d+)", counts), dict(re.findall(r'^"?([^":\n]+)"?:\s+(\d+)', counts, re.MULTILINE))
-    parked, level = re.search(r"used = ([\d.]+)M", extra), re.search(r"^(\d+)\s*$", extra, re.MULTILINE)
+    parked = re.search(r"used = ([\d.]+)M", extra)
     try:
         free = sum(int(pages[f"Pages {name}"]) for name in ("free", "speculative", "purgeable")) * int(size[1])
     except (KeyError, TypeError):
         return None
-    return {"free": free, "parked_gb": round(float(parked[1]) / 1024, 1) if parked else 0.0, "short": bool(level) and int(level[1]) > 1}
+    return {"free": free, "parked_gb": round(float(parked[1]) / 1024, 1) if parked else 0.0}
 
 
 def whole_mac(rows: list[dict], known: dict, seen: dict, total: int) -> dict:
@@ -92,7 +92,7 @@ def whole_mac(rows: list[dict], known: dict, seen: dict, total: int) -> dict:
     counted = known["atom_gb"] + known["local_gb"] + sum(g["gb"] for g in others)
     taken = (total - seen["free"]) / GB
     # The Mac squeezes memory that apps aren't using, or parks it on disk, so apps can add up to more than what is taken.
-    return {"free_gb": round(seen["free"] / GB, 2), "parked_gb": seen["parked_gb"], "short": seen["short"], "others": [g for g in others if g["gb"] >= 0.05],
+    return {"free_gb": round(seen["free"] / GB, 2), "parked_gb": seen["parked_gb"], "others": [g for g in others if g["gb"] >= 0.05],
             "macos_gb": round(max(0, taken - counted), 2), "squeezed_gb": round(max(0, counted - taken), 2)}
 
 
@@ -148,7 +148,7 @@ class Usage:
                 listing = run("ps", "-axo", "pid=,ppid=,rss=,pcpu=,comm=")
                 rows = as_the_mac_counts(processes(listing))
                 known = sort_out(rows, os.getpid())
-                if sys.platform == "darwin" and (seen := room(run("vm_stat"), run("sysctl", "-n", "vm.swapusage", "kern.memorystatus_vm_pressure_level"))):
+                if sys.platform == "darwin" and (seen := room(run("vm_stat"), run("sysctl", "-n", "vm.swapusage"))):
                     known |= whole_mac(rows, known, seen, total)
                 self.last = {k: v for k, v in known.items() if k != "pids"}
             except (OSError, subprocess.SubprocessError, ValueError):

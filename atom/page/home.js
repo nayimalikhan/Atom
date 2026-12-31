@@ -137,7 +137,7 @@ async function lookAtUsage() {
     ...(known ? [
       ...(u.free_gb === undefined ? [line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb)]
         : [line("Free now", `${u.free_gb.toFixed(1)} of ${u.mac_gb} GB`, true), bar(u.mac_gb - u.free_gb, u.mac_gb),
-          ...(u.short || u.parked_gb >= 1 ? [el("p", `${u.short ? "Your Mac is short of room now." : "Your Mac is coping."}${u.parked_gb >= 1 ? ` It has moved ${u.parked_gb.toFixed(1)} GB to its disk to make space.` : ""}`, "note")] : [])]),
+          ...(u.parked_gb >= 1 ? [el("p", `Your apps want more than ${u.mac_gb} GB, so your Mac has moved ${u.parked_gb.toFixed(1)} GB to its disk.`, "note")] : [])]),
       line("AI on this Mac", `${u.local_gb.toFixed(1)} GB`), line("Atom itself", `${u.atom_gb.toFixed(1)} GB`),
       ...restOfMac(u, line),
       line("Processor", `${Math.round(work)}%`, true), bar(work, 100),

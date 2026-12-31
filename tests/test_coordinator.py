@@ -433,8 +433,9 @@ def test_what_atom_can_do_follows_what_is_really_set_up(atom):
     from types import SimpleNamespace
 
     atom.connections = [SimpleNamespace(name="Gmail", ready=True), SimpleNamespace(name="n8n", ready=False)]
+    atom.phone = SimpleNamespace(name="Telegram", ready=False)
     ready, _, later = said(ask(atom, "What can you do?")).partition("Opens when you sign in")
-    assert "Once Claude is added" in ready and "Gmail" in ready and "n8n" not in ready and "n8n" in later
+    assert "Once Claude is added" in ready and "Gmail" in ready and "n8n" not in ready and "n8n" in later and "Telegram" in later
 
 
 @pytest.mark.parametrize("text", ["What can you do about my rent?", "How can you help me write a speech?", "What can you do with garden.txt", "What do you do when it fails"])
