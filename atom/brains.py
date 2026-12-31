@@ -36,15 +36,21 @@ class Turn:
     calls: list[Call] = field(default_factory=list)
 
 
+START_AGAIN = "\0start again"  # what was said so far in this step was thinking, not an answer
+
+
 class ThinkingFilter:
     """Removes <think>…</think> from a stream, even when a tag is split across pieces."""
 
     def __init__(self):
-        self.buffer, self.inside = "", False
+        self.buffer, self.inside, self.leaked = "", False, False
 
     def feed(self, piece: str, last: bool = False) -> str:
+        """`leaked` turns true when a closing tag had no opening: everything before it was thinking too."""
         self.buffer += piece
         out = ""
+        if not self.inside and "</think>" in self.buffer.partition("<think>")[0]:
+            self.buffer, self.leaked = self.buffer.partition("</think>")[2].lstrip(), True
         while True:
             tag = "</think>" if self.inside else "<think>"
             before, found, after = self.buffer.partition(tag)
@@ -52,7 +58,8 @@ class ThinkingFilter:
                 out += "" if self.inside else before
                 self.buffer, self.inside = after, not self.inside
                 continue
-            keep = 0 if last else next((n for n in range(len(tag) - 1, 0, -1) if self.buffer.endswith(tag[:n])), 0)
+            keep = 0 if last else max((n for t in ("<think>", "</think>") for n in range(1, len(t)) if self.buffer.endswith(t[:n])),
+                                      default=0)
             cut = len(self.buffer) - keep
             out += "" if self.inside else self.buffer[:cut]
             self.buffer = self.buffer[cut:]
@@ -127,7 +134,11 @@ class LocalSession:
         try:
             async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(300, connect=3)) as http:
                 async for delta in self._deltas(http):
-                    if piece := filter.feed(delta.get("content") or ""):
+                    piece = filter.feed(delta.get("content") or "")
+                    if filter.leaked:
+                        filter.leaked, text = False, ""
+                        yield START_AGAIN
+                    if piece:
                         text += piece
                         yield piece
                     for part in delta.get("tool_calls") or []:

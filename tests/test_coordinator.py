@@ -348,7 +348,7 @@ def test_words_instead_of_action_are_sent_back_until_the_card_appears(atom, ai, 
 
 
 @pytest.mark.parametrize("question, answer", [
-    ("What did you just save?", "I saved your Goa list as goa.md."),
+    ("What did you save for my Goa trip?", "I saved your Goa list as goa.md."),
     ("Did you delete it?", "Yes, it has been deleted."),
     ("Help me plan dinner", "Would you like me to save this as a file?"),
     ("Save my list", "What should I save it as?"),
@@ -402,3 +402,42 @@ def test_a_retry_replaces_the_wrong_reply_and_sits_beside_the_request(with_claud
     ask(with_claude, "Save x for me")
     sent = ai.requests[1][1]["messages"]
     assert [m["role"] for m in sent] == ["user"] and "Done, saved" not in json.dumps(sent)
+
+
+def test_atom_answers_what_it_just_did_from_its_own_record(atom, ai, folder):
+    ai.replies = [[("save_file", {"name": "hill.md", "text": "boots"})], "I saved it."]
+    ask(atom, "Make a packing list and save it")
+    ask(atom, "Delete that packing list")
+    asked = len(ai.requests)
+    ask(atom, "delete hill.md")
+    answer = said(ask(atom, "What did you just save?"))
+    assert answer == "Saved hill.md. This still needs your yes: Delete hill.md." and len(ai.requests) <= asked + 1
+    assert "haven't deleted anything" in said(ask(atom, "What did you just delete?"))
+
+
+def test_a_named_file_is_opened_before_the_ai_can_guess(atom, ai, folder):
+    (folder / "garden.txt").write_text("tomatoes")
+    ai.replies = ["Tomatoes."]
+    events = ask(atom, "What is in garden.txt?")
+    assert "tomatoes" in json.dumps(ai.requests[0][1]) and said(events) == "Tomatoes."
+    assert next(e for e in events if e["type"] == "action")["tool"] == "read_file"
+
+
+def test_claiming_to_have_read_something_unopened_is_caught(atom, ai, folder):
+    ai.replies = ["I've read your notes file. It lists three emails."] * 4
+    ask(atom, "What do my notes say?")
+    assert atom.store.messages()[-1]["text"] == "I haven't opened that yet, so I can't tell you what's in it."
+
+
+def test_a_very_long_file_is_cut_for_a_small_ai_and_says_so(atom, ai, folder):
+    (folder / "long.txt").write_text("word " * 20_000)
+    ai.replies = ["It is long."]
+    ask(atom, "Summarise long.txt")
+    sent = json.dumps(ai.requests[0][1]["messages"])
+    assert len(sent) < 30_000 and "only the first part" in sent
+
+
+def test_thinking_that_leaks_out_is_taken_back(atom, ai):
+    ai.replies = ["Let me think about this.</think>It is four."]
+    events = ask(atom, "2+2")
+    assert "redo" in kinds(events) and atom.store.messages()[-1]["text"] == "It is four."

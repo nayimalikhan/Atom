@@ -51,6 +51,11 @@ _ANY_CLAIM = re.compile(
     rf"\b(?P<a>{ACTS})\b|\bI(?:[’']ll| will| am going to|[’']m going to)\s+(?:\w+\s+)?"
     r"(?P<b>save|create|update|replace|change|edit|add|rename|write|delete|erase|remove|send|move|cancel|remember|archive)\b", _FLAGS)
 
+# Saying it looked at something. "I read that earlier" is about another time.
+_READ_CLAIM = re.compile(
+    r"\bI(?:[’']ve| have)?\s+(?:(?:just|now|already)\s+)*(?:read|opened|checked|looked (?:at|in|into|through)|reviewed|searched|scanned|"
+    r"went through)\b.{0,60}?(?:\.\w{2,4}\b|\b(?:files?|folder|inbox|e?mails?|calendar|channels?|workflows?|n8n|youtube)\b)", _FLAGS)
+
 _WANTS_CHANGE = re.compile(
     r"\b(?:delete|erase|remove|save|replace|overwrite|rename|get rid of|clear out|bin|trash|send|draft"
     r"|archive|schedule|cancel|remind|remember|forget|invite|add|move|tick off)\b", _FLAGS)
@@ -71,6 +76,7 @@ class Truth:
         self.did, self.pending = did, set(pending)
         self.looking_back = bool(_QUESTION.search(asked))
         wanted = f"{asked} {before}" if len(asked) <= 25 else asked
+        self.unread = False  # did it claim to have looked at something it never opened?
         self.wants_change = not self.looking_back and bool(_WANTS_CHANGE.search(wanted))
 
     def _tools(self, status: str) -> list[tuple[str, str]]:
@@ -93,6 +99,10 @@ class Truth:
             return True
         if card := _CARD.search(sentence):
             return not (self.waiting or self.pending or denied(card))
+        looked = any(tool not in MEANS and got.startswith("done") for tool, _, got in self.did)
+        if not looked and _READ_CLAIM.search(sentence) and not re.search(r"\b(?:earlier|before|last time)\b", sentence, _FLAGS):
+            self.unread = True
+            return True
         if self.looking_back:  # it may describe earlier work, but never something whose card still waits
             return any(re.fullmatch(MEANS[t], c["a"] or c["b"], _FLAGS) and t not in {d for d, _ in self._tools("done")}
                        for t in self.pending if t in MEANS for c in _ANY_CLAIM.finditer(sentence) if not denied(c))
@@ -136,6 +146,8 @@ class Truth:
             parts.append(f"I can't tell whether I managed to {SAID_AS[tool][1]} {name}".rstrip(".") + ". Please check.")
         for tool, name in [*self._tools("failed"), *self._tools("refused")]:
             parts.append(f"I couldn't {SAID_AS[tool][1]} {name}".rstrip(".") + ".")
+        if not parts and self.unread:
+            return "I haven't opened that yet, so I can't tell you what's in it."
         if not parts and self.pending:
             return "Nothing has changed yet. A card is still waiting for your yes."
         return " ".join(dict.fromkeys(parts)) or "I haven't saved, changed or deleted anything."
