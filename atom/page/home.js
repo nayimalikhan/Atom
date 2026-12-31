@@ -54,6 +54,11 @@ function spinning() {
   return orb;
 }
 
+function inShort(text) {
+  const plain = text.replace(/[*`#]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
+  return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
+}
+
 function drawDay() {
   if (!passing && !recorder) tell();
   $("date").textContent = new Date(day.now * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
@@ -80,7 +85,7 @@ function drawDay() {
   });
   const last = state?.messages.filter((m) => m.role === "atom" || m.role === "notice").at(-1);
   if (last) {
-    const row = jobRow(last.text.replace(/[*`#]/g, "").trim().split("\n")[0].slice(0, 140), `${last.role === "notice" ? "Told you" : "Answered"} at ${clock(last.at)}. Open it.`, icon("chat"), "button");
+    const row = jobRow(inShort(last.text), `${last.role === "notice" ? "Told you" : "Answered"} at ${clock(last.at)}. Open it.`, icon("chat"), "button");
     row.type = "button";
     row.addEventListener("click", () => show("chat"));
     jobs.push(row);
@@ -123,7 +128,8 @@ async function lookAtUsage() {
     ...(known ? [
       line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb),
       line("AI on this Mac", `${u.local_gb.toFixed(1)} GB`), line("Atom itself", `${u.atom_gb.toFixed(1)} GB`),
-      line("Processor", `${Math.round(work)}%`, true), bar(work, 100)] : [el("p", "I couldn’t measure memory and processor.", "note")]),
+      line("Processor", `${Math.round(work)}%`, true), bar(work, 100),
+      el("p", "The AI on this Mac mostly uses the graphics chip, which isn’t counted here.", "note")] : [el("p", "I couldn’t measure memory and processor.", "note")]),
     line("Claude this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),
     line("Tokens read", whole(c.read)), line("Tokens written", whole(c.written)),
     line("Today", `${money(c.today)}, ${c.requests} request${c.requests === 1 ? "" : "s"}`),

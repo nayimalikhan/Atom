@@ -3,13 +3,41 @@
 One look at the Mac's own process list, taken only while the figures are on screen and at most every few seconds.
 """
 
+import ctypes
 import os
 import subprocess
+import sys
 import time
 
 # Apps that hold the AI on this Mac. Its model is most of the memory.
 LOCAL_AI = ("lm studio", ".lmstudio", "llmster", "ollama", "llama-server", "mlx_lm")
-GB = 1_000_000_000
+GB = 1024**3
+
+
+def footprint(pid: int) -> int | None:
+    """What the Mac itself counts as this process's memory. The plain figure misses the model's share on the graphics chip."""
+    found = (ctypes.c_uint64 * 32)()  # rusage_info_v0: a 16 byte id, then numbers. The eighth is the footprint.
+    if ctypes.CDLL(None).proc_pid_rusage(pid, 0, ctypes.byref(found)) != 0:
+        return None
+    return found[9]
+
+
+def owner(pid: int) -> int | None:
+    """The app a process works for. macOS starts a window's web page on its own, outside the app's family."""
+    try:
+        return ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid(pid)
+    except AttributeError:
+        return None
+
+
+def as_the_mac_counts(rows: list[dict]) -> list[dict]:
+    """Better figures for the few processes that matter."""
+    if sys.platform != "darwin":
+        return rows
+    for r in rows:
+        if "com.apple.WebKit" in r["command"]:
+            r["parent"] = owner(r["pid"]) or r["parent"]
+    return rows
 
 
 def processes(listing: str) -> list[dict]:
@@ -37,6 +65,10 @@ def sort_out(rows: list[dict], me: int) -> dict:
     def total(ids, what):
         return sum(by_id[i][what] for i in ids if i in by_id)
 
+    if sys.platform == "darwin":
+        for i in (ours | local) & by_id.keys():
+            by_id[i]["bytes"] = footprint(i) or by_id[i]["bytes"]
+
     cores = os.cpu_count() or 1
     return {"atom_gb": round(total(ours, "bytes") / GB, 2), "local_gb": round(total(local, "bytes") / GB, 2),
             "atom_cpu": round(total(ours, "cpu") / cores, 1), "local_cpu": round(total(local, "cpu") / cores, 1)}
@@ -52,9 +84,9 @@ class Usage:
             try:
                 listing = subprocess.run(["ps", "-axo", "pid=,ppid=,rss=,pcpu=,comm="], capture_output=True, text=True,
                                          timeout=5, check=True).stdout
-                self.last = sort_out(processes(listing), os.getpid())
+                self.last = sort_out(as_the_mac_counts(processes(listing)), os.getpid())
             except (OSError, subprocess.SubprocessError, ValueError):
                 self.last = {}
             self.at = time.monotonic()
-        mac = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+        mac = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GB
         return {**self.last, "mac_gb": round(mac), "claude": self.spending.used()}

@@ -555,7 +555,7 @@ class Coordinator:
         off = [c.name for c in self.connections if not c.ready]
         links = f"Connected: {', '.join(on) or 'nothing yet'}." + (f" Not connected yet: {', '.join(off)}." if off else "")
         known = self.memory.as_context(asked, brain.cloud)
-        return (f"{PERSONALITY}\n{owner}It is {time.strftime('%A %d %B %Y, %H:%M')} where the owner is.\n{links}\n"
+        return (f"{PERSONALITY}\n{owner}It is {time.strftime('%A %d %B %Y, %H:%M')}, {part_of_day()}, where the owner is. Answer a greeting with one short line that fits that time.\n{links}\n"
                 f"Working behind you now: {helper}.\n\n{known}").strip()
 
     def _history(self, brain, run: "_Run") -> list[dict]:
@@ -619,6 +619,11 @@ def _plan_days(asked: str, now: float) -> str:
     if days[0].tm_yday == today.tm_yday:
         when += f". Today, only the time after {time.strftime('%H:%M', today)} is left"
     return when
+
+
+def part_of_day(hour: int | None = None) -> str:
+    hour = time.localtime().tm_hour if hour is None else hour
+    return "in the morning" if 5 <= hour < 12 else "in the afternoon" if 12 <= hour < 17 else "in the evening" if 17 <= hour < 22 else "at night"
 
 
 def _record(did) -> str | None:
