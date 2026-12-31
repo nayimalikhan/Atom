@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// No libraries on purpose: everything here comes with Android, which keeps the app tiny.
+// No libraries in the app on purpose: everything it uses comes with Android, which keeps it tiny.
 android {
     namespace = 'app.atom.tablet'
     compileSdk = 36
@@ -17,4 +17,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions.unitTests.includeAndroidResources = true
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
 }

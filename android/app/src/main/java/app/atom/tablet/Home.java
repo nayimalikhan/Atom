@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -43,11 +44,11 @@ public final class Home extends Activity {
     private static final String SETUP = "file:///android_asset/setup.html";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
-    private WebView web;
+    WebView web;                      // these two are open to tests
     private Saved saved;
     private Finder finder;
     private Voice voice;
-    private Link.Pair pair;           // null until this tablet is paired
+    Link.Pair pair;                   // null until this tablet is paired
     private String screen = "pair";   // what setup.html shows: pair, lost or removed
     private volatile boolean setup;   // true only while the app's own page is on screen
     private PermissionRequest asking;
@@ -79,6 +80,8 @@ public final class Home extends Activity {
         frame.addView(web);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
+            int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getDecorView().getWindowInsetsController().setSystemBarsAppearance(getResources().getBoolean(R.bool.light) ? dark : 0, dark);
             frame.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets edges = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
@@ -141,6 +144,17 @@ public final class Home extends Activity {
         web.loadUrl(SETUP);
     }
 
+    boolean trusts(SslError error) {
+        SslCertificate given = error.getCertificate();
+        X509Certificate certificate = given == null ? null : given.getX509Certificate();
+        try {
+            return pair != null && certificate != null && error.getUrl().startsWith(home() + "/")
+                    && Link.same(pair.print, Link.print(certificate));
+        } catch (CertificateException e) {
+            return false;
+        }
+    }
+
     private final class Pages extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -159,16 +173,9 @@ public final class Home extends Activity {
         /** Atom's certificate is its own, so Android always asks. Only the exact one from pairing gets a yes. */
         @Override
         public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            SslCertificate given = error.getCertificate();
-            X509Certificate certificate = given == null ? null : given.getX509Certificate();
-            try {
-                if (pair != null && certificate != null && error.getUrl().startsWith(home() + "/")
-                        && Link.same(pair.print, Link.print(certificate))) {
-                    handler.proceed();
-                    return;
-                }
-            } catch (CertificateException e) {
-                // refused below
+            if (trusts(error)) {
+                handler.proceed();
+                return;
             }
             handler.cancel();
             show("lost");
@@ -220,6 +227,11 @@ public final class Home extends Activity {
         @JavascriptInterface
         public void say(String id, String words) {
             voice.say(id, words.length() > 3000 ? words.substring(0, 3000) : words);
+        }
+
+        @JavascriptInterface
+        public void pace(double wanted) {
+            voice.pace(wanted);
         }
 
         @JavascriptInterface
