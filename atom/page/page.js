@@ -325,8 +325,8 @@ function bestVoice() {
 // How fast Atom speaks: 1 is a calm reading voice, 2 is twice as fast.
 const PACES = [1, 1.5, 2, 2.5, 3];
 const pace = () => PACES.find((p) => p === Number(localStorage.getItem("pace"))) || 2;
-// The Mac's own scale: 2 is the fastest it can go, far more than double.
-const macRate = (p) => 1 + (p - 1) * 0.4;
+// The browser's own number for each, measured on a Mac. Its scale isn't even: 1.4 is already twice as fast, and 2 about four times.
+const MAC_RATE = { 1: 1, 1.5: 1.17, 2: 1.4, 2.5: 1.5, 3: 1.67 };
 
 function changePace(step) {
   const next = PACES[Math.min(PACES.length - 1, Math.max(0, PACES.indexOf(pace()) + step))], same = next === pace();
@@ -344,7 +344,7 @@ function say(text) {
   words.voice = voice;
   words.lang = voice.lang;
   words.pace = pace();
-  words.rate = macRate(words.pace);
+  words.rate = MAC_RATE[words.pace];
   words.onstart = () => { if (!recorder) mood("speaking"); };
   words.onend = () => { if (document.body.dataset.state === "speaking" && !speech.pending) mood(busy ? "thinking" : "idle"); };
   speech.speak(words);

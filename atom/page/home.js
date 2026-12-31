@@ -114,8 +114,8 @@ let watching = 0;
 function restOfMac(u, line) {
   if (!u.others) return [];
   const rows = u.others.flatMap((g) => [line(g.kind, `${g.gb.toFixed(1)} GB`), el("p", g.apps.join(", "), "apps")]);
-  if (u.macos_gb >= 0.05) rows.push(line("macOS itself", `${u.macos_gb.toFixed(1)} GB`));
-  if (u.squeezed_gb >= 0.3) rows.push(el("p", `Your Mac has squeezed about ${u.squeezed_gb.toFixed(1)} GB of this to make room, so the parts add up to more than what is taken.`, "note"));
+  if (u.macos_gb >= 0.05) rows.push(line("macOS and files kept ready", `${u.macos_gb.toFixed(1)} GB`));
+  if (u.squeezed_gb >= 0.3) rows.push(el("p", "Your Mac squeezes what apps aren’t using, so these add up to more than it has.", "note"));
   return [el("p", "The rest of your Mac", "group"), ...rows];
 }
 
@@ -136,7 +136,8 @@ async function lookAtUsage() {
   $("using").replaceChildren(el("h3", "What Atom is using"),
     ...(known ? [
       ...(u.free_gb === undefined ? [line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb)]
-        : [line("Free now", `${u.free_gb.toFixed(1)} of ${u.mac_gb} GB`, true), bar(u.mac_gb - u.free_gb, u.mac_gb)]),
+        : [line("Free now", `${u.free_gb.toFixed(1)} of ${u.mac_gb} GB`, true), bar(u.mac_gb - u.free_gb, u.mac_gb),
+          ...(u.short || u.parked_gb >= 1 ? [el("p", `${u.short ? "Your Mac is short of room now." : "Your Mac is coping."}${u.parked_gb >= 1 ? ` It has moved ${u.parked_gb.toFixed(1)} GB to its disk to make space.` : ""}`, "note")] : [])]),
       line("AI on this Mac", `${u.local_gb.toFixed(1)} GB`), line("Atom itself", `${u.atom_gb.toFixed(1)} GB`),
       ...restOfMac(u, line),
       line("Processor", `${Math.round(work)}%`, true), bar(work, 100),

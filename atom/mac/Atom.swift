@@ -147,7 +147,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     // The menu bar icon: Atom is one click away while other apps are in front.
     private func buildMenuBarIcon() {
+        // Near the clock at first, where no app's own menus can cover it. The owner can still drag it with Command.
+        let place = "NSStatusItem Preferred Position Atom"
+        if UserDefaults.standard.object(forKey: place) == nil { UserDefaults.standard.set(250, forKey: place) }
         bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        bar.autosaveName = "Atom"
+        bar.isVisible = true
         let picture = NSImage(systemSymbolName: "atom", accessibilityDescription: "Atom")
         picture?.isTemplate = true
         if let picture { bar.button?.image = picture } else { bar.button?.title = "A" }
