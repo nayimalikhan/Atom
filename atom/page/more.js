@@ -171,4 +171,4 @@ $("memory-close").addEventListener("click", () => $("memory").close());
 const hello = () => post("/api/hello", {}).catch(() => {});
 hello();
 window.addEventListener("focus", hello);
-setInterval(() => { if (!document.hidden && !busy && !recorder) refresh(); }, 20_000);
+setInterval(() => { if (!document.hidden && !busy && !recorder) { refresh(); lookAtDay(); } }, 20_000);

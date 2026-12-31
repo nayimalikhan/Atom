@@ -1,4 +1,4 @@
-// Atom's Mac app: one window, one icon, and nothing else. It starts Atom, shows its private page and stops it on quit.
+// Atom's Mac app: one window, one icon and a small one in the menu bar. It starts Atom, shows its private page and stops it on quit.
 import AppKit
 import Carbon.HIToolbox
 import WebKit
@@ -10,6 +10,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     private var keepAlive: Pipe?  // Atom quits when this closes, so it never outlives the app
     private var starting = false
     private var tries = 0
+    private var bar: NSStatusItem!
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let options = WKWebViewConfiguration()
@@ -35,6 +36,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         window.center()
         window.setFrameAutosaveName("Atom")
         buildMenu()
+        buildMenuBarIcon()
         listenForShortcut()
         show()
         start()
@@ -142,6 +144,29 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                             GetApplicationEventTarget(), 0, &key)
     }
     private func toggle() { NSApp.isActive && window.isVisible ? NSApp.hide(nil) : show() }
+
+    // The menu bar icon: Atom is one click away while other apps are in front.
+    private func buildMenuBarIcon() {
+        bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let picture = NSImage(systemSymbolName: "atom", accessibilityDescription: "Atom")
+        picture?.isTemplate = true
+        if let picture { bar.button?.image = picture } else { bar.button?.title = "A" }
+        let list = NSMenu()
+        for (name, action) in [("Open Atom", #selector(show)), ("Talk to Atom", #selector(talk)), ("Stop everything", #selector(stopEverything))] {
+            list.addItem(withTitle: name, action: action, keyEquivalent: "").target = self
+        }
+        list.addItem(.separator())
+        list.addItem(withTitle: "Quit Atom", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        bar.menu = list
+    }
+    @objc private func talk() {
+        show()
+        web.evaluateJavaScript("if (!recorder) { talk(); } 1", completionHandler: nil)
+    }
+    @objc private func stopEverything() {
+        show()  // so the owner sees that it stopped
+        web.evaluateJavaScript("quiet(); post('/api/stop', { on: true }).then(() => refresh()); 1", completionHandler: nil)
+    }
 
     private func buildMenu() {
         func menu(_ title: String, _ items: [(String, Selector, String)]) -> NSMenuItem {

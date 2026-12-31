@@ -584,9 +584,14 @@ def test_a_very_long_answer_stops_and_says_so(atom, ai):
     ("Remember to call mum about the video ideas", "local"), ("What's on my list?", "local"), ("Good morning", "local"), ("hi", "local"),
     ("Remind me to write the report on Friday", "local"), ("Make a packing list for Goa and save it", "local"),
     ("Which seat should I book?", "local"), ("Plan my week", "claude"), ("Explain how compound interest works", "claude"),
-    ("Ask Claude what the time is in Tokyo", "claude"), ("Should I quit my job?", "claude"), ("word " * 41, "claude")])
+    ("Ask Claude what the time is in Tokyo", "claude"),
+    ("Add a full marketing plan for my channel", "claude"), ("Read hill.md and rewrite it as a client proposal", "claude"),
+    ("Show me how to grow my channel", "claude"), ("List ten video ideas about travel", "claude"), ("Help me film a better intro", "claude"),
+    ("What is on my calendar and how should I reschedule it", "claude"), ("Give me ideas for morning videos", "claude"),
+    ("Open plan.md", "local"), ("Add write the proposal to my list", "local"), ("Should I quit my job?", "claude"), ("word " * 41, "claude")])
 def test_small_things_are_free_and_claude_gets_the_work_that_needs_it(with_claude, ai, asked, who):
     with_claude.memory.add("I like window seats.", "fact", "test")
+    with_claude.memory.add("I like to film in the morning.", "fact", "test")
     ai.replies = ["Friday: film. Saturday: rest."]
     ask(with_claude, asked)
     assert [kind for kind, _ in ai.requests] == [who]

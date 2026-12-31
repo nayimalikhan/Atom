@@ -98,6 +98,13 @@ BIG_JOB = re.compile(
     r"\b(?:plan(?:ning)?|writ(?:e|ing)|draft|compose|rewrite|improve|review|analy[sz]e|compare|research|explain|teach|summar\w+|strateg\w+|decide|decision|"
     r"why|how (?:do|does|can|could|should|would)|should (?:i|we)|pros and cons|ideas?|brainstorm|design|code|script|debug|translate|calculate|work out|"
     r"figure out|think through|help me|recommend|suggest|proposal|advice|e-?mails?|inbox|channels?|videos?|workflows?)\b", re.IGNORECASE)
+# Only the start says these are small. What follows can still ask for real thinking: "read hill.md and rewrite it".
+ALWAYS_SMALL = re.compile(r"\W*(?:(?:please|ok|okay|hey|hi|and|so|atom|can you|could you|will you)[\s,]+)*(?:remember|remind|forget|tick|mark|delete)\b"
+                          r"|.*\bto (?:my|the|our) (?:open |to-?do |shopping )?(?:list|calendar)\b", re.IGNORECASE | re.DOTALL)
+THINKING = re.compile(r"\b(?:plan(?:ning)?|re-?writ(?:e|ing)|writ(?:e|ing)|draft|improve|review|analy[sz]e|compare|explain|summar\w+|strateg\w+|why|"
+                      r"how to|how (?:do|does|can|could|should|would)|ideas?|brainstorm|proposal|recommend|suggest|translate)\b", re.IGNORECASE)
+FILE_NAME = re.compile(r"\S+\.\w{1,5}\b")
+ASKS_A_FACT = re.compile(r"\W*(?:which|what|when|where|who|whose|do|did|am|is|are|have)\b", re.IGNORECASE)
 POINTS_BACK = re.compile(r"\b(?:it|that|this|them|those|these|shorter|longer|again|instead|more)\b", re.IGNORECASE)
 CANT_ASKED = re.compile(r"\b(?:book|reserve|buy|order|pay|purchase|call|phone|ring|send|e-?mail|calendar)\b", re.IGNORECASE)
 PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)?day|week|weekend|month|"
@@ -296,9 +303,10 @@ class Coordinator:
         words = len(text.split())
         if words > 40:
             return True
-        if SMALL_JOB.match(text.strip()):
+        thinking = bool(THINKING.search(FILE_NAME.sub(" ", text)))
+        if ALWAYS_SMALL.match(text) or (SMALL_JOB.match(text.strip()) and not thinking):
             return False
-        if words <= 12 and not PLANS.search(text) and self.memory.about(text, cloud=False):
+        if words <= 12 and ASKS_A_FACT.match(text) and not thinking and not PLANS.search(text) and self.memory.about(text, cloud=False):
             return False  # what Atom remembers already holds the answer
         last = next((m for m in reversed(self.store.messages()) if m["role"] == "atom"), None)
         follows = last and last["brain"] == "claude" and time.time() - last["at"] < 900 and POINTS_BACK.search(text)

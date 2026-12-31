@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const log = $("log"), open = $("open"), main = document.querySelector("main");
-let busy = false, state = null, shown = 0, waitingFor = "";
+const log = $("log"), open = $("open"), main = $("chat");
+let busy = false, state = null, shown = 0, waitingFor = "", oldest = 0;
 
 // Everything from Atom is placed on the page as text, never as HTML.
 function el(tag, text = "", className = "") {
@@ -46,6 +46,25 @@ function render(node, text) {
       node.append(inline(el(heading ? "h4" : "p"), heading ? heading[1] : line));
     }
   }
+}
+
+// The right side is the day until a reply needs the space.
+function show(view) {
+  const chat = view === "chat";
+  $("home").hidden = chat;
+  main.hidden = $("back").hidden = !chat;
+  $("show-chat").hidden = chat;
+  if (chat) main.scrollTop = main.scrollHeight;
+  waitingFor = "";
+  drawNeeds();
+}
+
+// One quiet line under the greeting: the day, or what Atom is doing right now.
+let day = null, passing = "";
+function tell(text = "", bad = false) {
+  passing = text;
+  $("hint").textContent = text || day?.brief || "";
+  $("hint").className = bad ? "error" : "";
 }
 
 function add(node, where = log) {
@@ -156,7 +175,7 @@ async function post(path, body) {
 
 function setBusy(on) {
   busy = on;
-  document.querySelectorAll("#ask button, #open button, [data-wait]").forEach((b) => { b.disabled = on; });
+  document.querySelectorAll("#ask button, #open button, #open-here button, [data-wait]").forEach((b) => { b.disabled = on; });
 }
 
 async function read(path, body, each) {
@@ -174,6 +193,8 @@ async function read(path, body, each) {
 async function run(path, body) {
   if (busy) return;
   setBusy(true);
+  tell();
+  show("chat");
   const waiting = add(el("p", "", "line wait")), waitingText = el("span");
   const small = el("span", "", "orb small");
   small.append(el("i"), el("i"), el("b"));
@@ -216,6 +237,7 @@ async function run(path, body) {
   if (document.body.dataset.state === "thinking") mood("idle");
   setBusy(false);
   await refresh(false);
+  lookAtDay(true);
   $("text").focus();
 }
 
@@ -228,6 +250,7 @@ async function refresh(redraw = true) {
   const newest = state.messages.at(-1)?.id || 0;
   if (redraw && newest !== shown && !busy) {
     log.replaceChildren();
+    oldest = state.messages[0]?.id || newest + 1;
     state.messages.forEach(showMessage);
     main.scrollTop = main.scrollHeight;
   }
@@ -240,13 +263,26 @@ async function refresh(redraw = true) {
   $("banner").hidden = !state.stopped && !state.spending.warning;
   $("banner").textContent = state.stopped ? "Everything is stopped. Nothing will run until you turn Atom back on." : "This month’s spending has passed your warning amount.";
   $("stop").textContent = state.stopped ? "Turn back on" : "Stop everything";
-  const cards = JSON.stringify([state.approvals, state.shares, state.tasks]);
-  if (cards !== waitingFor) {
-    waitingFor = cards;
-    open.replaceChildren(...state.approvals.map(approvalCard), ...state.shares.map(shareCard), ...state.tasks.map(taskCard));
-    if (open.children.length) main.scrollTop = main.scrollHeight;
-  }
+  drawNeeds();
   if (state.busy && !busy) { setBusy(true); setTimeout(async () => { setBusy(false); await refresh(); }, 2000); }
+}
+
+// Everything that waits is at home, one line each. Only what a reply has just asked for appears under it, in full.
+const atHome = new Set();
+function drawNeeds() {
+  if (!state) return;
+  const home = main.hidden, cards = JSON.stringify([home, state.approvals, state.shares, state.tasks]);
+  if (cards === waitingFor) return;
+  waitingFor = cards;
+  const every = [...state.approvals.map((a) => [a, approvalCard]), ...state.shares.map((s) => [s, shareCard]), ...state.tasks.map((t) => [t, taskCard])];
+  const full = home ? every : every.filter(([thing]) => !atHome.has(thing.id));
+  if (home) every.forEach(([thing]) => atHome.add(thing.id));
+  const nodes = full.map(([thing, card]) => (home ? inBrief(thing, card) : card(thing)));
+  open.replaceChildren(...(home ? nodes : []));
+  $("open-here").replaceChildren(...(home ? [] : nodes));
+  $("needs").hidden = !every.length;
+  $("needs-count").textContent = every.length;
+  if (!home && full.length) main.scrollTop = main.scrollHeight;
 }
 
 $("ask").addEventListener("submit", (event) => {
@@ -255,6 +291,7 @@ $("ask").addEventListener("submit", (event) => {
   if (!text || busy) return;
   showMessage({ role: "user", text });
   $("text").value = "";
+  show("chat");
   main.scrollTop = main.scrollHeight;
   run("/api/chat", { text, choice: choice() });
   $("mac-only").checked = false;
@@ -262,7 +299,7 @@ $("ask").addEventListener("submit", (event) => {
 $("text").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("ask").requestSubmit(); }
 });
-$("stop").addEventListener("click", async () => { quiet(); await post("/api/stop", { on: !state?.stopped }); refresh(); });
+$("stop").addEventListener("click", async () => { quiet(); await post("/api/stop", { on: !state?.stopped }); await refresh(); lookAtDay(); });
 
 // Speaking: the Mac's own voices read the start of a reply. Nothing is sent anywhere, and nothing extra is loaded.
 const speech = window.speechSynthesis;
@@ -351,13 +388,13 @@ function showLevel(mic) {
 
 function talkButton(on) {
   mood(on ? "listening" : "idle");
-  $("talk-word").textContent = on ? "Done" : "Talk";
-  $("text").placeholder = on ? "Listening. Press again when you’re done, or Esc to cancel." : "Ask Atom, or give it something to do";
-  $("hint").textContent = on ? "Listening. Press again when you’re done." : "Press to talk, or type below.";
+  $("talk").textContent = on ? "Done" : "Talk to Atom";
+  tell(on ? "Listening. Press Done when you’ve finished, or Esc to cancel." : "");
   $("talk").setAttribute("aria-pressed", String(on));
 }
 
 async function setUpSpeech() {
+  show("chat");
   const card = add(el("div", "", "card"));
   card.append(el("p", `To hear you, I need a one-time ${state.speech.size_mb} MB download. After that, your speech is turned into text on this Mac and never leaves it.`));
   const row = card.appendChild(el("div", "", "row"));
@@ -386,7 +423,7 @@ async function talk() {
   if (!state.speech.ready) { setUpSpeech(); return; }
   let mic;
   try { mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }); }
-  catch { add(el("p", "I can’t use the microphone. Allow it for this page in your browser, and for your browser in System Settings, Privacy & Security, Microphone.", "line bad")); return; }
+  catch { tell("I can’t use the microphone. Allow it for Atom in System Settings, Privacy & Security, Microphone.", true); return; }
   const parts = [];
   recorder = new MediaRecorder(mic);
   const limit = setTimeout(() => recorder?.stop(), 290_000);
@@ -398,7 +435,7 @@ async function talk() {
     mic.getTracks().forEach((t) => t.stop());
     talkButton(false);
     if (cancelled) return;
-    const line = add(el("p", "Writing down what you said…", "line"));
+    tell("Writing down what you said…");
     setBusy(true);
     let text = "", problem = "";
     try {
@@ -407,9 +444,9 @@ async function talk() {
       if (!response.ok) problem = answer.error;
       text = answer.text || "";
     } catch { problem = "I couldn’t read that recording. Please try again."; }
-    line.remove();
     setBusy(false);
-    if (!text) { add(el("p", problem || "I didn’t catch any words. Please try again.", "line bad")); return; }
+    if (!text) { tell(problem || "I didn’t catch any words. Please try again.", true); return; }
+    tell();
     $("text").value = [$("text").value.trim(), text].filter(Boolean).join(" ");
     $("ask").requestSubmit();
   };
@@ -425,8 +462,8 @@ for (const idea of ["Make a packing list for a weekend trip and save it", "What�
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && recorder) { recorder.cancelled = true; recorder.stop(); } });
 
 $("new-chat").addEventListener("click", async () => {
-  try { await post("/api/new-chat", {}); log.replaceChildren(); await refresh(); }
-  catch (error) { add(el("p", error.message, "line bad")); }
+  try { await post("/api/new-chat", {}); log.replaceChildren(); await refresh(); show("chat"); }
+  catch (error) { tell(error.message, true); }
   $("text").focus();
 });
 window.addEventListener("focus", () => { if (!busy) refresh(); });
@@ -464,4 +501,4 @@ $("show-activity").addEventListener("click", async () => {
 });
 $("activity-close").addEventListener("click", () => $("activity").close());
 
-refresh();
+refresh().then(() => lookAtDay());

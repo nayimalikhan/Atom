@@ -107,6 +107,10 @@ class Store:
             "COALESCE((SELECT CAST(value AS INTEGER) FROM state WHERE key='chat_after'), 0) "
             "ORDER BY id DESC LIMIT ?) ORDER BY id", limit)
 
+    def messages_before(self, message_id: int, limit=40) -> list[dict]:
+        """Older ones, from earlier chats too."""
+        return self._rows("SELECT * FROM (SELECT * FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?) ORDER BY id", message_id, limit)
+
     def new_chat(self) -> None:
         self.db.execute("INSERT OR REPLACE INTO state SELECT 'chat_after', COALESCE(MAX(id), 0) FROM messages")
 
@@ -137,6 +141,9 @@ class Store:
             self.db.execute("UPDATE tasks SET status=? WHERE id=?", (status, task_id))
         if plan is not None:
             self.db.execute("UPDATE tasks SET plan=? WHERE id=?", (json.dumps(plan), task_id))
+
+    def working_task(self) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM tasks WHERE status='working' ORDER BY at DESC LIMIT 1")), None)
 
     def unfinished_tasks(self) -> list[dict]:
         return self._rows("SELECT * FROM tasks WHERE status IN ('interrupted','waiting') ORDER BY at")

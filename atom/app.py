@@ -31,6 +31,7 @@ from starlette.routing import Route
 
 from .backup import BackupError, restore
 from .coordinator import Coordinator
+from .day import Day
 from .ears import LONGEST, RATE, Ears, EarsError
 from .keys import Keychain
 from .links import Links
@@ -43,7 +44,7 @@ from .usage import Usage
 
 PORT = 8765
 PAGE = Path(__file__).parent / "page"
-FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/atom.js": "atom.js"}
+FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/home.js": "home.js", "/atom.js": "atom.js"}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -66,6 +67,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
     if links is None:
         links = Links(settings, atom.keys)
         links.attach(atom, ears)
+    today = Day(links)
 
     def same(given: str) -> bool:
         return hmac.compare_digest(given.encode(), token.encode())
@@ -137,6 +139,16 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def usage(request: Request):
         return JSONResponse(await asyncio.to_thread(using.look))
+
+    async def day(request: Request):
+        """Everything the home screen shows, without asking any AI."""
+        interrupted = sum(t["status"] == "interrupted" for t in store.unfinished_tasks())
+        needs = len(store.pending_approvals()) + len(atom.shares) + interrupted
+        return JSONResponse(await asyncio.to_thread(today.look, needs, bool(running), "again" in request.query_params))
+
+    async def earlier(request: Request):
+        before = request.query_params.get("before", "")
+        return JSONResponse({"messages": store.messages_before(int(before) if before.isdecimal() and len(before) < 16 else 0)})
 
     async def chat(request: Request):
         data = await body(request)
@@ -299,7 +311,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
     app = Starlette(
         routes=[
             *[Route(path, page) for path in FILES],
-            Route("/api/state", state), Route("/api/usage", usage), Route("/google/done", google_done),
+            Route("/api/state", state), Route("/api/usage", usage), Route("/api/day", day), Route("/api/earlier", earlier), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
