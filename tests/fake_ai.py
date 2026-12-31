@@ -48,7 +48,7 @@ class FakeAI:
             def chunk(delta, finish=None):
                 return f"data: {json.dumps({'choices': [{'index': 0, 'delta': delta, 'finish_reason': finish}]})}\n\n"
             if reply == "slow":
-                yield chunk({"content": "Starting"})
+                yield chunk({"content": "Starting now "})
                 await asyncio.sleep(30)
             elif isinstance(reply, str):
                 for i in range(0, len(reply), 3):

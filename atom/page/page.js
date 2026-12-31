@@ -166,13 +166,14 @@ async function run(path, body) {
   waiting.append(small, waitingText);
   mood("thinking");
   let box = null, text = "", needsYes = false;
+  const boxes = [];
   startSpeaking();
   try {
     await read(path, body, (e) => {
       if (e.type === "ack") waitingText.textContent = e.text;
       else if (e.type === "brain") waitingText.textContent = "Thinking…";
       else if (e.type === "text") {
-        if (!box) { box = add(el("div", "", "message")); text = ""; speaker.done = 0; }
+        if (!box) { box = add(el("div", "", "message")); boxes.push(box); text = ""; speaker.done = 0; }
         text += e.text;
         render(box, text);
         speakAlong(text);
@@ -185,7 +186,7 @@ async function run(path, body) {
           add(plan);
         } else if (e.type === "action") showAction(e);
         else if (e.type === "held") heldLine(e);
-        else if (e.type === "redo") { box?.remove(); startSpeaking(); }
+        else if (e.type === "redo") { boxes.splice(0).forEach((b) => b.remove()); startSpeaking(); }
         else if (e.type === "note") add(el("p", e.text, "line"));
         else if (e.type === "error" || e.type === "stopped") add(el("p", e.text, "line bad"));
         if (e.type === "approval") needsYes = true;

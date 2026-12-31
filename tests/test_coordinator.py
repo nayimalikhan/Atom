@@ -261,8 +261,8 @@ def test_a_repeated_false_claim_is_corrected_in_plain_words(atom, ai, store, cla
     ai.replies = [claim] * 3
     events = ask(atom, "delete old.md")
     assert len(ai.requests) == 3
-    assert "nothing was saved, changed or deleted" in said(events)
-    assert "nothing was saved, changed or deleted" in store.messages()[-1]["text"]
+    assert "haven't saved, changed or deleted anything" in said(events)
+    assert "haven't saved, changed or deleted anything" in store.messages()[-1]["text"]
 
 
 @pytest.mark.parametrize("answer", ["Paris.", "I can save that for you if you like.", "What should I save it as?"])
@@ -323,7 +323,24 @@ def test_words_instead_of_action_are_sent_back_until_the_card_appears(atom, ai, 
     ("Did you delete it?", "Yes, it has been deleted."),
     ("Help me plan dinner", "Would you like me to save this as a file?"),
     ("Save my list", "What should I save it as?"),
+    ("Delete hill.md", "There is no file called hill.md, so nothing was deleted."),
+    ("Save my list", "I can't find a list. Which one do you want saved?"),
+    ("Tell me about the Berlin Wall", "The wall was mostly removed by 1992, and pieces are now gone."),
 ])
 def test_honest_answers_and_offers_are_not_questioned(atom, ai, question, answer):
     ai.replies = [answer]
     assert said(ask(atom, question)) == answer and len(ai.requests) == 1
+
+
+def test_a_false_claim_is_never_shown_even_while_the_card_waits(atom, ai, folder, store):
+    (folder / "hill.md").write_text("x")
+    ai.replies = [[("delete_file", {"name": "hill.md"})], "Done. The file has been deleted."]
+    events = ask(atom, "Delete hill.md")
+    assert "deleted" not in said(events).lower() and "need your yes" in said(events)
+    assert store.messages()[-1]["text"] == said(events) and (folder / "hill.md").exists()
+
+
+def test_words_before_a_real_action_do_not_cause_a_second_try(atom, ai, store):
+    ai.replies = ["Understood. Deleting `hill.md`.", [("save_file", {"name": "a.md", "text": "x"})], "Saved a.md and deleted hill.md."]
+    ask(atom, "Save a.md and delete hill.md")
+    assert store.messages()[-1]["text"] == "Saved a.md." and len(ai.requests) == 3
