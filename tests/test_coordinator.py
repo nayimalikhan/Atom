@@ -104,7 +104,7 @@ def test_atom_gives_up_on_an_endless_loop(atom, ai, store):
 
 def test_claude_leads_when_it_is_set_up(with_claude, ai, store):
     ai.replies = [[("save_file", {"name": "x.md", "text": "x"})], "Done."]
-    events = ask(with_claude, "save x")
+    events = ask(with_claude, "write x and save it")
     assert [k for k, _ in ai.requests] == ["claude", "claude"]
     assert next(e for e in events if e["type"] == "brain")["name"] == "claude"
     assert said(events) == "Done."
@@ -114,15 +114,15 @@ def test_claude_leads_when_it_is_set_up(with_claude, ai, store):
 
 def test_private_messages_stay_on_the_mac(with_claude, ai, store):
     ai.replies = ["Safe travels."]
-    events = ask(with_claude, "my passport expires in May")
+    events = ask(with_claude, "explain when to renew my passport")
     assert [k for k, _ in ai.requests] == ["local"]
     offer = next(e for e in events if e["type"] == "held")
     ai.replies = ["Later answer."]
-    ask(with_claude, "what is the capital of France?")
+    ask(with_claude, "explain the capital of France")
     kind, body = ai.requests[-1]
     assert kind == "claude" and "passport" not in json.dumps(body["messages"]) and "Safe travels" not in json.dumps(body)
     # only the owner can send it on, only what the card showed, and only once
-    assert offer["parts"] == [{"from": "Your message", "text": "my passport expires in May"}] and "Claude" in offer["to"]
+    assert offer["parts"] == [{"from": "Your message", "text": "explain when to renew my passport"}] and "Claude" in offer["to"]
     ask(with_claude, None, share=offer["id"])
     kind, body = ai.requests[-1]
     assert kind == "claude" and "passport" in json.dumps(body["messages"])
@@ -131,7 +131,7 @@ def test_private_messages_stay_on_the_mac(with_claude, ai, store):
 
 
 def test_choosing_claude_does_not_skip_the_private_check(with_claude, ai):
-    ask(with_claude, "my passport expires in May", choice="claude")
+    ask(with_claude, "explain when to renew my passport", choice="claude")
     assert "claude" not in [k for k, _ in ai.requests]
 
 
@@ -153,7 +153,7 @@ def test_a_private_file_is_kept_from_claude(with_claude, ai, folder):
 
 
 def test_keeping_something_on_the_mac_closes_the_card(with_claude, ai):
-    events = ask(with_claude, "my passport expires in May")
+    events = ask(with_claude, "explain when to renew my passport")
     card = next(e for e in events if e["type"] == "held")
     assert with_claude.keep(card["id"]) and "no longer open" in str(ask(with_claude, None, share=card["id"]))
 
@@ -173,7 +173,7 @@ def test_a_private_file_name_is_kept_from_claude(with_claude, ai, folder):
     (folder / "passport scan.txt").write_text("x")
     (folder / "ideas.md").write_text("x")
     ai.replies = [[("list_files", {})], "ok"]
-    ask(with_claude, "what files are there?")
+    ask(with_claude, "suggest which files to keep")
     assert "passport" not in json.dumps([b["messages"] for _, b in ai.requests])
 
 
@@ -187,14 +187,14 @@ def test_the_local_ai_answer_about_a_private_file_is_private_too(atom, ai, folde
 @pytest.mark.parametrize("failure", [401, 529])
 def test_when_claude_fails_the_local_ai_steps_in_and_says_so(with_claude, ai, failure):
     ai.replies = [failure] * (1 if failure == 401 else 3) + ["Local answer."]
-    events = ask(with_claude, "hi")
+    events = ask(with_claude, "explain tides")
     assert said(events) == "Local answer."
     assert "note" in kinds(events)
 
 
 def test_at_the_limit_claude_is_not_called(with_claude, ai, settings):
     settings.update({"monthly_usd": {"warn": 0.01, "stop": 0.01}})
-    events = ask(with_claude, "hi")
+    events = ask(with_claude, "explain tides")
     assert [k for k, _ in ai.requests] == ["local"]
     assert "limit" in next(e for e in events if e["type"] == "note")["text"]
 
@@ -273,7 +273,7 @@ def test_a_message_kept_on_the_mac_never_reaches_claude_later(with_claude, ai):
 
 
 def test_atom_speaks_as_itself_and_records_which_model_did_the_work(with_claude, ai, store):
-    ask(with_claude, "hi")
+    ask(with_claude, "explain tides")
     ask(with_claude, "hi again", choice="local")
     assert [json.loads(a["detail"])["name"] for a in store.activity() if a["action"] == "answer"] == [
         "tiny-local", ai.requests[0][1]["model"]]
@@ -402,7 +402,7 @@ def test_an_unclear_delete_is_left_to_the_ai(atom, ai, folder):
 
 def test_a_retry_replaces_the_wrong_reply_and_sits_beside_the_request(with_claude, ai):
     ai.replies = ["Done, saved!", [("save_file", {"name": "a.md", "text": "x"})], "Saved a.md."]
-    ask(with_claude, "Save x for me")
+    ask(with_claude, "Write x and save it for me")
     sent = ai.requests[1][1]["messages"]
     assert [m["role"] for m in sent] == ["user"] and "Done, saved" not in json.dumps(sent)
 
@@ -569,3 +569,39 @@ def test_a_very_long_answer_stops_and_says_so(atom, ai):
     ai.replies = [" ".join(f"Point number {n} is new." for n in range(700))]
     events = ask(atom, "Tell me a long story")
     assert "too long" in next(e for e in events if e["type"] == "error")["text"]
+
+
+@pytest.mark.parametrize("asked, who", [
+    ("Remember to call mum about the video ideas", "local"), ("What's on my list?", "local"), ("Good morning", "local"), ("hi", "local"),
+    ("Remind me to write the report on Friday", "local"), ("Make a packing list for Goa and save it", "local"),
+    ("Which seat should I book?", "local"), ("Plan my week", "claude"), ("Explain how compound interest works", "claude"),
+    ("Ask Claude what the time is in Tokyo", "claude"), ("Should I quit my job?", "claude"), ("word " * 41, "claude")])
+def test_small_things_are_free_and_claude_gets_the_work_that_needs_it(with_claude, ai, asked, who):
+    with_claude.memory.add("I like window seats.", "fact", "test")
+    ai.replies = ["Friday: film. Saturday: rest."]
+    ask(with_claude, asked)
+    assert [kind for kind, _ in ai.requests] == [who]
+
+
+def test_a_follow_up_stays_with_claude(with_claude, ai):
+    ai.replies = ["Tides follow the moon.", "Moon."]
+    ask(with_claude, "Explain tides")
+    ask(with_claude, "Make it shorter")
+    assert [kind for kind, _ in ai.requests] == ["claude", "claude"]
+
+
+def test_claude_steps_in_when_the_mac_has_no_ai(with_claude, ai, settings):
+    settings.update({"local": {"url": "http://127.0.0.1:9/v1"}})
+    ai.replies = ["Hello."]
+    events = ask(with_claude, "hi")
+    assert said(events) == "Hello." and "asking Claude" in next(e for e in events if e["type"] == "note")["text"]
+
+
+def test_something_small_and_private_needs_no_sharing_card(with_claude, ai):
+    assert "held" not in kinds(ask(with_claude, "Remind me to renew my passport")) and {k for k, _ in ai.requests} == {"local"}
+
+
+def test_claude_is_not_asked_over_and_over(with_claude, ai):
+    ai.replies = ["Done, saved!"] * 5
+    ask(with_claude, "Write a list and save it")
+    assert len(ai.requests) == 2

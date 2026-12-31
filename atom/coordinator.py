@@ -38,6 +38,8 @@ open list, what you remember, their files and calendar if you can reach them, an
 Never open with a question or hold the work back for an answer. Ask at most one question, at the very end.
 - Bring a proposed fix with every problem, and say which option you would pick.
 - Humour is dry during work and playful in downtime. Never joke about problems, money, health or approvals.
+- Be concise and complete: cover every part of what was asked, once, in as few words as that takes. No preamble, recap, \
+repeated options or closing offer. Use a list only when it is quicker to read.
 - No flattery, drama or long apologies. Own a mistake in one line.
 - When you disagree, say what looks wrong, why, and what you would do instead, and ask for the owner's \
 reason. Hold only that task until there is a reason. Any reason counts, and then you commit. Never argue \
@@ -88,6 +90,15 @@ CLOUD = "Claude, made by Anthropic"
 WANTS_CLAUDE = re.compile(
     r"(?<!don't )(?<!don’t )(?<!do not )\b(?:ask|use|get|have|let|tell|try|with|via|through|(?:give|pass|hand|send)(?: this| that| it)?(?: on| over)? to)"
     r"\s+claude\b", re.IGNORECASE)
+# Small things stay with the free AI on the Mac. Claude costs money, so it gets the work that needs it.
+SMALL_JOB = re.compile(
+    r"(?:(?:please|ok|okay|hey|hi|and|so|atom|can you|could you|will you)[\s,]+)*(?:remember|remind|forget|add|tick|mark|delete|open|read|list|show|save|"
+    r"what(?:['’]s| is) (?:on|in|due)|when(?:['’]s| is) my|do i have)\b", re.IGNORECASE)
+BIG_JOB = re.compile(
+    r"\b(?:plan(?:ning)?|writ(?:e|ing)|draft|compose|rewrite|improve|review|analy[sz]e|compare|research|explain|teach|summar\w+|strateg\w+|decide|decision|"
+    r"why|how (?:do|does|can|could|should|would)|should (?:i|we)|pros and cons|ideas?|brainstorm|design|code|script|debug|translate|calculate|work out|"
+    r"figure out|think through|help me|recommend|suggest|proposal|advice|e-?mails?|inbox|channels?|videos?|workflows?)\b", re.IGNORECASE)
+POINTS_BACK = re.compile(r"\b(?:it|that|this|them|those|these|shorter|longer|again|instead|more)\b", re.IGNORECASE)
 CANT_ASKED = re.compile(r"\b(?:book|reserve|buy|order|pay|purchase|call|phone|ring|send|e-?mail|calendar)\b", re.IGNORECASE)
 PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)?day|week|weekend|month|"
                    r"morning|afternoon|evening|tomorrow|today|tonight)\b", re.IGNORECASE | re.DOTALL)
@@ -241,11 +252,12 @@ class Coordinator:
         run.named = choice == "auto" and bool(message_id) and bool(WANTS_CLAUDE.search(text))
         if run.named and cloud_allowed:
             brains.append(self.claude)  # even without a key, so the owner hears why Claude didn't do it
+        big = run.named or choice == "claude" or self._needs_claude(text)
         if cloud_allowed and not brains and choice != "local" and (choice == "claude" or self.keys.get()):
             brains.append(self.claude)
         if choice != "claude" or not cloud_allowed:
-            brains.append(self.local)
-        if not cloud_allowed and choice != "local" and message_id and self.keys.get():
+            brains.insert(len(brains) if big else 0, self.local)
+        if big and not cloud_allowed and choice != "local" and message_id and self.keys.get():
             yield self._ask_to_share(run, [{"from": "Your message", "text": text}], "to have it answer this instead of the AI on your Mac")
         status, first_ms = "interrupted", None
         try:
@@ -262,7 +274,7 @@ class Coordinator:
                         yield {"type": "error", "text": str(e)}
                         run.note = str(e)
                         break
-                    yield {"type": "note", "text": f"{e} I'm doing this one on the Mac instead."}
+                    yield {"type": "note", "text": f"{e} I'm {'asking Claude' if brain is self.local else 'doing this one on the Mac'} instead."}
         except BaseException:
             run.note = "(Stopped before I finished.)"
             raise
@@ -278,6 +290,19 @@ class Coordinator:
                                        _record(run.did))
             if run.note:
                 self.store.add_message("note", run.note, run.private, task=task)
+
+    def _needs_claude(self, text: str) -> bool:
+        """Is this more than the AI on the Mac does well?"""
+        words = len(text.split())
+        if words > 40:
+            return True
+        if SMALL_JOB.match(text.strip()):
+            return False
+        if words <= 12 and not PLANS.search(text) and self.memory.about(text, cloud=False):
+            return False  # what Atom remembers already holds the answer
+        last = next((m for m in reversed(self.store.messages()) if m["role"] == "atom"), None)
+        follows = last and last["brain"] == "claude" and time.time() - last["at"] < 900 and POINTS_BACK.search(text)
+        return bool(follows or BIG_JOB.search(text))
 
     # Some plain requests need no AI. They are instant, and they work the same way every time.
 
@@ -384,7 +409,7 @@ class Coordinator:
                 run.said += piece
                 yield {"type": "text", "text": piece}
             if not turn.calls:
-                asks_first = rechecks < 2 and not truth.changed and not truth.waiting and self._no_plan(run)
+                asks_first = rechecks < min(2, brain.tries) and not truth.changed and not truth.waiting and self._no_plan(run)
                 if not screen.closed and asks_first:
                     rechecks, run.said = rechecks + 1, ""
                     yield {"type": "redo"}
@@ -392,7 +417,7 @@ class Coordinator:
                     continue
                 if not screen.closed and not truth.empty_words(run.said):
                     return
-                if rechecks < 3 and not truth.changed and not truth.waiting:
+                if rechecks < brain.tries and not truth.changed and not truth.waiting:
                     rechecks, run.said = rechecks + 1, ""
                     yield {"type": "redo"}
                     session.retry(RECHECK)
@@ -479,8 +504,8 @@ class Coordinator:
             parts = [KEPT if k else part for k, part in zip(keep, parts, strict=True)]
             private = [p and not k for p, k in zip(private, keep, strict=True)]
         text = (OUTSIDE if tool and tool.outside and result.status == "done" else "") + BETWEEN.join(parts)
-        if brain and len(text) > brain.history_chars * 2 // 3:
-            text = text[:brain.history_chars * 2 // 3] + "\n(That was only the first part. The rest was too long, so say so.)"
+        if brain and len(text) > brain.reads:
+            text = text[:brain.reads] + "\n(That was only the first part. The rest was too long, so say so.)"
         answer = json.dumps({"status": result.status, "checked": result.checked, "result": text})
         return event, answer, result.status in ("refused", "failed"), any(private)
 

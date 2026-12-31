@@ -86,6 +86,7 @@ class LocalBrain:
     """A model running on this Mac, through Ollama, LM Studio or any app with the same address style."""
 
     name, cloud, history_chars = "local", False, 12_000
+    reads, tries = 8_000, 3  # characters of one file or email, and extra tries after a slip
     ADDRESSES = ("http://127.0.0.1:11434/v1", "http://127.0.0.1:1234/v1")
     STARTER = Path.home() / ".lmstudio" / "bin" / "lms"  # LM Studio's own command, if it is installed
 
@@ -246,7 +247,8 @@ class LocalSession:
 class ClaudeBrain:
     """Claude, the main brain. Every request first sets its cost aside against the monthly limit."""
 
-    name, cloud, history_chars = "claude", True, 60_000
+    name, cloud, history_chars = "claude", True, 16_000
+    reads, tries = 40_000, 1  # every extra try costs money
 
     def __init__(self, settings: Settings, spending: Spending, keys, url: str | None = None):
         self.settings, self.spending, self.keys, self.url = settings, spending, keys, url

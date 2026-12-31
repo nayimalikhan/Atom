@@ -58,7 +58,7 @@ def test_passwords_are_never_remembered(memory):
 def test_private_memories_and_items_never_reach_claude(with_claude, ai):
     with_claude.memory.add("Passport expires in May", "fact", "chat")
     with_claude.memory.add_item("Collect the blood test report", None, "chat")
-    ask(with_claude, "hi")
+    ask(with_claude, "explain tides")
     assert ai.requests[-1][0] == "claude"
     assert "Passport" not in json.dumps(ai.requests[-1][1]) and "blood" not in json.dumps(ai.requests[-1][1])
     ask(with_claude, "hi", choice="local")

@@ -8,7 +8,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 
 - **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. A small line under each reply shows which AI did the work.
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
-- **More than one brain.** A model on the Mac handles private work. Claude leads when you turn it on. Others can be added without changing the rest.
+- **More than one brain.** A free model on the Mac handles small and private things. When you turn Claude on, it gets the bigger work, or anything you ask it for by name. Others can be added without changing the rest.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
 - **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
 - **No AI sees a password.** Passwords, keys and card numbers are blanked out before any AI, local or not, reads a file or an email.
