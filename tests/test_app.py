@@ -40,7 +40,7 @@ def test_another_website_cannot_drive_atom(page):
 
 def test_a_whole_conversation_through_the_page(page, ai, folder):
     (folder / "old.md").write_text("bye")
-    assert "Atom" in page.get("/").text
+    assert "Atom" in page.get("/").text and page.get("/atom.js").status_code == 200
     ai.replies = [[("delete_file", {"name": "old.md"})], "Waiting for you."]
     card = next(e for e in events(page.post("/api/chat", json={"text": "delete old.md"})) if e["type"] == "approval")
     assert page.get("/api/state").json()["approvals"][0]["id"] == card["id"]

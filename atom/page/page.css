@@ -30,7 +30,7 @@ nav { display: flex; gap: 4px; align-items: center; }
 main { flex: 1; overflow-y: auto; padding: 16px 24px 32px; display: flex; flex-direction: column; }
 #log, #open { width: 100%; max-width: 720px; margin: 0 auto; }
 #home { display: none; } #log:empty + #open:empty + #home { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; flex: 1; padding-bottom: 4vh; }
-#home h2 { font-size: clamp(28px, 4vw, 38px); line-height: 1.1; font-weight: 600; letter-spacing: -.025em; margin: 32px 0 8px; }
+#home h2 { font-size: clamp(28px, 4vw, 38px); line-height: 1.1; font-weight: 600; letter-spacing: -.025em; margin: 16px 0 8px; }
 #hint { color: var(--soft); margin: 0 0 28px; }
 #ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 640px; }
 #ideas button { font-weight: 400; font-size: 15px; color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); border-radius: 20px; } #ideas button:hover { color: var(--ink); background: var(--raised); }
@@ -57,9 +57,11 @@ main { flex: 1; overflow-y: auto; padding: 16px 24px 32px; display: flex; flex-d
 #talk { margin-left: auto; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px 0 6px; border-radius: 22px; background: var(--field); } #talk .orb { --size: 36px; } #send { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--back); }
 #ask:has(textarea:placeholder-shown) #send { display: none; } #ask:has(textarea:not(:placeholder-shown)) #talk { display: none; } #ask:has(textarea:not(:placeholder-shown)) #send { margin-left: auto; }
 
+.hero { --size: 248px; width: var(--size); height: var(--size); padding: 0; border-radius: 50%; } .hero:disabled { opacity: 1; } .hero canvas { display: block; width: 100%; height: 100%; }
+
 /* The atom: one shape that shows what Atom is doing. Still, listening, thinking or speaking. */
 .orb { --size: 44px; position: relative; flex: none; width: var(--size); height: var(--size); min-height: 0; padding: 0; border-radius: 50%; color: var(--accent); }
-.orb:disabled { opacity: 1; } .orb.large { --size: 176px; } .orb.small { --size: 24px; display: inline-block; }
+.orb:disabled { opacity: 1; } .orb.small { --size: 24px; display: inline-block; }
 .orb b { position: absolute; inset: 31%; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #b9ecff, #4d8dff 42%, #1d3fc4 88%); box-shadow: 0 calc(var(--size) * .03) calc(var(--size) * .14) rgb(45 95 240 / .4); transform: scale(calc(1 + var(--level) * .55)); transition: transform .08s linear; }
 .orb i { position: absolute; inset: 4% 4%; border-radius: 50%; border: max(1px, calc(var(--size) * .009)) solid currentColor; opacity: .5; transform: rotate(var(--turn)) scaleY(.36); }
 .orb i:nth-child(1) { --turn: 32deg; } .orb i:nth-child(2) { --turn: -32deg; }
@@ -84,6 +86,6 @@ progress { appearance: none; width: 100%; height: 6px; border: 0; border-radius:
 #settings-form .yes { width: 100%; min-height: 46px; margin-top: 8px; }
 #activity-list { list-style: none; margin: 0; padding: 0; } #activity-list li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; font-size: 15px; } #activity-list small { display: block; color: var(--soft); font-size: 13px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (max-width: 600px) { header { padding-left: 16px; } main { padding-inline: 16px; } .toggle span { display: none; } .orb.large { --size: 140px; } }
-@media (max-height: 560px) { .orb.large { --size: 96px; } #home h2 { margin-top: 12px; } }
+@media (max-width: 600px) { header { padding-left: 16px; } main { padding-inline: 16px; } .toggle span { display: none; } .hero { --size: 190px; } }
+@media (max-height: 560px) { .hero { --size: 120px; } #home h2 { margin-top: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

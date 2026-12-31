@@ -6,6 +6,7 @@
 <title>Atom</title>
 <link rel="stylesheet" href="/page.css">
 <script src="/page.js" defer></script>
+<script src="/atom.js" defer></script>
 </head>
 <body data-state="idle">
 <svg hidden>
@@ -34,7 +35,7 @@
   <div id="log" aria-live="polite"></div>
   <section id="open" aria-label="Waiting for you"></section>
   <section id="home">
-    <button type="button" class="orb large" data-talk data-wait="1" aria-label="Talk to Atom"><i></i><i></i><b></b></button>
+    <button type="button" class="hero" data-talk data-wait="1" aria-label="Talk to Atom"><canvas id="atom"></canvas></button>
     <h2 id="hello">Hello.</h2>
     <p id="hint">Press to talk, or type below.</p>
     <div id="ideas"></div>
