@@ -1,6 +1,7 @@
 """Spoken words are tidied before the owner sees them, and nothing that matters is ever changed."""
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -75,3 +76,8 @@ def test_a_slow_or_missing_ai_never_holds_the_words_back(atom, ai, settings):
     assert time.monotonic() - began < 2
     settings.update({"local": {"url": "http://127.0.0.1:9/v1"}})
     assert tidy(atom, "um make a list for me") == "Make a list for me"
+
+
+def test_a_long_ramble_is_never_split_in_the_middle_of_a_sentence(atom, ai):
+    tidy(atom, "We walked along the river and talked for a while. " * 7 + "Then I saw the old fence which is. Leaning on the left side.")
+    assert any("which is. Leaning" in json.dumps(sent) for _, sent in ai.requests)

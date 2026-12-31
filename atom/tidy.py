@@ -41,7 +41,8 @@ KEEP = NUMBERS | NOTS | _words("""yes yeah ok okay confirm removed only except u
 SMALL = _words("""a an the to of and is are was were be it its this that these those i im ive you so um uh at for with as can could
     would will want wanted please just like well actually basically right know mean kind sort then there have has do does""")
 JOINING = _words("a an the to of and is are was be it that at for with as")
-HANGING = _words("a an the of my your and or with")
+HANGING = _words("a an the of my your and or with to should would because which until if when")
+UNFINISHED = HANGING | _words("is are was were that so but for in on at i we it will can like then")
 ONCE = _words("i a an the to and is it of in that we my can for with so you this was if on")
 _UM = re.compile(r"(?<![\w'’-])(?:[Uu]+[hm]+|[Ee]rm+|er|[Hh]mm+|[Mm]mm*)(?![\w'’-])[,.…]*\s*")
 _OPPOSITE = re.compile(r"^(?:dis|un|in|im|ex|en|de|non|re)")
@@ -129,15 +130,19 @@ class Tidy:
             return heard
         parts, clean = [], quick(heard)
         for sentence in re.split(r"(?<=[.!?])\s+", clean):
-            if parts and len(parts[-1]) + len(sentence) < PART:
+            full = parts and len(parts[-1]) + len(sentence) >= PART and bare(parts[-1].split()[-1]) not in UNFINISHED
+            if parts and not full:
                 parts[-1] += " " + sentence
             else:
                 parts.append(sentence)
+
+        async def better(n: int, part: str) -> None:
+            if len(part.split()) > 2:
+                parts[n] = merge(part, await self._suggest(part)) or part
+
         try:
-            async with asyncio.timeout(slowest):
-                for n, part in enumerate(parts):
-                    if len(part.split()) > 2:
-                        parts[n] = merge(part, await self._suggest(part)) or part
+            async with asyncio.timeout(slowest):  # together, for local AIs that can do two things at once
+                await asyncio.gather(*(better(n, part) for n, part in enumerate(parts)))
         except (BrainError, TimeoutError):
             pass  # what is tidy so far stays, and the rest is as spoken
         clean = " ".join(parts)

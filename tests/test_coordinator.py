@@ -482,3 +482,27 @@ def test_a_plan_is_not_followed_by_a_list_of_what_atom_cannot_do(atom, ai):
     ai.replies = [plan + "I can book the studio for you."] * 4
     ask(atom, "Plan my week")
     assert atom.store.messages()[-1]["text"] == plan.strip()
+
+
+def test_a_plan_comes_before_any_questions(atom, ai):
+    atom.memory.add_item("Record two videos", None, "test")
+    atom.memory.add("I like filming in the morning.", "fact", "test")
+    plan = "Friday: record the first video.\nSaturday: rest.\nSunday: record the second.\nShall I put these on your list?"
+    ai.replies = ["What are your priorities? Which days suit you?", plan]
+    events = ask(atom, "Plan my week")
+    first = ai.requests[0][1]["messages"][-1]["content"]
+    assert "Record two videos" in first and "filming in the morning" in first
+    assert "redo" in kinds(events) and atom.store.messages()[-1]["text"] == plan
+
+
+def test_an_ai_that_only_asks_is_shown_in_the_end(atom, ai):
+    ai.replies = ["What are your priorities?"] * 5
+    ask(atom, "Plan my week")
+    assert atom.store.messages()[-1]["text"] == "What are your priorities?" and len(ai.requests) == 3
+
+
+def test_a_plan_for_claude_leaves_private_things_out(with_claude, ai):
+    with_claude.memory.add_item("Ask about my salary slip", None, "test")
+    ai.replies = ["Friday: rest. Saturday: rest. Sunday: rest."]
+    ask(with_claude, "Plan my week")
+    assert ai.requests[0][0] == "claude" and "salary" not in json.dumps(ai.requests[0][1])
