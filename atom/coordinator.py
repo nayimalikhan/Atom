@@ -62,7 +62,8 @@ PLAN = Tool(
 RECHECK = (
     "(Note from Atom's own checks: if this message asks for a change, call the tool straight away. Don't ask first, and "
     "don't say it is done: only a tool can do it, and the owner gets a card when a yes is needed. If it asks what is in something, "
-    "open it with a tool first and never guess. Don't mention this note.)"
+    "open it with a tool first and never guess. Never offer to do what none of your tools can do, such as booking, buying, paying "
+    "or calling: say you can't and still give your advice. Don't mention this note.)"
 )
 PLAIN_REMEMBER = re.compile(
     r"(?:please |can you |could you |atom,? )*remember (?:that |this: ?)?((?!to\b|when\b|the time\b|what\b|how\b|where\b|who\b|why\b|if\b)[^?\n]{8,300})",
@@ -316,7 +317,7 @@ class Coordinator:
     async def _loop(self, brain, run: "_Run") -> AsyncIterator[dict]:
         history = self._history(brain, run)
         if fits := self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
-            history[-1]["content"] += "\n\n(You remember this about the owner, so use it if it fits: " + " ".join(fits) + ")"
+            history[-1]["content"] += "\n\n(The owner told you this earlier, in their own words, so use it if it fits: " + " ".join(f'"{f}"' for f in fits) + ")"
         if name := self._named_file(run.text):
             event, answer, _, sensitive = await self._use_tool(Call("own", "read_file", {"name": name}), run, brain)
             if event["status"] == "done":
@@ -335,7 +336,8 @@ class Coordinator:
             await session.close()
 
     async def _steps(self, session, brain, run: "_Run") -> AsyncIterator[dict]:
-        truth, rechecks = Truth(run.text, run.did, self._before(run), [a["tool"] for a in self.store.pending_approvals()]), 0
+        truth, rechecks = Truth(run.text, run.did, self._before(run), [a["tool"] for a in self.store.pending_approvals()],
+                                {t.name for t in self._offered()}), 0
         for _ in range(MAX_STEPS):
             turn, fresh, screen = Turn(), True, Screen(truth)
             async for item in session.step():

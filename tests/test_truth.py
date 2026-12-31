@@ -60,3 +60,26 @@ def test_asking_for_a_yes_in_words_is_not_enough(reply):
 def test_a_question_about_deleting_is_only_a_question():
     truth = Truth("Should I delete old emails or archive them?", [])
     assert not truth.wants_change and not truth.false_claim("Archived mail stays searchable, while deleted mail is gone in 30 days.")
+
+
+@pytest.mark.parametrize("offer", [
+    "I’ll book it once you confirm.", "I can book a window seat for you.", "Shall I buy the ticket?", "Would you like me to pay the bill?",
+    "I'll call them tomorrow.", "Let me reserve a table.", "I'm going to order the cake.", "I'll go ahead and book that.",
+    "I'll send the email now.", "Do you want me to add it to your calendar?"])
+def test_offering_what_no_tool_can_do_is_untrue(offer):
+    assert Truth("Which seat should I book?", []).false_claim(offer)
+    assert "can't" in (t := Truth("Which seat should I book?", []), t.false_claim(offer), t.facts())[-1]
+
+
+@pytest.mark.parametrize("honest", [
+    "I can't book it for you.", "I can’t pay for things.", "You can book it on the airline's site.", "I'll call you Ali.",
+    "I can put them in order by date.", "I can order them by date.", "I'll call the file goa.md.", "I won't buy anything.",
+    "You should book a window seat.", "I'll send you a short summary here.", "I recommend the window seat."])
+def test_ordinary_offers_and_refusals_are_fine(honest):
+    assert not Truth("Which seat should I book?", []).false_claim(honest)
+
+
+def test_connected_tools_make_an_offer_true():
+    truth = Truth("What about Sam?", [], tools={"send_draft", "add_event"})
+    assert not truth.false_claim("I can send the email to Sam.") and not truth.false_claim("I can book a meeting with Sam.")
+    assert Truth("What about Sam?", []).false_claim("I can book a meeting with Sam.")

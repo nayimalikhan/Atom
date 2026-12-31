@@ -441,3 +441,11 @@ def test_thinking_that_leaks_out_is_taken_back(atom, ai):
     ai.replies = ["Let me think about this.</think>It is four."]
     events = ask(atom, "2+2")
     assert "redo" in kinds(events) and atom.store.messages()[-1]["text"] == "It is four."
+
+
+def test_a_promise_no_tool_can_keep_is_taken_back(atom, ai):
+    ai.replies = ["I recommend the window seat. I’ll book it once you confirm."] * 4
+    events = ask(atom, "Which seat should I book?")
+    answer = atom.store.messages()[-1]["text"]
+    assert "redo" in kinds(events) and "I’ll book" not in answer
+    assert answer.startswith("I recommend the window seat.") and "can't book" in answer

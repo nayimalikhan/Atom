@@ -56,6 +56,22 @@ _READ_CLAIM = re.compile(
     r"\bI(?:[’']ve| have)?\s+(?:(?:just|now|already)\s+)*(?:read|opened|checked|looked (?:at|in|into|through)|reviewed|searched|scanned|"
     r"went through)\b.{0,60}?(?:\.\w{2,4}\b|\b(?:files?|folder|inbox|e?mails?|calendar|channels?|workflows?|n8n|youtube)\b)", _FLAGS)
 
+# Offers to act in the world. Each kind is honest only while a tool that can do it is connected.
+_OFFER = (r"\b(?:I(?:[’']ll| will| can| could|[’']m going to| am going to)|let me|(?:shall|should|can|may) I|"
+          r"(?:want|like|need) me to)\s+(?:(?:then|now|also|just|go ahead and|happily|gladly)\s+)*")
+_THING = r"\s+(?:(?:a|an|the|your|that|this|it|one|in)\s+)*+"
+_DIARY = r"(?:meetings?|calls?|slots?|times?|events?|appointments?)\b"
+_OFFERS = [
+    (re.compile(rf"{_OFFER}(?:book|reserve|schedule){_THING}{_DIARY}", _FLAGS), {"add_event"}),
+    (re.compile(rf"{_OFFER}(?:book|reserve){_THING}(?!{_DIARY})\S", _FLAGS), set()),
+    (re.compile(rf"{_OFFER}(?:buy|purchase|pay)\b", _FLAGS), set()),
+    (re.compile(rf"{_OFFER}order\s+(?!(?:them|it|these|those|the \w+|your \w+)\s+(?:by|from|in|so)\b)(?:(?:them|it|these|those|the|your)\s+)?\S",
+                _FLAGS), set()),
+    (re.compile(rf"{_OFFER}(?:phone|ring|call\s+(?!(?:you|it|this|that|the (?:file|list|note))\b))\S*", _FLAGS), set()),
+    (re.compile(rf"{_OFFER}(?:send|e-?mail)\s+(?!you\b)\S", _FLAGS), {"send_draft", "tell_admin_agent"}),
+    (re.compile(rf"{_OFFER}(?:add|put|move)\b[^.?!]{{0,40}}\bcalendar\b", _FLAGS), {"add_event", "change_event"}),
+]
+
 _WANTS_CHANGE = re.compile(
     r"\b(?:delete|erase|remove|save|replace|overwrite|rename|get rid of|clear out|bin|trash|send|draft"
     r"|archive|schedule|cancel|remind|remember|forget|invite|add|move|tick off)\b", _FLAGS)
@@ -70,13 +86,15 @@ _NODS = re.compile(r"^\W*(?:ok|okay|understood|sure|noted|got it|all ?right|on i
 class Truth:
     """Judges one reply. `did` is the live list of (tool, target, status) from the permission gate."""
 
-    def __init__(self, asked: str, did: list, before: str = "", pending=()):
+    def __init__(self, asked: str, did: list, before: str = "", pending=(), tools=()):
         """`before` is the owner's previous message, which a short "yes, go on" still means.
-        `pending` lists the tools whose cards are still waiting, from this request or an earlier one."""
-        self.did, self.pending = did, set(pending)
+        `pending` lists the tools whose cards are still waiting, from this request or an earlier one.
+        `tools` lists what Atom can use right now, so it offers nothing else."""
+        self.did, self.pending, self.tools = did, set(pending), set(tools)
         self.looking_back = bool(_QUESTION.search(asked))
         wanted = f"{asked} {before}" if len(asked) <= 25 else asked
         self.unread = False  # did it claim to have looked at something it never opened?
+        self.overpromised = False  # did it offer something no tool can do?
         self.wants_change = not self.looking_back and bool(_WANTS_CHANGE.search(wanted))
 
     def _tools(self, status: str) -> list[tuple[str, str]]:
@@ -99,6 +117,9 @@ class Truth:
             return True
         if card := _CARD.search(sentence):
             return not (self.waiting or self.pending or denied(card))
+        if any(offer.search(sentence) and not needs & self.tools for offer, needs in _OFFERS):
+            self.overpromised = True
+            return True
         looked = any(tool not in MEANS and got.startswith("done") for tool, _, got in self.did)
         if not looked and _READ_CLAIM.search(sentence) and not re.search(r"\b(?:earlier|before|last time)\b", sentence, _FLAGS):
             self.unread = True
@@ -146,6 +167,8 @@ class Truth:
             parts.append(f"I can't tell whether I managed to {SAID_AS[tool][1]} {name}".rstrip(".") + ". Please check.")
         for tool, name in [*self._tools("failed"), *self._tools("refused")]:
             parts.append(f"I couldn't {SAID_AS[tool][1]} {name}".rstrip(".") + ".")
+        if not parts and self.overpromised:
+            return "I can only help you decide or prepare here. I can't book, buy or pay for things, make calls, or use an app that isn't connected."
         if not parts and self.unread:
             return "I haven't opened that yet, so I can't tell you what's in it."
         if not parts and self.pending:
