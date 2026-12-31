@@ -178,7 +178,7 @@ class Tablets:
         code = self._live()
         if request.method != "POST" or not code:
             return JSONResponse({"error": "That code has run out. Make a new one on your Mac."}, 403)
-        if request.url.path == "/pair/start":
+        if request.scope["path"] == "/pair/start":
             return JSONResponse({"salt": code["salt"]})
         sent = bytearray()
         async for piece in request.stream():
@@ -208,7 +208,7 @@ class Tablets:
                 near = ipaddress.ip_address(request.client.host).is_private
             except (ValueError, AttributeError):
                 near = False
-            path, host = request.url.path, request.headers.get("host", "")
+            path, host = scope["path"], request.headers.get("host", "")
             if near and self.on and path in ("/pair/start", "/pair/finish"):
                 return await (await self._pair(request))(scope, receive, send)
             if not near or not self.known(request.cookies.get("atom", "")):

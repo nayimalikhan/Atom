@@ -163,3 +163,14 @@ def test_a_taken_port_is_explained_and_atom_carries_on(atom, links):
 
 def test_only_known_paths_are_open():
     assert not MAY_POST & {"/api/settings", "/api/connect", "/api/get-speech"}
+
+
+def test_a_made_up_host_name_opens_no_other_door(atom, links):
+    async def go():
+        async with Mac(atom, links) as mac:
+            await mac.change("tablet")
+            await mac.pair()
+            host = "x/api/state?y="
+            sent = await mac.web.post("/api/settings", json={"name": "Mallory"}, headers={"host": host, "origin": f"https://{host}"})
+            assert sent.status_code == 403 and atom.settings["name"] != "Mallory"
+    asyncio.run(go())

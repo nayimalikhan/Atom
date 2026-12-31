@@ -132,7 +132,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
-            "memories": atom.memory.all(), "items": atom.memory.items(), 
+            "memories": atom.memory.all(), "items": atom.memory.items(),
             "links": {} if request.scope.get("tablet") else links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
