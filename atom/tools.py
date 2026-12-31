@@ -16,6 +16,10 @@ class ToolError(Exception):
     """Something Atom can explain to the owner in one sentence."""
 
 
+class Unsure(ToolError):
+    """It may or may not have happened. Never repeat it without checking."""
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str

@@ -132,6 +132,8 @@ class Truth:
         parts = [f"{SAID_AS[tool][0]} {name}".rstrip(".") + "." for tool, name in self._tools("done")]
         for tool, name in self._tools("waiting"):
             parts.append(f"I need your yes on the card before I {SAID_AS[tool][1]} {name}".rstrip(".") + ". It isn't done yet.")
+        for tool, name in self._tools("unknown"):
+            parts.append(f"I can't tell whether I managed to {SAID_AS[tool][1]} {name}".rstrip(".") + ". Please check.")
         for tool, name in [*self._tools("failed"), *self._tools("refused")]:
             parts.append(f"I couldn't {SAID_AS[tool][1]} {name}".rstrip(".") + ".")
         if not parts and self.pending:

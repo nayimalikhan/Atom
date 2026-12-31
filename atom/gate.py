@@ -9,9 +9,10 @@ from dataclasses import dataclass
 from .privacy import hide_secrets
 from .settings import LEVELS, Settings
 from .store import Store
-from .tools import Tool, ToolError
+from .tools import Tool, ToolError, Unsure
 from .truth import MEANS
 
+ODD = (ToolError, OSError, ValueError, LookupError, TypeError, AttributeError)
 PHRASE = "yes, i confirm"
 FORBIDDEN = ("payments.", "banking.", "passwords.", "security.")
 MINIMUM = {
@@ -23,7 +24,7 @@ MINIMUM = {
 
 @dataclass(frozen=True)
 class Result:
-    status: str  # done, waiting, refused or failed
+    status: str  # done, waiting, refused, failed or unknown
     text: str
     checked: bool = False
     tell: bool = False
@@ -66,7 +67,7 @@ class Gate:
                 )
                 self.store.log(name, "waiting", self._detail(args))
                 return Result("waiting", "Not done. It is waiting for the owner's approval.", approval_id=approval_id)
-        except (ToolError, OSError) as e:
+        except ODD as e:
             return self._refuse(name, self._reason(e))
         return self._run(tool, args, tell=level == "tell")
 
@@ -82,7 +83,7 @@ class Gate:
         tool, args = self.tools[approval["tool"]], approval["args"]
         try:
             unchanged = tool.fingerprint(args) == approval["fingerprint"] and tool.rule(args) == approval["rule"]
-        except (ToolError, OSError):
+        except ODD:
             unchanged = False
         if not unchanged:
             self.store.close_approval(approval_id, "expired")
@@ -103,10 +104,17 @@ class Gate:
         log_id = self.store.log(tool.name, "started", self._detail(args))
         try:
             text = tool.run(args)
-            checked = tool.check(args, text)
-        except (ToolError, OSError) as e:
+        except Unsure as e:
+            self.store.finish_log(log_id, "unknown", {**self._detail(args), "why": self._reason(e)})
+            return Result("unknown", self._reason(e))
+        except ODD as e:
             self.store.finish_log(log_id, "failed", {**self._detail(args), "why": self._reason(e)})
             return Result("failed", self._reason(e))
+        try:
+            checked = tool.check(args, text)
+        except ODD as e:
+            self.store.finish_log(log_id, "unknown", {**self._detail(args), "why": self._reason(e)})
+            return Result("unknown", "It went through, but I couldn't check it afterwards. Please look before trying again.")
         if not checked:
             self.store.finish_log(log_id, "failed", {**self._detail(args), "why": "check failed"})
             return Result("failed", "Atom tried, but the check afterwards did not match. Treat it as not done.")
@@ -119,7 +127,9 @@ class Gate:
 
     @staticmethod
     def _reason(error: Exception) -> str:
-        return str(error) if isinstance(error, ToolError) else "The Mac wouldn't allow that."
+        if isinstance(error, ToolError):
+            return str(error)
+        return "The Mac wouldn't allow that." if isinstance(error, OSError) else "I got an answer I didn't understand."
 
     @staticmethod
     def _detail(args: dict) -> dict:

@@ -34,6 +34,12 @@ folder = "~/Atom"    # the only folder Atom can touch
 "flows.read" = "go"
 "flows.instruct" = "ask"
 
+[google]
+accounts = []
+
+[n8n]
+url = ""
+
 [monthly_usd]
 # Monthly limits for paid AI, in US dollars before tax. 0 means paid AI stays off until you choose a limit.
 warn = 0
