@@ -161,7 +161,7 @@ def test_when_claude_fails_the_local_ai_steps_in_and_says_so(with_claude, ai, fa
 
 
 def test_at_the_limit_claude_is_not_called(with_claude, ai, settings):
-    settings.update({"limits": {"warn": 1, "stop": 1}})
+    settings.update({"monthly_usd": {"warn": 0.01, "stop": 0.01}})
     events = ask(with_claude, "hi")
     assert [k for k, _ in ai.requests] == ["local"]
     assert "limit" in next(e for e in events if e["type"] == "note")["text"]
@@ -229,3 +229,78 @@ def test_response_times_are_recorded(atom, store):
     ask(atom, "hi")
     last = store.messages()[-1]
     assert last["ack_ms"] is not None and last["first_ms"] >= last["ack_ms"]
+
+
+def test_a_message_kept_on_the_mac_never_reaches_claude_later(with_claude, ai):
+    ai.replies = ["Quiet answer.", "Later."]
+    events = ask(with_claude, "my secret surprise party", choice="local")
+    assert "held" not in kinds(events)
+    ask(with_claude, "what should I cook?")
+    kind, body = ai.requests[-1]
+    assert kind == "claude" and "party" not in json.dumps(body) and "Quiet" not in json.dumps(body)
+
+
+def test_atom_speaks_as_itself_and_records_which_model_did_the_work(with_claude, ai, store):
+    ask(with_claude, "hi")
+    ask(with_claude, "hi again", choice="local")
+    assert [json.loads(a["detail"])["name"] for a in store.activity() if a["action"] == "answer"] == [
+        "tiny-local", ai.requests[0][1]["model"]]
+    assert "only ever talks to you" in json.dumps(ai.requests[0][1]["system"])
+
+
+def test_a_false_done_is_caught_and_the_work_really_happens(atom, ai, folder, store):
+    ai.replies = ["Done! I've saved your packing list.", [("save_file", {"name": "p.md", "text": "socks"})], "Saved p.md."]
+    events = ask(atom, "make a packing list and save it")
+    assert "redo" in kinds(events)
+    assert (folder / "p.md").read_text() == "socks"
+    assert store.messages()[-1]["text"] == "Saved p.md."
+
+
+@pytest.mark.parametrize("claim", ["Done.", "The file has been deleted.", "The delete is waiting for your approval."])
+def test_a_repeated_false_claim_is_corrected_in_plain_words(atom, ai, store, claim):
+    ai.replies = [claim, claim]
+    events = ask(atom, "delete old.md")
+    assert len(ai.requests) == 2
+    assert "nothing was saved, changed or deleted" in said(events)
+    assert "nothing was saved, changed or deleted" in store.messages()[-1]["text"]
+
+
+@pytest.mark.parametrize("answer", ["Paris.", "I can save that for you if you like.", "What should I save it as?"])
+def test_ordinary_answers_are_left_alone(atom, ai, answer):
+    ai.replies = [answer]
+    assert said(ask(atom, "hi")) == answer and len(ai.requests) == 1
+
+
+def test_the_next_request_knows_what_was_really_done(atom, ai):
+    ai.replies = [[("save_file", {"name": "a.md", "text": "x"})], "Saved.", "Yes."]
+    ask(atom, "save a.md")
+    ask(atom, "did you save it?")
+    last = ai.requests[-1][1]["messages"][-1]
+    assert last["role"] == "user" and "save_file a.md: done, checked" in last["content"]
+
+
+def test_a_failure_is_not_remembered_as_something_atom_said(atom, ai, store):
+    ai.replies = [500, "Morning walk."]
+    ask(atom, "how should I start the day?")
+    assert store.messages()[-1]["role"] == "note"
+    ask(atom, "and the evening?")
+    sent = json.dumps(ai.requests[-1][1]["messages"])
+    assert "stopped answering" not in sent and "start the day" not in sent
+
+
+def test_a_sleeping_local_app_is_started_when_needed(atom, ai, settings, tmp_path, monkeypatch):
+    called = tmp_path / "called"
+    starter = tmp_path / "lms"
+    starter.write_text(f'#!/bin/sh\necho "$@" > "{called}"\n')
+    starter.chmod(0o755)
+    monkeypatch.setattr(atom.local, "STARTER", starter)
+    real, tries = atom.local.find, []
+
+    async def asleep_at_first():
+        tries.append(1)
+        return await real() if called.exists() else None
+
+    monkeypatch.setattr(atom.local, "find", asleep_at_first)
+    ai.replies = ["Awake."]
+    assert said(ask(atom, "hi")) == "Awake."
+    assert called.read_text().strip() == "server start" and len(tries) == 2

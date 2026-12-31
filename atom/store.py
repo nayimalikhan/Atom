@@ -7,11 +7,13 @@ import time
 import uuid
 from pathlib import Path
 
+from .settings import OLD_RUPEES_PER_USD
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
-  private INTEGER NOT NULL DEFAULT 0, brain TEXT, task TEXT, ack_ms INTEGER, first_ms INTEGER);
+  private INTEGER NOT NULL DEFAULT 0, brain TEXT, task TEXT, ack_ms INTEGER, first_ms INTEGER, record TEXT);
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY, at REAL NOT NULL, goal TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0,
   plan TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL);
@@ -22,7 +24,7 @@ CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS spending (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, month TEXT NOT NULL, model TEXT NOT NULL,
-  cost REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0);
+  usd REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0);
 """
 
 
@@ -33,6 +35,19 @@ class Store:
         self.db = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._bring_up_to_date()
+
+    def _bring_up_to_date(self) -> None:
+        def has(table, column):
+            return any(r["name"] == column for r in self._rows(f"PRAGMA table_info({table})"))
+
+        if not has("messages", "record"):
+            self.db.execute("ALTER TABLE messages ADD COLUMN record TEXT")
+        if has("spending", "cost"):
+            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("ALTER TABLE spending RENAME COLUMN cost TO usd")
+            self.db.execute("UPDATE spending SET usd = usd / ?", (OLD_RUPEES_PER_USD,))
+            self.db.execute("COMMIT")
 
     def _rows(self, sql, *args) -> list[dict]:
         return [dict(r) for r in self.db.execute(sql, args)]
@@ -47,10 +62,13 @@ class Store:
         self.log("stop switch", "on" if stopped else "off", {})
 
     # Conversation
-    def add_message(self, role, text, private=False, brain=None, task=None, ack_ms=None, first_ms=None) -> int:
+    def add_message(self, role, text, private=False, brain=None, task=None, ack_ms=None, first_ms=None,
+                    record=None) -> int:
+        """`role` is user, atom, or note for a problem Atom reported, which AI never sees."""
         return self.db.execute(
-            "INSERT INTO messages (at, role, text, private, brain, task, ack_ms, first_ms) VALUES (?,?,?,?,?,?,?,?)",
-            (time.time(), role, text, int(private), brain, task, ack_ms, first_ms),
+            "INSERT INTO messages (at, role, text, private, brain, task, ack_ms, first_ms, record) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (time.time(), role, text, int(private), brain, task, ack_ms, first_ms, record),
         ).lastrowid
 
     def messages(self, limit=60) -> list[dict]:

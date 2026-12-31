@@ -67,10 +67,10 @@ def test_the_key_is_stored_and_never_shown_again(page, keys):
 
 
 def test_settings_from_the_page_cannot_touch_the_rules(page, settings):
-    page.post("/api/settings", json={"name": "Sam", "rules": {"files.save": "never"}, "limits": {"warn": 1, "stop": 2}})
-    assert settings["name"] == "Sam" and settings["limits"]["stop"] == 2
+    page.post("/api/settings", json={"name": "Sam", "rules": {"files.save": "never"}, "monthly_usd": {"warn": 1, "stop": 2}})
+    assert settings["name"] == "Sam" and settings["monthly_usd"]["stop"] == 2
     assert settings["rules"]["files.save"] == "tell"
-    bad = page.post("/api/settings", json={"limits": {"warn": 9, "stop": 2}})
+    bad = page.post("/api/settings", json={"monthly_usd": {"warn": 9, "stop": 2}})
     assert bad.status_code == 400 and "warning" in bad.json()["error"]
 
 
@@ -97,3 +97,58 @@ def test_a_new_chat_hides_the_old_one_but_keeps_it_and_what_is_waiting(page, ai,
     page.post("/api/chat", json={"text": "hello"})
     assert [m["text"] for m in page.get("/api/state").json()["messages"]] == ["hello", "Hello."]
     assert "delete old.md" not in json.dumps(ai.requests[-1])
+
+
+class FakeEars:
+    ready, size_mb = True, 460
+
+    def __init__(self):
+        self.heard = []
+
+    def warm(self):
+        pass
+
+    def hear(self, sound):
+        self.heard.append(sound)
+        return "what is on my list"
+
+    def install(self, progress):
+        progress(50)
+        self.ready = True
+
+
+@pytest.fixture
+def ears():
+    return FakeEars()
+
+
+@pytest.fixture
+def talking(atom, ears):
+    with TestClient(build_app(atom, "t0ken", ears=ears), base_url=URL, headers={"origin": URL}) as client:
+        client.get("/?t=t0ken")
+        yield client
+
+
+def test_speech_becomes_text_without_any_ai_seeing_it(talking, ears, ai, store):
+    out = talking.post("/api/hear", content=b"\x00\x01" * 8000)
+    assert out.json() == {"text": "what is on my list"}
+    assert ears.heard == [b"\x00\x01" * 8000]
+    assert ai.requests == [] and store.messages() == []
+
+
+def test_speech_is_refused_when_it_should_be(talking, ears, store):
+    assert talking.post("/api/hear", content=b"\x00" * (32_000 * 301)).status_code == 400
+    assert talking.post("/api/hear", content=b"\x00\x01", headers={"origin": "http://evil.example"}).status_code == 403
+    store.set_stopped(True)
+    assert talking.post("/api/hear", content=b"\x00\x01").status_code == 400
+    store.set_stopped(False)
+    ears.ready = False
+    assert talking.post("/api/hear", content=b"\x00\x01").status_code == 400
+    assert ears.heard == []
+
+
+def test_the_speech_model_downloads_only_when_asked(talking, ears):
+    ears.ready = False
+    assert talking.get("/api/state").json()["speech"] == {"ready": False, "size_mb": 460}
+    assert events(talking.post("/api/get-speech", json={}))[-1] == {"type": "ready"}
+    assert talking.get("/api/state").json()["speech"]["ready"] is True

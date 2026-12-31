@@ -2,15 +2,17 @@
 
 A brain never acts. It returns what it would like done, and the coordinator takes that to the
 permission gate. To add another brain, write a class with the same `start`, and
-a session with `step`, `add_results` and `close`.
+a session with `step`, `add_results`, `add_note` and `close`.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass, field
+from pathlib import Path
 
-import anthropic
 import httpx
 
 from .settings import Settings
@@ -62,6 +64,7 @@ class LocalBrain:
 
     name, cloud, history_chars = "local", False, 12_000
     ADDRESSES = ("http://127.0.0.1:11434/v1", "http://127.0.0.1:1234/v1")
+    STARTER = Path.home() / ".lmstudio" / "bin" / "lms"  # LM Studio's own command, if it is installed
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -81,8 +84,20 @@ class LocalBrain:
                 empty = empty or (url.rstrip("/"), "")
         return empty
 
+    async def _wake(self) -> bool:
+        """LM Studio's server is off until asked for, so the Mac stays light. Ask for it."""
+        if not self.STARTER.exists():
+            return False
+        with suppress(OSError, TimeoutError):
+            quiet = asyncio.subprocess.DEVNULL
+            starting = await asyncio.create_subprocess_exec(
+                self.STARTER, "server", "start", stdin=quiet, stdout=quiet, stderr=quiet)
+            async with asyncio.timeout(20):
+                return await starting.wait() == 0
+        return False
+
     async def start(self, system: str, history: list[dict], tools: list[Tool]) -> "LocalSession":
-        found = await self.find()
+        found = await self.find() or (await self._wake() and await self.find())
         if not found:
             raise BrainError(
                 "I can't reach a local AI on this Mac. Open Ollama, or start the server in LM Studio. "
@@ -162,6 +177,9 @@ class LocalSession:
     async def close(self) -> None:
         pass
 
+    def add_note(self, text: str) -> None:
+        self.messages.append({"role": "user", "content": text})
+
     def add_results(self, results: list[tuple[Call, str, bool]]) -> None:
         self.messages += [{"role": "tool", "tool_call_id": c.id, "content": text} for c, text, _ in results]
 
@@ -178,6 +196,8 @@ class ClaudeBrain:
         key = self.keys.get()
         if not key:
             raise BrainError("Claude isn't set up yet. Add its key in Settings.")
+        import anthropic  # slow to load, so only when Claude is needed
+
         client = anthropic.AsyncAnthropic(
             api_key=key, base_url=self.url or "https://api.anthropic.com",
             timeout=anthropic.Timeout(300, connect=5),
@@ -188,6 +208,7 @@ class ClaudeBrain:
 class ClaudeSession:
     def __init__(self, client, options: dict, spending: Spending, system: str, history: list, tools: list[Tool]):
         self.client, self.spending, self.messages = client, spending, list(history)
+        self.model = options["model"]
         self.request = {
             "model": options["model"],
             "max_tokens": options["max_tokens"],
@@ -201,6 +222,8 @@ class ClaudeSession:
         }
 
     async def step(self) -> AsyncIterator[str | Turn]:
+        import anthropic
+
         size = len(json.dumps([self.request, self.messages], default=lambda b: b.to_dict()).encode())
         reservation = self.spending.reserve(self.request["model"], size // 2, self.request["max_tokens"])
         began = False
@@ -248,6 +271,9 @@ class ClaudeSession:
 
     async def close(self) -> None:
         await self.client.close()
+
+    def add_note(self, text: str) -> None:
+        self.messages.append({"role": "user", "content": text})
 
     def add_results(self, results: list[tuple[Call, str, bool]]) -> None:
         self.messages.append({"role": "user", "content": [

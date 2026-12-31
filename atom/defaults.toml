@@ -16,8 +16,8 @@ folder = "~/Atom"    # the only folder Atom can touch
 "files.replace" = "ask"
 "files.delete" = "confirm"
 
-[limits]
-# Monthly limits for paid AI, in rupees. 0 means paid AI stays off until you choose a limit.
+[monthly_usd]
+# Monthly limits for paid AI, in US dollars before tax. 0 means paid AI stays off until you choose a limit.
 warn = 0
 stop = 0
 
@@ -33,8 +33,6 @@ model = ""
 
 [prices]
 # US dollars per million tokens, checked December 2026. A model without a price is never used.
-usd_to_inr = 93
-tax = 0.18
 
 [prices.models]
 "claude-sonnet-5-6" = { input = 2.0, output = 10.0 }

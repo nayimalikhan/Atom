@@ -26,13 +26,10 @@
 <form id="ask">
   <label class="hidden" for="text">Message to Atom</label>
   <textarea id="text" rows="1" placeholder="Ask Atom, or give it something to do" autofocus></textarea>
-  <label class="hidden" for="choice">Which AI answers</label>
-  <select id="choice">
-    <option value="auto">Atom chooses</option>
-    <option value="claude">Claude</option>
-    <option value="local">This Mac only</option>
-  </select>
+  <button id="talk" type="button" data-wait="1" aria-pressed="false">Talk</button>
   <button type="submit">Send</button>
+  <label class="tick" title="Atom reads out the start of each reply, using your Mac’s own voice"><input id="speak" type="checkbox"> Speak replies</label>
+  <label class="tick" title="Atom won’t use any AI outside this Mac for this message"><input id="mac-only" type="checkbox"> Keep this on my Mac</label>
 </form>
 <dialog id="settings">
   <form method="dialog" id="settings-form">
@@ -41,9 +38,12 @@
     <h3>Claude</h3>
     <p id="claude-state"></p>
     <label>Claude API key<input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <label>Warn me at, rupees a month<input id="warn" type="number" min="0" step="any"></label>
-    <label>Stop using Claude at, rupees a month<input id="limit" type="number" min="0" step="any"></label>
+    <label>Warn me at, US dollars a month<input id="warn" type="number" min="0" step="any"></label>
+    <label>Stop using Claude at, US dollars a month<input id="limit" type="number" min="0" step="any"></label>
     <p class="note">The key goes into this Mac’s Keychain. Claude stays off until there is a key and a stop amount.</p>
+    <h3>Voice</h3>
+    <label>Atom’s voice<select id="voice"></select></label>
+    <p class="note">These are your Mac’s own voices. You can download better ones, marked Premium or Enhanced, in System Settings, Accessibility, Spoken Content.</p>
     <p id="settings-error" class="error" role="alert"></p>
     <div class="row"><button type="submit">Save</button><button type="button" id="settings-close" class="plain">Close</button></div>
   </form>

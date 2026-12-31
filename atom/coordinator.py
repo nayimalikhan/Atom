@@ -1,6 +1,7 @@
 """The coordinator: takes one request, picks a brain, plans, acts through the gate and checks results."""
 
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 
@@ -18,6 +19,9 @@ PERSONALITY = """\
 You are Atom, a personal assistant who talks like a trusted chief of staff: warm, calm, witty when the \
 moment allows, and willing to say when a plan looks wrong. When these pull apart, accuracy comes first, \
 then calm, then warmth, then wit.
+
+The owner only ever talks to you. AI models work behind you, and you speak for all of it as "I". Don't \
+bring up which model is working. If the owner asks, tell them plainly.
 
 How you speak:
 - Answer first, in plain, short English. Add detail only if it helps.
@@ -44,6 +48,19 @@ PLAN = Tool(
     {"steps": "The steps, one per line, in order"},
     rule=lambda a: "", run=lambda a: "", check=lambda a, out: True,
 )
+# Words that claim a change was made, or that a card is waiting. Checked against what the tools really did.
+CLAIMS = re.compile(
+    r"^\W*(?:all )?(?:done|saved|deleted|created|updated)\b"
+    r"|\b(?:I(?:'ve|’ve| have)?|(?:has|have) been|is|was|are|were)\s+(?:(?:now|just|already|successfully)\s+)*"
+    r"(?:saved|deleted|created|updated|removed|replaced)\b"
+    r"|\b(?:waiting (?:for|on) you|needs? your (?:approval|yes))", re.IGNORECASE)
+RECHECK = (
+    "(From Atom's own checks, not the owner: you used no tool to change anything in this reply, so nothing was saved, "
+    "changed or deleted, and no approval card is waiting because of it. If the owner asked for an action, use the "
+    "tool now. If you were only describing earlier work, give your answer again.)"
+)
+NOTHING_DONE = "(I checked: nothing was saved, changed or deleted just now.)"
+CHANGES = {"save_file", "delete_file"}
 KEPT = "Withheld. This looks private, so it stayed on the Mac. The owner can choose to share it."
 
 
@@ -92,7 +109,7 @@ class Coordinator:
             message = {"id": self.store.add_message("user", text, private, task=task)}
         else:
             text = hide_secrets(text or "")
-            private = looks_private(text)
+            private = choice == "local" or looks_private(text)
             task = self.store.add_task(text, private)
             message = {"id": self.store.add_message("user", text, private, task=task)}
 
@@ -112,13 +129,15 @@ class Coordinator:
         yield self._action(approval["tool"], approval["args"], result)
         task = self.store.task(approval["task"]) if approval["task"] else None
         private = bool(task and task["private"]) or looks_private(result.text)
-        self.store.add_message("atom", f"{result.text}.".replace("..", "."), private, "atom", approval["task"])
+        self.store.add_message("atom", f"{result.text}.".replace("..", "."), private, "atom", approval["task"],
+                               record=_record([(approval["tool"], approval["args"].get("name", ""), result.status)]))
         if task and not self._still_waiting(task["id"]):
             if result.status == "done" and task["plan"]:
                 self.store.set_task(task["id"], "working")
                 text = (f"I approved it, and the result was: {result.text}. Carry on with the rest of the plan "
                         f"for “{task['goal']}”: {'; '.join(task['plan'])}. If nothing is left, say so briefly.")
-                async for event in self._work(task["id"], None, text, "auto", private, False, began, 0):
+                did = [(approval["tool"], approval["args"].get("name", ""), "done, checked")]
+                async for event in self._work(task["id"], None, text, "auto", private, False, began, 0, did):
                     yield event
             else:
                 self.store.set_task(task["id"], "done" if result.status == "done" else "interrupted")
@@ -139,15 +158,16 @@ class Coordinator:
 
     # Inside one request
 
-    async def _work(self, task, message_id, text, choice, private, shared, began, ack_ms) -> AsyncIterator[dict]:
-        run = _Run(task, message_id, text, private, shared)
+    async def _work(self, task, message_id, text, choice, private, shared, began, ack_ms,
+                    did=()) -> AsyncIterator[dict]:
+        run = _Run(task, message_id, text, private, shared, did)
         cloud_allowed = shared or not private
         brains = []
         if cloud_allowed and choice != "local" and (choice == "claude" or self.keys.get()):
             brains.append(self.claude)
         if choice != "claude" or not cloud_allowed:
             brains.append(self.local)
-        if not cloud_allowed and message_id and self.keys.get():
+        if not cloud_allowed and choice != "local" and message_id and self.keys.get():
             yield {"type": "held", "message": message_id, "text": "This looks private, so I kept it on the Mac."}
         status, first_ms = "interrupted", None
         try:
@@ -164,20 +184,24 @@ class Coordinator:
                         yield {"type": "error", "text": str(e)}
                         run.note = str(e)
                         break
-                    yield {"type": "note", "text": f"{e} I'm using the local AI for this one."}
+                    yield {"type": "note", "text": f"{e} I'm doing this one on the Mac instead."}
         except BaseException:
             run.note = "(Stopped before I finished.)"
             raise
         finally:
             self.store.set_task(task, status)
-            said = "\n\n".join(p for p in (run.said.strip(), run.note) if p)
-            if said:
-                self.store.add_message("atom", hide_secrets(said), run.private, run.brain, task, ack_ms, first_ms)
+            if run.model:
+                self.store.log("answer", status, {"name": run.model})
+            if said := run.said.strip():
+                self.store.add_message("atom", hide_secrets(said), run.private, run.brain, task, ack_ms, first_ms,
+                                       _record(run.did))
+            if run.note:
+                self.store.add_message("note", run.note, run.private, task=task)
 
     async def _loop(self, brain, run: "_Run") -> AsyncIterator[dict]:
         history = self._history(brain, run)
-        session = await brain.start(self._system(), history, [*self.tools.values(), PLAN])
-        run.brain = brain.name
+        session = await brain.start(self._system(brain), history, [*self.tools.values(), PLAN])
+        run.brain, run.model = brain.name, session.model
         yield {"type": "brain", "name": brain.name}
         try:
             async for event in self._steps(session, brain, run):
@@ -186,6 +210,7 @@ class Coordinator:
             await session.close()
 
     async def _steps(self, session, brain, run: "_Run") -> AsyncIterator[dict]:
+        rechecked = False
         for _ in range(MAX_STEPS):
             turn, fresh = Turn(), True
             async for item in session.step():
@@ -198,6 +223,15 @@ class Coordinator:
                 run.said += item
                 yield {"type": "text", "text": item}
             if not turn.calls:
+                if not CLAIMS.search(run.said) or any(tool in CHANGES for tool, _, _ in run.did):
+                    return
+                if not rechecked:
+                    rechecked, run.said = True, ""
+                    yield {"type": "redo"}
+                    session.add_note(RECHECK)
+                    continue
+                run.said += f"\n\n{NOTHING_DONE}"
+                yield {"type": "text", "text": f"\n\n{NOTHING_DONE}"}
                 return
             results = []
             for call in turn.calls:
@@ -224,6 +258,7 @@ class Coordinator:
             return {"type": "plan", "steps": steps}, "The owner can see the plan. Start on step 1.", False, False
         result = self.gate.request(call.name, call.args, run.task)
         event = self._action(call.name, call.args, result)
+        run.did.append((event["tool"], event["target"], result.status + (", checked" if result.checked else "")))
         if result.approval_id:
             card = self.store.approval(result.approval_id)
             event["approval"] = {"type": "approval", **{k: card[k] for k in ("id", "tool", "level", "preview")}}
@@ -240,14 +275,17 @@ class Coordinator:
     def _still_waiting(self, task: str) -> bool:
         return any(a["task"] == task for a in self.store.pending_approvals())
 
-    def _system(self) -> str:
+    def _system(self, brain) -> str:
         name = self.settings["name"].strip()
         owner = f"The owner's name is {name}. Call them {name}.\n" if name else ""
-        return f"{PERSONALITY}\n{owner}Today is {time.strftime('%A %d %B %Y')}."
+        helper = "Claude, by Anthropic" if brain.cloud else "an AI model on the owner's own Mac"
+        return f"{PERSONALITY}\n{owner}Today is {time.strftime('%A %d %B %Y')}.\nWorking behind you now: {helper}."
 
     def _history(self, brain, run: "_Run") -> list[dict]:
         """Recent conversation, newest first until it is full. Cloud AI never gets private messages."""
         rows = [m for m in self.store.messages() if m["id"] != run.message_id]
+        failed = {m["task"] for m in rows if m["role"] == "note"} - {m["task"] for m in rows if m["role"] == "atom"}
+        rows = [m for m in rows if m["role"] != "note" and (m["task"] is None or m["task"] not in failed)]
         if brain.cloud:
             rows = [m for m in rows if not m["private"]]
         kept, room = [], brain.history_chars
@@ -255,6 +293,8 @@ class Coordinator:
             room -= len(row["text"])
             if room < 0:
                 break
+            if row["record"]:
+                kept.append({"role": "user", "content": row["record"]})
             kept.append({"role": "user" if row["role"] == "user" else "assistant", "content": row["text"]})
         kept.reverse()
         while kept and kept[0]["role"] != "user":
@@ -268,10 +308,18 @@ class Coordinator:
         return merged
 
 
+def _record(did) -> str | None:
+    """What the tools really did, for the AI to read before the next message. Not something Atom said."""
+    if not did:
+        return None
+    return "(Atom's action record: " + "; ".join(f"{tool} {name}: {status}" for tool, name, status in did) + ")"
+
+
 class _Run:
     """What one request has said and done so far."""
 
-    def __init__(self, task: str, message_id: int | None, text: str, private: bool, shared: bool):
+    def __init__(self, task: str, message_id: int | None, text: str, private: bool, shared: bool, did=()):
         self.task, self.message_id, self.text = task, message_id, text
-        self.private, self.shared = private, shared
-        self.said, self.note, self.brain, self.progressed = "", "", None, False
+        self.private, self.shared, self.did = private, shared, list(did)
+        self.said, self.note, self.progressed = "", "", False
+        self.brain, self.model = None, None

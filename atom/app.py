@@ -18,7 +18,9 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, R
 from starlette.routing import Route
 
 from .coordinator import Coordinator
+from .ears import LONGEST, RATE, Ears, EarsError
 from .keys import Keychain
+from .privacy import hide_secrets
 from .settings import Settings, SettingsError
 from .store import Store
 
@@ -36,9 +38,10 @@ class Refused(Exception):
     pass
 
 
-def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
+def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None = None) -> Starlette:
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     store, settings = atom.store, atom.settings
+    ears = ears or Ears(settings.data_dir)
     running: set[asyncio.Task] = set()
 
     def same(given: str) -> bool:
@@ -101,9 +104,11 @@ def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
             "tasks": [t for t in store.unfinished_tasks() if t["status"] == "interrupted"],
             "activity": store.activity(),
             "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
-            "local": (found := await atom.local.find()) and found[1],
+            "local": found[1] if (found := await atom.local.find()) else "",
+            "local_asleep": not found and atom.local.STARTER.exists(),
+            "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
-                         **settings["limits"]},
+                         **settings["monthly_usd"]},
         })
 
     async def chat(request: Request):
@@ -133,6 +138,47 @@ def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
         atom.dismiss(str((await body(request)).get("id", "")))
         return JSONResponse({"ok": True})
 
+    def can_listen() -> None:
+        if store.stopped:
+            raise Refused("The stop switch is on, so I'm not listening. Turn it off first.")
+        if not ears.ready:
+            raise Refused("I can't turn speech into text yet. Press Talk to set it up.")
+
+    async def hear(request: Request):
+        """Speech in, text out. The sound stays in memory, and no AI answers here."""
+        can_listen()
+        sound = bytearray()
+        async for piece in request.stream():
+            sound += piece
+            if len(sound) > LONGEST * RATE * 2:
+                raise Refused("That was over five minutes. Try it in shorter parts.")
+        return JSONResponse({"text": hide_secrets(await asyncio.to_thread(ears.hear, bytes(sound)))})
+
+    async def listen(request: Request):
+        can_listen()
+        await asyncio.to_thread(ears.warm)
+        return JSONResponse({"ok": True})
+
+    async def get_speech(request: Request):
+        if store.stopped:
+            raise Refused("The stop switch is on. Turn it off first.")
+
+        async def progress():
+            loop, steps = asyncio.get_running_loop(), asyncio.Queue()
+            job = asyncio.create_task(asyncio.to_thread(
+                ears.install, lambda percent: loop.call_soon_threadsafe(steps.put_nowait, percent)))
+            job.add_done_callback(lambda _: steps.put_nowait(None))
+            while (percent := await steps.get()) is not None:
+                yield {"type": "progress", "percent": percent}
+            if not (error := job.exception()):
+                yield {"type": "ready"}
+            else:
+                store.log("speech", "failed", {"why": type(error).__name__})
+                known = isinstance(error, EarsError)
+                yield {"type": "error", "text": str(error) if known else "I couldn't set up speech."}
+
+        return stream(progress())
+
     async def new_chat(request: Request):
         if running:
             raise Refused("I'm still on the last one. Give me a moment, or press Stop.")
@@ -149,7 +195,9 @@ def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
 
     async def save_settings(request: Request):
         data = await body(request)
-        changes = {k: data[k] for k in ("name", "limits") if k in data}
+        changes = {k: data[k] for k in ("name", "monthly_usd") if k in data}
+        if "limits" in data:
+            raise Refused("Atom was updated and now counts in dollars. Reload this window first.")
         try:
             settings.update(changes)
             if data.get("key"):
@@ -173,9 +221,10 @@ def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
+                "hear": hear, "listen": listen, "get-speech": get_speech,
             }.items()],
         ],
-        exception_handlers={Refused: refused},
+        exception_handlers={Refused: refused, EarsError: refused},
     )
 
     async def guarded(scope, receive, send):

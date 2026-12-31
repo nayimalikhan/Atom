@@ -63,6 +63,6 @@ def atom(settings, store, ai, keys):
 
 @pytest.fixture
 def with_claude(atom, settings, keys):
-    settings.update({"limits": {"warn": 500, "stop": 1000}})
+    settings.update({"monthly_usd": {"warn": 5, "stop": 10}})
     keys.set("sk-ant-test")
     return atom

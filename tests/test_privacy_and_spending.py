@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from atom.privacy import hide_secrets, looks_private
@@ -38,7 +40,7 @@ def test_secrets_are_never_kept():
 
 @pytest.fixture
 def spending(settings, store):
-    settings.update({"limits": {"warn": 50, "stop": 100}})
+    settings.update({"monthly_usd": {"warn": 0.5, "stop": 1}})
     return Spending(settings, store)
 
 
@@ -58,8 +60,8 @@ def test_real_cost_replaces_the_reservation(spending):
     reserved = spending.month_total()
     spending.settle(r, [("claude-sonnet-5-6", {"input": 1000, "output": 100})])
     assert 0 < spending.month_total() < reserved
-    # 1000 in at $2/M + 100 out at $10/M = $0.003, in rupees with tax
-    assert spending.month_total() == pytest.approx(0.003 * 93 * 1.18)
+    # 1000 in at $2/M + 100 out at $10/M
+    assert spending.month_total() == pytest.approx(0.003)
 
 
 def test_a_crash_keeps_the_reservation(spending, settings):
@@ -81,14 +83,14 @@ def test_warning_comes_before_the_stop(spending):
 
 
 def test_settings_survive_a_restart(settings):
-    settings.update({"name": "Sam", "limits": {"warn": 5, "stop": 10}})
+    settings.update({"name": "Sam", "monthly_usd": {"warn": 5, "stop": 10}})
     again = Settings(settings.data_dir)
-    assert again["name"] == "Sam" and again["limits"]["stop"] == 10
+    assert again["name"] == "Sam" and again["monthly_usd"]["stop"] == 10
 
 
 @pytest.mark.parametrize("bad", [
-    {"limits": {"warn": 20, "stop": 10}}, {"limits": {"stop": -1}}, {"limits": {"stop": float("nan")}},
-    {"limits": {"stop": "10"}}, {"rules": {"files.save": "whatever"}},
+    {"monthly_usd": {"warn": 20, "stop": 10}}, {"monthly_usd": {"stop": -1}}, {"monthly_usd": {"stop": float("nan")}},
+    {"monthly_usd": {"stop": "10"}}, {"rules": {"files.save": "whatever"}},
     {"local": {"url": "http://example.com/v1"}}, {"local": {"url": "http://127.0.0.1@example.com/v1"}},
 ])
 def test_bad_settings_are_refused(settings, bad):
@@ -99,3 +101,28 @@ def test_bad_settings_are_refused(settings, bad):
 def test_data_is_readable_only_by_its_owner(store, settings):
     assert (settings.data_dir / "atom.db").stat().st_mode & 0o077 == 0
     assert settings.data_dir.stat().st_mode & 0o077 == 0
+
+
+def test_old_rupee_limits_become_dollars_and_never_grow(tmp_path):
+    (tmp_path / "settings.json").write_text('{"name": "Sam", "limits": {"warn": 800, "stop": 950}}')
+    settings = Settings(tmp_path)
+    assert settings["monthly_usd"] == {"warn": 7.28, "stop": 8.65}  # 93 rupees a dollar, with 18% tax taken off
+    assert '"limits"' not in (tmp_path / "settings.json").read_text()
+    assert Settings(tmp_path)["monthly_usd"]["stop"] == 8.65
+
+
+def test_old_spending_in_rupees_becomes_dollars_once(tmp_path):
+    path = tmp_path / "atom.db"
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE spending (id INTEGER PRIMARY KEY, at REAL NOT NULL, month TEXT NOT NULL, "
+               "model TEXT NOT NULL, cost REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0)")
+    db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, at REAL NOT NULL, role TEXT NOT NULL, "
+               "text TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0, brain TEXT, task TEXT, ack_ms INTEGER, "
+               "first_ms INTEGER)")
+    db.execute("INSERT INTO spending (at, month, model, cost) VALUES (1, '2026-12', 'x', 109.74)")
+    db.commit()
+    db.close()
+    for _ in range(2):
+        store = Store(path)
+        assert store.db.execute("SELECT usd FROM spending").fetchone()[0] == pytest.approx(1)
+        store.add_message("user", "hi")

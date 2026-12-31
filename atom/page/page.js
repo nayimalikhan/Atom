@@ -47,17 +47,17 @@ function add(node, where = log) {
 }
 
 function showMessage(m) {
+  if (m.role === "note") return add(el("p", m.text, "line bad"));
   if (m.role === "user") return add(el("div", m.text, "message user"));
   const box = add(el("div", "", "message"));
   render(box, m.text);
-  const by = { claude: "Claude", local: "This Mac", atom: "" }[m.brain] || "";
   const time = m.first_ms ? `first words in ${(m.first_ms / 1000).toFixed(1)}s` : "";
-  const meta = [by, time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
+  const meta = [time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
   if (meta) box.append(el("div", meta, "meta"));
   return box;
 }
 
-const VERBS = { save_file: "Save", delete_file: "Delete", read_file: "Read", list_files: "Look in the Atom folder" };
+const VERBS = { answer: "Answered, using", save_file: "Save", delete_file: "Delete", read_file: "Read", list_files: "Look in the Atom folder" };
 const OUTCOMES = { done: "done", waiting: "waiting for you", refused: "not allowed", failed: "failed", unknown: "cut off, please check", started: "started", approved: "approved by you", rejected: "rejected by you" };
 
 function showAction(e) {
@@ -102,12 +102,14 @@ function taskCard(t) {
   card.append(el("p", "I didn’t finish this:"), el("p", t.goal.slice(0, 300), "note"));
   const row = el("div", "", "row");
   row.append(
-    button("Carry on", "yes", () => run("/api/chat", { resume: t.id, choice: $("choice").value })),
+    button("Carry on", "yes", () => run("/api/chat", { resume: t.id, choice: choice() })),
     button("Leave it", "", async () => { await post("/api/dismiss", { id: t.id }); refresh(); }),
   );
   card.append(row);
   return card;
 }
+
+const choice = () => ($("mac-only").checked ? "local" : "auto");
 
 function heldLine(e) {
   const card = el("div", "", "card");
@@ -131,45 +133,54 @@ function setBusy(on) {
   document.querySelectorAll("#ask button, #open button, [data-wait]").forEach((b) => { b.disabled = on; });
 }
 
+async function read(path, body, each) {
+  const reader = (await post(path, body)).body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop();
+    for (const line of lines) each(JSON.parse(line));
+  }
+}
+
 async function run(path, body) {
   if (busy) return;
   setBusy(true);
   const waiting = add(el("p", "", "line"));
-  let box = null, text = "";
+  let box = null, text = "", needsYes = false;
+  startSpeaking();
   try {
-    const reader = (await post(path, body)).body.pipeThrough(new TextDecoderStream()).getReader();
-    let rest = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const lines = (rest + value).split("\n");
-      rest = lines.pop();
-      for (const line of lines) {
-        const e = JSON.parse(line);
-        if (e.type === "ack") waiting.textContent = e.text;
-        else if (e.type === "brain") waiting.textContent = e.name === "claude" ? "Claude is thinking…" : "Thinking on this Mac…";
-        else if (e.type === "text") {
-          if (!box) { box = add(el("div", "", "message")); text = ""; }
-          text += e.text;
-          render(box, text);
-          main.scrollTop = main.scrollHeight;
-        } else {
-          if (e.type === "plan") {
-            const plan = el("div", "", "line plan"), steps = el("ol");
-            e.steps.forEach((s) => steps.append(el("li", s)));
-            plan.append("The plan:", steps);
-            add(plan);
-          } else if (e.type === "action") showAction(e);
-          else if (e.type === "held") heldLine(e);
-          else if (e.type === "note") add(el("p", e.text, "line"));
-          else if (e.type === "error" || e.type === "stopped") add(el("p", e.text, "line bad"));
-          if (e.type !== "done" && e.type !== "approval") box = null;
-        }
+    await read(path, body, (e) => {
+      if (e.type === "ack") waiting.textContent = e.text;
+      else if (e.type === "brain") waiting.textContent = "Thinking…";
+      else if (e.type === "text") {
+        if (!box) { box = add(el("div", "", "message")); text = ""; speaker.done = 0; }
+        text += e.text;
+        render(box, text);
+        speakAlong(text);
+        main.scrollTop = main.scrollHeight;
+      } else {
+        if (e.type === "plan") {
+          const plan = el("div", "", "line plan"), steps = el("ol");
+          e.steps.forEach((s) => steps.append(el("li", s)));
+          plan.append("The plan:", steps);
+          add(plan);
+        } else if (e.type === "action") showAction(e);
+        else if (e.type === "held") heldLine(e);
+        else if (e.type === "redo") { box?.remove(); startSpeaking(); }
+        else if (e.type === "note") add(el("p", e.text, "line"));
+        else if (e.type === "error" || e.type === "stopped") add(el("p", e.text, "line bad"));
+        if (e.type === "approval") needsYes = true;
+        else if (e.type !== "done") box = null;
       }
-    }
+    });
   } catch (error) {
     add(el("p", error instanceof TypeError ? "I lost touch with Atom. Is it still running?" : error.message, "line bad"));
   }
+  speakAlong(text, true);
+  if (needsYes && speaker.on()) say("I need your yes on the screen.");
   waiting.remove();
   setBusy(false);
   await refresh(false);
@@ -190,7 +201,7 @@ async function refresh(redraw = true) {
   }
   shown = newest;
   const claude = !state.claude.key ? "Claude not set up" : state.spending.stop > 0 ? "Claude ready" : "Claude needs a monthly limit in Settings";
-  $("status").textContent = `${claude} · ${state.local ? "Local AI ready" : "No local chat model ready"} · ₹${state.spending.month.toFixed(2)} this month`;
+  $("status").textContent = `${claude} · ${state.local ? "Local AI ready" : state.local_asleep ? "Local AI asleep" : "No local chat model ready"} · $${state.spending.month.toFixed(2)} this month`;
   $("banner").hidden = !state.stopped && !state.spending.warning;
   $("banner").textContent = state.stopped ? "Everything is stopped. Nothing will run until you turn Atom back on." : "This month’s spending has passed your warning amount.";
   $("stop").textContent = state.stopped ? "Turn back on" : "Stop everything";
@@ -210,12 +221,149 @@ $("ask").addEventListener("submit", (event) => {
   showMessage({ role: "user", text });
   $("text").value = "";
   main.scrollTop = main.scrollHeight;
-  run("/api/chat", { text, choice: $("choice").value });
+  run("/api/chat", { text, choice: choice() });
+  $("mac-only").checked = false;
 });
 $("text").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("ask").requestSubmit(); }
 });
-$("stop").addEventListener("click", async () => { await post("/api/stop", { on: !state?.stopped }); refresh(); });
+$("stop").addEventListener("click", async () => { quiet(); await post("/api/stop", { on: !state?.stopped }); refresh(); });
+
+// Speaking: the Mac's own voices read the start of a reply. Nothing is sent anywhere, and nothing extra is loaded.
+const speech = window.speechSynthesis;
+const speaker = { room: 0, done: 0, on: () => Boolean(speech) && $("speak").checked };
+
+// Only voices that run on this Mac. Some browsers also list online ones.
+const voices = () => (speech?.getVoices() || []).filter((v) => v.localService && v.lang.startsWith("en"));
+
+function bestVoice() {
+  const all = voices(), grade = (v) => (/premium/i.test(v.name) ? 3 : /enhanced/i.test(v.name) ? 2 : v.default ? 1 : 0);
+  return all.find((v) => v.voiceURI === localStorage.getItem("voice")) || all.sort((a, b) => grade(b) - grade(a))[0];
+}
+
+function say(text) {
+  const voice = bestVoice();
+  if (!voice || !text) return;
+  const words = new SpeechSynthesisUtterance(text);
+  words.voice = voice;
+  words.lang = voice.lang;
+  speech.speak(words);
+}
+
+function quiet() { speech?.cancel(); speaker.room = speaker.done = 0; }
+
+function startSpeaking() {
+  quiet();
+  if (!speaker.on()) return;
+  speech.speak(new SpeechSynthesisUtterance("")); // browsers allow speech only if it begins with a click
+  speaker.room = 260;
+}
+
+// Speaks whole sentences as they arrive, then leaves the rest to the screen.
+function speakAlong(text, last = false) {
+  if (!speaker.on() || !speaker.room) return;
+  const plain = text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/^\s*(#+|[-*•]|\d+[.)])\s+/gm, "").replace(/[*`_#]/g, "");
+  const ends = [...plain.matchAll(/[.!?](?=\s)|\n/g)].map((m) => m.index + 1);
+  if (last) ends.push(plain.length);
+  for (const end of ends) {
+    if (end <= speaker.done) continue;
+    const part = plain.slice(speaker.done, end).trim();
+    speaker.done = end;
+    if (!part) continue;
+    if (part.length > speaker.room && speaker.room < 260) { speaker.room = 0; say("The rest is on the screen."); return; }
+    say(part);
+    speaker.room = Math.max(1, speaker.room - part.length);
+  }
+}
+
+$("speak").checked = localStorage.getItem("speak") !== "off";
+$("speak").addEventListener("change", () => {
+  localStorage.setItem("speak", $("speak").checked ? "on" : "off");
+  if (!$("speak").checked) quiet();
+});
+
+// Talking: the sound goes only to Atom on this Mac, which sends back the words.
+let recorder = null;
+
+async function samples(blob) {
+  const context = new AudioContext();
+  const sound = await context.decodeAudioData(await blob.arrayBuffer()).finally(() => context.close());
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * 16000)), 16000);
+  const source = offline.createBufferSource();
+  source.buffer = sound;
+  source.connect(offline.destination);
+  source.start();
+  const floats = (await offline.startRendering()).getChannelData(0);
+  return Int16Array.from(floats, (v) => Math.max(-1, Math.min(1, v)) * 32767);
+}
+
+function talkButton(on) {
+  $("talk").textContent = on ? "Done" : "Talk";
+  $("talk").setAttribute("aria-pressed", String(on));
+}
+
+async function setUpSpeech() {
+  const card = add(el("div", "", "card"));
+  card.append(el("p", `To hear you, I need a one-time ${state.speech.size_mb} MB download. After that, your speech is turned into text on this Mac and never leaves it.`));
+  const row = card.appendChild(el("div", "", "row"));
+  row.append(
+    button("Download", "yes", async () => {
+      row.remove();
+      const line = card.appendChild(el("p", "Starting the download…", "note"));
+      setBusy(true);
+      try {
+        await read("/api/get-speech", {}, (e) => {
+          if (e.type === "progress") line.textContent = e.percent < 95 ? `Downloading… ${e.percent}%` : "Unpacking…";
+          else line.textContent = e.type === "ready" ? "Ready. Press Talk and speak." : e.text;
+        });
+      } catch (error) { line.textContent = error.message; }
+      setBusy(false);
+      refresh(false);
+    }),
+    button("Not now", "", () => card.remove()),
+  );
+}
+
+async function talk() {
+  if (recorder) { recorder.stop(); return; }
+  quiet();
+  if (busy || !state) return;
+  if (!state.speech.ready) { setUpSpeech(); return; }
+  let mic;
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }); }
+  catch { add(el("p", "I can’t use the microphone. Allow it for this page in your browser, and for your browser in System Settings, Privacy & Security, Microphone.", "line bad")); return; }
+  const parts = [];
+  recorder = new MediaRecorder(mic);
+  const limit = setTimeout(() => recorder?.stop(), 290_000);
+  recorder.ondataavailable = (e) => parts.push(e.data);
+  recorder.onstop = async () => {
+    const type = recorder.mimeType, cancelled = recorder.cancelled;
+    recorder = null;
+    clearTimeout(limit);
+    mic.getTracks().forEach((t) => t.stop());
+    talkButton(false);
+    if (cancelled) return;
+    const line = add(el("p", "Writing down what you said…", "line"));
+    setBusy(true);
+    let text = "", problem = "";
+    try {
+      const response = await fetch("/api/hear", { method: "POST", body: await samples(new Blob(parts, { type })) });
+      const answer = await response.json();
+      if (!response.ok) problem = answer.error;
+      text = answer.text || "";
+    } catch { problem = "I couldn’t read that recording. Please try again."; }
+    line.remove();
+    setBusy(false);
+    if (!text) { add(el("p", problem || "I didn’t catch any words. Please try again.", "line bad")); return; }
+    $("text").value = [$("text").value.trim(), text].filter(Boolean).join(" ");
+    $("ask").requestSubmit();
+  };
+  recorder.start();
+  talkButton(true);
+  post("/api/listen", {}).catch(() => {});
+}
+$("talk").addEventListener("click", talk);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && recorder) { recorder.cancelled = true; recorder.stop(); } });
 
 $("new-chat").addEventListener("click", async () => {
   try { await post("/api/new-chat", {}); log.replaceChildren(); await refresh(); }
@@ -230,13 +378,14 @@ $("show-settings").addEventListener("click", () => {
   $("limit").value = state.spending.stop;
   $("key").value = $("settings-error").textContent = "";
   $("claude-state").textContent = state.claude.key ? "A key is saved. Leave the box empty to keep it." : "No key yet. Atom uses only the local AI.";
+  $("voice").replaceChildren(...voices().map((v) => new Option(`${v.name} (${v.lang})`, v.voiceURI, false, v === bestVoice())));
   $("settings").showModal();
 });
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const body = { name: $("name").value.trim(), limits: { warn: Number($("warn").value), stop: Number($("limit").value) } };
+  const body = { name: $("name").value.trim(), monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) } };
   if ($("key").value.trim()) body.key = $("key").value.trim();
-  try { await post("/api/settings", body); $("settings").close(); refresh(); }
+  try { await post("/api/settings", body); if ($("voice").value) localStorage.setItem("voice", $("voice").value); $("settings").close(); refresh(); }
   catch (error) { $("settings-error").textContent = error.message; }
 });
 $("settings-close").addEventListener("click", () => $("settings").close());

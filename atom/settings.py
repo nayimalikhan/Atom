@@ -9,6 +9,7 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
+OLD_RUPEES_PER_USD = 93 * 1.18  # early versions counted rupees, with tax
 LEVELS = ["go", "tell", "ask", "confirm", "never"]
 
 
@@ -46,9 +47,18 @@ class Settings:
             self._own = json.loads(self._file.read_text()) if self._file.exists() else {}
         except ValueError as e:
             raise SettingsError(f"The settings file is damaged: {self._file}") from e
+        changes = {**self._from_rupees(), **(changes or {})}
         self._values = self._checked(self._own)
         if changes:
             self.update(changes)
+
+    def _from_rupees(self) -> dict:
+        """An old rupee limit must never be read as dollars. Convert it once, rounding down."""
+        old = self._own.pop("limits", None) if isinstance(self._own, dict) else None
+        if not isinstance(old, dict):
+            return {}
+        new = {k: math.floor(v / OLD_RUPEES_PER_USD * 100) / 100 for k, v in old.items() if _amount(v)}
+        return {"monthly_usd": new}
 
     def __getitem__(self, key):
         return self._values[key]
@@ -73,7 +83,7 @@ class Settings:
             raise SettingsError("The settings are not in a form Atom understands.")
         values = _merge(self._defaults, own)
         try:
-            warn, stop = values["limits"]["warn"], values["limits"]["stop"]
+            warn, stop = values["monthly_usd"]["warn"], values["monthly_usd"]["stop"]
             if not (_amount(warn) and _amount(stop)):
                 raise SettingsError("Spending limits must be numbers, zero or more.")
             if warn > stop:
