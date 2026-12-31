@@ -6,12 +6,14 @@
 <title>Atom</title>
 <link rel="stylesheet" href="/page.css">
 <script src="/page.js" defer></script>
+<script src="/more.js" defer></script>
 <script src="/atom.js" defer></script>
 </head>
 <body data-state="idle">
 <svg hidden>
   <symbol id="i-new" viewBox="0 0 20 20"><path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V11M15.7 3.3a1.4 1.4 0 0 1 2 2L11 12l-2.7.7L9 10z"/></symbol>
   <symbol id="i-activity" viewBox="0 0 20 20"><path d="M10 5.5V10l3 2M3.2 8a7 7 0 1 1-.1 3.5M3 4.5V8h3.5"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 20 20"><path d="M5.5 3.5h9A1.5 1.5 0 0 1 16 5v11.5l-6-3.6-6 3.6V5a1.5 1.5 0 0 1 1.5-1.5zM7.5 7.5h5"/></symbol>
   <symbol id="i-settings" viewBox="0 0 20 20"><path d="M3 6h8m4 0h2M3 14h2m4 0h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></symbol>
   <symbol id="i-lock" viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="7.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></symbol>
   <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3.5 8v4H6l4 3.2V4.8L6 8zM13 7.5a3.5 3.5 0 0 1 0 5M15.2 5.2a6.8 6.8 0 0 1 0 9.6"/></symbol>
@@ -25,6 +27,7 @@
   <p id="status" role="status"></p>
   <nav>
     <button id="new-chat" type="button" class="icon" data-wait="1" title="New chat" aria-label="New chat"><svg><use href="#i-new"/></svg></button>
+    <button id="show-memory" type="button" class="icon" title="Memory and open list" aria-label="Memory and open list"><svg><use href="#i-memory"/></svg></button>
     <button id="show-activity" type="button" class="icon" title="Activity" aria-label="Activity"><svg><use href="#i-activity"/></svg></button>
     <button id="show-settings" type="button" class="icon" title="Settings" aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
     <button id="stop" type="button">Stop everything</button>
@@ -71,6 +74,16 @@
     <p id="settings-error" class="error" role="alert"></p>
     <button type="submit" class="yes">Save</button>
   </form>
+  <h3>Connections</h3>
+  <div id="links"></div>
+</dialog>
+<dialog id="memory">
+  <div class="top"><h2>Open list</h2><button type="button" id="memory-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <ul id="items" class="list"></ul>
+  <h2 class="second">What I remember</h2>
+  <p class="note">All of it is on this Mac, and yours to correct or delete.</p>
+  <p id="memory-error" class="error" role="alert"></p>
+  <ul id="memories" class="list"></ul>
 </dialog>
 <dialog id="activity">
   <div class="top"><h2>Activity</h2><button type="button" id="activity-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

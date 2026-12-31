@@ -96,6 +96,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         if url.scheme == "https" { NSWorkspace.shared.open(url) }
         decisionHandler(.cancel)
     }
+    // Choosing a file, such as the Google sign-in file.
+    func webView(_ view: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.begin { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
     func webView(_ view: WKWebView, createWebViewWith options: WKWebViewConfiguration, for action: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url, url.scheme == "https" { NSWorkspace.shared.open(url) }

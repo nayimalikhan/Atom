@@ -132,7 +132,7 @@ class Memory:
         items = self.items(cloud)[:25]
         parts = []
         if known:
-            parts.append("What you remember about the owner (the numbers are only for your tools):\n" + "\n".join(
+            parts.append("What you remember about the owner, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools):\n" + "\n".join(
                 f"#{r['id']} {'Habit the owner agreed to: ' if r['kind'] == 'habit' else ''}{r['text']}" for r in known))
         if items:
             parts.append("The owner's open list:\n" + "\n".join(

@@ -152,3 +152,30 @@ def test_the_speech_model_downloads_only_when_asked(talking, ears):
     assert talking.get("/api/state").json()["speech"] == {"ready": False, "size_mb": 460}
     assert events(talking.post("/api/get-speech", json={}))[-1] == {"type": "ready"}
     assert talking.get("/api/state").json()["speech"]["ready"] is True
+
+
+def test_the_owner_can_correct_and_forget_memories(page, atom):
+    one = atom.memory.add("Likes tea", "fact", "test")
+    page.post("/api/memory", json={"what": "correct", "id": one, "text": "Likes coffee"})
+    [memory] = page.get("/api/state").json()["memories"]
+    assert memory["text"] == "Likes coffee" and memory["source"] == "Corrected by you"
+    page.post("/api/memory", json={"what": "forget", "id": memory["id"]})
+    assert page.get("/api/state").json()["memories"] == []
+    assert "no memory" in page.post("/api/memory", json={"what": "forget", "id": 99}).json()["error"]
+
+
+def test_google_can_bring_the_owner_back_but_opens_nothing_else(app):
+    with TestClient(app, base_url=URL) as client:
+        back = client.get("/google/done?state=made-up&code=x")
+        assert back.status_code == 200 and "Not connected" in back.text
+        assert client.get("/api/state").status_code == 403
+
+
+def test_connections_are_changed_only_from_the_page(page):
+    links = page.get("/api/state").json()["links"]
+    assert not links["google"]["file"] and not links["telegram"]["on"]
+    assert "Desktop app" in page.post("/api/connect", json={"what": "google-file", "file": "{}"}).json()["error"]
+    assert page.post("/api/connect", json={"what": "nonsense"}).status_code == 400
+    page.post("/api/connect", json={"what": "reports", "morning": False, "evening": "20:00"})
+    assert page.get("/api/state").json()["links"]["reports"]["evening"] == "20:00"
+    assert page.post("/api/connect", json={"what": "reports", "evening": "soon"}).status_code >= 400

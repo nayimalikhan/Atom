@@ -84,7 +84,17 @@ dialog label { display: block; margin: 0 0 12px; font-size: 14px; color: var(--s
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 progress { appearance: none; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--field); } progress::-webkit-progress-bar { background: var(--field); } progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
 #settings-form .yes { width: 100%; min-height: 46px; margin-top: 8px; }
-#activity-list { list-style: none; margin: 0; padding: 0; } #activity-list li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; font-size: 15px; } #activity-list small { display: block; color: var(--soft); font-size: 13px; }
+.list, #activity-list { list-style: none; margin: 0; padding: 0; } .list li, #activity-list li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; font-size: 15px; } .list small, #activity-list small { display: block; color: var(--soft); font-size: 13px; }
+.list .empty { color: var(--soft); } .second { margin-top: 36px; } .actions { display: flex; align-items: center; gap: 4px; margin: 4px 0 0 -10px; }
+button.small { min-height: 32px; padding: 0 10px; font-size: 14px; border-radius: 9px; color: var(--accent); } button.small:hover { background: var(--field); } button.small.bad { color: var(--alert); }
+.link { border-top: 1px solid var(--line); padding: 4px 0; } .link[open] { padding-bottom: 16px; }
+.link summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; cursor: pointer; list-style: none; font-weight: 500; } .link summary::-webkit-details-marker { display: none; }
+.link summary small { color: var(--soft); font-weight: 400; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .link summary .on { color: var(--accent); }
+.link pre { background: var(--field); border-radius: 12px; padding: 14px 16px; white-space: pre-wrap; font: 14px/1.6 ui-monospace, monospace; user-select: all; }
+.account { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 6px 0; overflow-wrap: anywhere; } .account small { grid-row: 2; color: var(--soft); } .account button { grid-row: 1 / 3; grid-column: 2; }
+dialog .check { display: flex; align-items: center; gap: 10px; color: var(--ink); } dialog .check input { width: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); } dialog input[type=file] { padding: 10px 14px; font-size: 14px; }
+a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 12px; font-weight: 500; text-decoration: none; }
+body.plain { background: var(--back); align-items: center; justify-content: center; text-align: center; padding: 24px; } body.plain p { color: var(--soft); margin: 8px 0 0; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 600px) { header { padding-left: 16px; } main { padding-inline: 16px; } .toggle span { display: none; } .hero { --size: 190px; } }
 @media (max-height: 560px) { .hero { --size: 120px; } #home h2 { margin-top: 12px; } }

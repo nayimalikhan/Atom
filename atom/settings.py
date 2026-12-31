@@ -4,6 +4,7 @@ import copy
 import json
 import math
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -92,9 +93,19 @@ class Settings:
                 raise SettingsError("Each rule must be one of: " + ", ".join(LEVELS) + ".")
             if not isinstance(values["name"], str) or len(values["name"]) > 60:
                 raise SettingsError("The name must be short text.")
+            begin, end = values["reports"]["quiet"]
+            at = values["reports"]["evening"]
+            if not (type(begin) is int and type(end) is int and 0 <= begin <= end <= 24):
+                raise SettingsError("Quiet hours must be two whole hours, such as 1 and 8.")
+            if at and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+                raise SettingsError("The evening summary needs a time such as 21:30.")
+            if type(values["telegram"]["owner"]) is not int or not isinstance(values["google"]["accounts"], list):
+                raise SettingsError("The settings are not in a form Atom understands.")
             url = values["local"]["url"]
             if url and (urlsplit(url).scheme != "http" or urlsplit(url).hostname not in ("127.0.0.1", "localhost")):
                 raise SettingsError("The local AI must be on this Mac, such as http://127.0.0.1:11434/v1.")
-        except (KeyError, TypeError, AttributeError) as e:
+        except SettingsError:
+            raise
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
             raise SettingsError("The settings are not in a form Atom understands.") from e
         return values

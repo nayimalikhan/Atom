@@ -107,6 +107,12 @@ class Store:
     def new_chat(self) -> None:
         self.db.execute("INSERT OR REPLACE INTO state SELECT 'chat_after', COALESCE(MAX(id), 0) FROM messages")
 
+    def last_id(self) -> int:
+        return self._rows("SELECT COALESCE(MAX(id), 0) AS id FROM messages")[0]["id"]
+
+    def messages_after(self, message_id: int) -> list[dict]:
+        return self._rows("SELECT * FROM messages WHERE id>? ORDER BY id", message_id)
+
     def message(self, message_id) -> dict | None:
         return next(iter(self._rows("SELECT * FROM messages WHERE id=?", message_id)), None)
 

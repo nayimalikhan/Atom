@@ -61,12 +61,19 @@ function showMessage(m) {
   const box = add(el("div", "", "message"));
   render(box, m.text);
   const time = m.first_ms ? `first words in ${(m.first_ms / 1000).toFixed(1)}s` : "";
-  const meta = [time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
+  const meta = [m.role === "notice" ? new Date(m.at * 1000).toLocaleTimeString([], { timeStyle: "short" }) : "", time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
   if (meta) box.append(el("div", meta, m.private ? "meta private" : "meta"));
   return box;
 }
 
-const VERBS = { answer: "Answered, using", save_file: "Save", delete_file: "Delete", read_file: "Read", list_files: "Look in the Atom folder" };
+const VERBS = {
+  answer: "Answered, using", save_file: "Save", delete_file: "Delete", read_file: "Read", list_files: "Look in the Atom folder",
+  remember: "Remember", forget: "Forget memory", add_to_list: "Add to the list", finish_item: "Tick off", find_email: "Search Gmail",
+  read_email: "Read an email", draft_email: "Draft an email", send_draft: "Send an email", archive_newsletter: "Archive a newsletter",
+  see_calendar: "Look at the calendar", add_event: "Add an event", change_event: "Change an event", cancel_event: "Cancel an event",
+  answer_invite: "Answer an invitation", see_channels: "Look at YouTube", see_workflows: "Look at n8n", see_failure: "Look at a failed run",
+  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up",
+};
 const OUTCOMES = { done: "done", waiting: "waiting for you", refused: "not allowed", failed: "failed", unknown: "cut off, please check", started: "started", approved: "approved by you", rejected: "rejected by you" };
 
 function showAction(e) {
@@ -123,15 +130,18 @@ function taskCard(t) {
 
 const choice = () => ($("mac-only").checked ? "local" : "auto");
 
-function heldLine(e) {
+// Before a cloud AI sees anything private, the owner sees exactly the same thing here first.
+function shareCard(s) {
   const card = el("div", "", "card");
-  card.append(el("p", e.text));
-  if (state?.claude.key) {
-    const b = button("Let Claude see it this once", "plain", () => { card.remove(); run("/api/chat", { resend: e.message }); });
-    b.dataset.wait = "1";
-    card.append(b);
-  }
-  add(card);
+  card.append(el("p", `Share this with ${s.to}?`, "title"), el("p", `Why: ${s.why}. It leaves this Mac only if you say yes, and only this once.`, "note"));
+  for (const part of s.parts) card.append(el("p", part.from, "note"), el("pre", part.text));
+  const row = el("div", "", "row");
+  row.append(
+    button("Share once", "yes", () => run("/api/chat", { share: s.id })),
+    button("Keep it on this Mac", "plain", async () => { await post("/api/keep", { id: s.id }); refresh(); }),
+  );
+  card.append(row);
+  return card;
 }
 
 async function post(path, body) {
@@ -185,11 +195,10 @@ async function run(path, body) {
           plan.append("The plan:", steps);
           add(plan);
         } else if (e.type === "action") showAction(e);
-        else if (e.type === "held") heldLine(e);
         else if (e.type === "redo") { boxes.splice(0).forEach((b) => b.remove()); startSpeaking(); }
         else if (e.type === "note") add(el("p", e.text, "line"));
         else if (e.type === "error" || e.type === "stopped") add(el("p", e.text, "line bad"));
-        if (e.type === "approval") needsYes = true;
+        if (e.type === "approval" || e.type === "held") needsYes = true;
         else if (e.type !== "done") box = null;
       }
     });
@@ -226,10 +235,10 @@ async function refresh(redraw = true) {
   $("banner").hidden = !state.stopped && !state.spending.warning;
   $("banner").textContent = state.stopped ? "Everything is stopped. Nothing will run until you turn Atom back on." : "This month’s spending has passed your warning amount.";
   $("stop").textContent = state.stopped ? "Turn back on" : "Stop everything";
-  const cards = JSON.stringify([state.approvals, state.tasks]);
+  const cards = JSON.stringify([state.approvals, state.shares, state.tasks]);
   if (cards !== waitingFor) {
     waitingFor = cards;
-    open.replaceChildren(...state.approvals.map(approvalCard), ...state.tasks.map(taskCard));
+    open.replaceChildren(...state.approvals.map(approvalCard), ...state.shares.map(shareCard), ...state.tasks.map(taskCard));
     if (open.children.length) main.scrollTop = main.scrollHeight;
   }
   if (state.busy && !busy) { setBusy(true); setTimeout(async () => { setBusy(false); await refresh(); }, 2000); }

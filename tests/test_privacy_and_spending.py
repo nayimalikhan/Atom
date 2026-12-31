@@ -15,6 +15,9 @@ from atom.store import Store
     "The blood test results came back",
     "Summarise my income tax return",
     "Diagnosis: asthma",
+    "Your credit card payment is due",
+    "The API key for the site",
+    "Invoice 42 attached",
     "ideas.md\npassport_scan.txt",
 ])
 def test_private_text_is_spotted(text):

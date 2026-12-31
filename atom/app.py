@@ -2,7 +2,9 @@
 
 import argparse
 import asyncio
+import getpass
 import hmac
+import html
 import json
 import secrets
 import socket
@@ -17,20 +19,30 @@ import uvicorn
 from keyring.errors import KeyringError
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from starlette.routing import Route
 
+from .backup import BackupError, restore
 from .coordinator import Coordinator
 from .ears import LONGEST, RATE, Ears, EarsError
 from .keys import Keychain
+from .links import Links
 from .mac import InstallError, install
 from .privacy import hide_secrets
 from .settings import Settings, SettingsError
 from .store import Store
+from .tools import ToolError
 
 PORT = 8765
 PAGE = Path(__file__).parent / "page"
-FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/atom.js": "atom.js"}
+FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/atom.js": "atom.js"}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -42,11 +54,16 @@ class Refused(Exception):
     pass
 
 
-def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None = None) -> Starlette:
+def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None = None,
+              links: Links | None = None) -> Starlette:
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     store, settings = atom.store, atom.settings
     ears = ears or Ears(settings.data_dir)
-    running: set[asyncio.Task] = set()
+    running = atom.jobs
+    greeting: set[asyncio.Task] = set()
+    if links is None:
+        links = Links(settings, atom.keys)
+        links.attach(atom, ears)
 
     def same(given: str) -> bool:
         return hmac.compare_digest(given.encode(), token.encode())
@@ -104,12 +121,13 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
     async def state(request: Request):
         return JSONResponse({
             "name": settings["name"], "stopped": store.stopped, "busy": bool(running),
-            "messages": store.messages(), "approvals": store.pending_approvals(),
+            "messages": store.messages(), "approvals": store.pending_approvals(), "shares": list(atom.shares.values()),
             "tasks": [t for t in store.unfinished_tasks() if t["status"] == "interrupted"],
             "activity": store.activity(),
             "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
+            "memories": atom.memory.all(), "items": atom.memory.items(), "links": links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
                          **settings["monthly_usd"]},
@@ -120,8 +138,8 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         choice = data.get("choice", "auto")
         if choice not in ("auto", "local", "claude"):
             raise Refused("Atom doesn't know that choice.")
-        if type(data.get("resend")) is int:
-            return stream(atom.ask(None, resend=data["resend"]))
+        if isinstance(data.get("share"), str):
+            return stream(atom.ask(None, share=data["share"]))
         if isinstance(data.get("resume"), str):
             return stream(atom.ask(None, choice, resume=data["resume"]))
         text = data.get("text")
@@ -137,6 +155,9 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def reject(request: Request):
         return JSONResponse({"ok": atom.reject(str((await body(request)).get("id", "")))})
+
+    async def keep(request: Request):
+        return JSONResponse({"ok": atom.keep(str((await body(request)).get("id", "")))})
 
     async def dismiss(request: Request):
         atom.dismiss(str((await body(request)).get("id", "")))
@@ -191,10 +212,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def stop(request: Request):
         on = (await body(request)).get("on") is not False
-        store.set_stopped(on)
-        if on:
-            for job in list(running):
-                job.cancel()
+        atom.stop() if on else store.set_stopped(False)
         return JSONResponse({"stopped": on})
 
     async def save_settings(request: Request):
@@ -215,20 +233,71 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("The Mac's Keychain didn't accept the key.") from e
         return JSONResponse({"ok": True})
 
+    async def hello(request: Request):
+        """The owner is here. The first time each day, that brings the morning report."""
+        job = asyncio.create_task(links.watch.first_contact())
+        greeting.add(job)
+        job.add_done_callback(greeting.discard)
+        return JSONResponse({"ok": True})
+
+    async def connect(request: Request):
+        data = await body(request)
+        what = str(data.get("what", ""))
+        try:
+            if what == "telegram":
+                answer = {"link": await links.phone.connect(str(data.get("token", "")))}
+            else:
+                answer = await asyncio.to_thread(links.change, what, data, f"http://127.0.0.1:{port}/google/done")
+        except KeyringError as e:
+            raise Refused("The Mac's Keychain didn't accept that.") from e
+        atom.refresh_tools()
+        store.log(f"settings: {what}"[:60], "done", {})
+        return JSONResponse(answer)
+
+    async def google_done(request: Request):
+        """Google sends the owner back here. The one-time code from `begin` proves that Atom started it."""
+        try:
+            if request.query_params.get("error"):
+                raise ToolError("Google says you didn't allow it, so nothing was connected.")
+            account = await asyncio.to_thread(links.google.finish, request.query_params.get("state", ""), request.query_params.get("code", ""))
+            atom.refresh_tools()
+            title, text = "Connected", f"Atom can now use {account['name']}."
+        except (ToolError, KeyringError) as e:
+            title, text = "Not connected", str(e)
+        return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>Atom</title><link rel="stylesheet" href="/page.css">'
+                            f'<body class="plain"><h2>{title}</h2><p>{html.escape(text)}</p><p>You can close this and go back to Atom.</p>')
+
+    async def memory(request: Request):
+        """The owner's own changes to what Atom knows. These need no gate, because the owner is making them."""
+        data = await body(request)
+        what, number = data.get("what"), data.get("id")
+        if type(number) is not int:
+            raise Refused("Atom couldn't read that.")
+        if what == "forget":
+            atom.memory.forget(number)
+        elif what == "correct":
+            old = atom.memory.one(number)
+            atom.memory.add(str(data.get("text", "")), old["kind"], "Corrected by you", number)
+        elif what == "finish":
+            atom.memory.finish(number)
+        else:
+            raise Refused("Atom doesn't know that change.")
+        return JSONResponse({"ok": True})
+
     async def refused(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, 400)
 
     app = Starlette(
         routes=[
             *[Route(path, page) for path in FILES],
-            Route("/api/state", state),
+            Route("/api/state", state), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
-                "chat": chat, "approve": approve, "reject": reject, "dismiss": dismiss, "stop": stop,
+                "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
-                "hear": hear, "listen": listen, "get-speech": get_speech,
+                "hello": hello, "connect": connect, "memory": memory, "hear": hear, "listen": listen, "get-speech": get_speech,
             }.items()],
         ],
-        exception_handlers={Refused: refused, EarsError: refused},
+        exception_handlers={Refused: refused, EarsError: refused, ToolError: refused, SettingsError: refused},
     )
 
     async def guarded(scope, receive, send):
@@ -237,13 +306,15 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             return await app(scope, receive, send)
         request = Request(scope)
         signing_in = request.url.path == "/" and request.method == "GET" and same(request.query_params.get("t", ""))
+        # Google's page sends the owner back without the cookie. The page's look holds no data.
+        open_page = request.method == "GET" and request.url.path in ("/google/done", "/page.css")
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 message["headers"] = [*message["headers"], *[(k.lower().encode(), v.encode()) for k, v in HEADERS.items()]]
             await send(message)
 
-        if request.headers.get("host") not in hosts or not (signing_in or allowed(request)):
+        if request.headers.get("host") not in hosts or not (signing_in or open_page or allowed(request)):
             refusal = PlainTextResponse("This page is private. Open Atom from the Mac it runs on.", 403)
             return await refusal(scope, receive, send_with_headers)
         await app(scope, receive, send_with_headers)
@@ -262,6 +333,7 @@ def own_token(settings: Settings) -> str:
 def main() -> None:
     options = argparse.ArgumentParser(prog="atom", description="Atom, your personal assistant on this Mac.")
     options.add_argument("--install-app", action="store_true", help="put an Atom app in your Applications folder")
+    options.add_argument("--restore", metavar="BACKUP", type=Path, help="bring back an Atom backup")
     options.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)  # how the app starts Atom
     chosen = options.parse_args()
     if chosen.install_app:
@@ -278,6 +350,14 @@ def main() -> None:
     address = f"http://127.0.0.1:{PORT}/?t={token}"
     with socket.socket() as probe:
         already_open = probe.connect_ex(("127.0.0.1", PORT)) == 0
+    if chosen.restore:
+        if already_open:
+            sys.exit("Quit Atom first, then restore.")
+        try:
+            print(restore(settings, chosen.restore, getpass.getpass("Recovery key: ")))
+        except (BackupError, OSError, ValueError, KeyError) as e:
+            sys.exit(str(e) if isinstance(e, BackupError) else "I couldn't restore that backup.")
+        return
     if already_open:
         if chosen.serve:
             print(address, flush=True)
@@ -285,14 +365,18 @@ def main() -> None:
             print("Atom is already running. Opening its window.")
             webbrowser.open(address)
         return
-    atom = Coordinator(settings, Store(settings.data_dir / "atom.db"), Keychain())
+    keys = Keychain()
+    links, ears = Links(settings, keys), Ears(settings.data_dir)
+    atom = Coordinator(settings, Store(settings.data_dir / "atom.db"), keys, connections=links.all)
     atom.recover()
+    links.attach(atom, ears)
 
     async def serve():
         server = uvicorn.Server(uvicorn.Config(
-            build_app(atom, token), host="127.0.0.1", port=PORT, log_level="warning", timeout_graceful_shutdown=2,
+            build_app(atom, token, PORT, ears, links), host="127.0.0.1", port=PORT, log_level="warning", timeout_graceful_shutdown=2,
         ))
         job = asyncio.create_task(server.serve())
+        extra = [asyncio.create_task(links.phone.run()), asyncio.create_task(links.watch.run())]
         while not server.started and not job.done():
             await asyncio.sleep(0.05)
         if server.started and chosen.serve:
@@ -307,6 +391,8 @@ def main() -> None:
             print(f"Atom is running. Your files are in {settings.folder}.\nKeep this window open. Press Control-C to quit.")
             webbrowser.open(address)
         await job
+        for task in extra:
+            task.cancel()
 
     with suppress(KeyboardInterrupt):
         asyncio.run(serve())

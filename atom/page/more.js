@@ -1,0 +1,172 @@
+"use strict";
+// Connections and memory. Loaded after page.js, whose helpers it uses.
+
+function field(label, options = {}) {
+  const box = el("label", label), input = el("input");
+  Object.assign(input, { autocomplete: "off", ...options });
+  box.append(input);
+  return { box, input };
+}
+
+const linkError = el("p", "", "error");
+linkError.setAttribute("role", "alert");
+
+async function change(what, given = {}) {
+  linkError.textContent = "";
+  try {
+    const answer = await (await post("/api/connect", { what, ...given })).json();
+    await refresh(false);
+    drawLinks();
+    return answer;
+  } catch (error) {
+    linkError.textContent = error.message;
+    linkError.scrollIntoView({ block: "nearest" });
+    return null;
+  }
+}
+
+function section(name, on, status) {
+  const box = el("details", "", "link"), head = el("summary");
+  box.dataset.name = name;
+  head.append(el("span", name), el("small", status, on ? "on" : ""));
+  box.append(head);
+  return box;
+}
+
+// A press that takes a while says so, and can't be pressed twice.
+function act(text, className, work) {
+  const b = el("button", text, className);
+  b.type = "button";
+  b.addEventListener("click", async () => { b.disabled = true; await work(); b.disabled = false; });
+  return b;
+}
+
+function rows(box, ...nodes) { box.append(...nodes); return box; }
+
+function googleSection(google) {
+  const names = google.accounts.map((a) => a.name);
+  const box = section("Google", names.length > 0, names.length ? `${names.length} signed in` : google.file ? "Ready for sign-in" : "Not set up");
+  box.append(el("p", "Gmail, Calendar and YouTube. Atom asks before it sends, invites or cancels anything.", "note"));
+  if (!google.file) {
+    const { box: label, input } = field("Google sign-in file", { type: "file", accept: ".json,application/json" });
+    input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
+    return rows(box, label);
+  }
+  for (const account of google.accounts) {
+    const row = el("div", "", "account");
+    row.append(el("span", account.name), el("small", account.kind === "mail" ? "Gmail and Calendar" : "YouTube"), act("Sign out", "small", () => change("google-off", { id: account.id })));
+    box.append(row);
+  }
+  const start = (kind) => async () => { const answer = await change("google", { kind }); if (answer) location.href = answer.open; };
+  const buttons = el("div", "", "row");
+  buttons.append(act("Add a mailbox", "plain", start("mail")), act("Add a YouTube channel", "plain", start("youtube")));
+  return rows(box, buttons);
+}
+
+function telegramSection(telegram) {
+  const box = section("Telegram", telegram.on, telegram.on ? `Connected to @${telegram.bot}` : telegram.link ? "One step left" : "Not set up");
+  if (telegram.on) return rows(box, el("p", "Atom answers only you. Private things stay on this Mac.", "note"), act("Disconnect", "plain", () => change("telegram-off")));
+  if (telegram.link) {
+    const link = el("a", "Open Telegram and press Start", "yes button");
+    link.href = telegram.link; link.target = "_blank"; link.rel = "noreferrer";
+    const copy = act("Copy the link for my phone", "plain", async () => { await navigator.clipboard.writeText(telegram.link); copy.textContent = "Copied"; });
+    const row = el("div", "", "row");
+    row.append(link, copy);
+    return rows(box, el("p", "This link works once and proves that the phone is yours. Don’t share it.", "note"), row);
+  }
+  const { box: label, input } = field("Bot token from BotFather", { type: "password" });
+  return rows(box, el("p", "In Telegram, open @BotFather, send /newbot and copy the token it gives you.", "note"), label,
+    act("Connect", "plain", () => change("telegram", { token: input.value })));
+}
+
+function n8nSection(n8n) {
+  const box = section("n8n", n8n.on, n8n.on ? new URL(n8n.url).host : "Not set up");
+  if (!n8n.on) {
+    const url = field("n8n address", { placeholder: "https://…app.n8n.cloud" }), key = field("n8n API key", { type: "password" });
+    return rows(box, el("p", "Atom only reads your workflows and their runs. It can’t change them.", "note"), url.box, key.box,
+      act("Connect", "plain", () => change("n8n", { url: url.input.value, key: key.input.value })));
+  }
+  const admin = field("Admin agent’s webhook address", { type: "password", placeholder: n8n.admin ? "Saved" : "https://…/webhook/…" });
+  const row = el("div", "", "row");
+  row.append(act("Save webhook", "plain", () => change("n8n-admin", { url: admin.input.value })), act("Disconnect", "plain", () => change("n8n-off")));
+  return rows(box, el("p", "With a webhook, Atom can pass your instructions to the Admin agent, after your yes each time.", "note"), admin.box, row);
+}
+
+let recoveryKey = "";
+function backupSection(saved) {
+  const box = section("Backups", Boolean(saved.folder), saved.folder ? `Last one ${saved.last}` : "Not set up");
+  box.append(el("p", "An encrypted copy each night, tested after it is made. The last 30 are kept.", "note"));
+  if (recoveryKey) box.append(el("p", "Your recovery key. Write it down and keep it away from this Mac. Without it, no one can open a backup.", "note"), el("pre", recoveryKey));
+  const row = el("div", "", "row");
+  const remember = async (what, given) => { const answer = await change(what, given); if (answer) { recoveryKey = answer.key || ""; drawLinks(); } };
+  if (saved.folder) {
+    row.append(act("Show recovery key", "plain", () => remember("backup-key")), act("Turn off", "plain", () => remember("backup-off")));
+    return rows(box, el("p", saved.folder, "note"), row);
+  }
+  const { box: label, input } = field("Backup drive", { placeholder: "/Volumes/…" });
+  row.append(act("Back up now", "plain", () => remember("backup", { folder: input.value })));
+  return rows(box, label, row);
+}
+
+function reportsSection(reports) {
+  const box = section("Reports", reports.morning || reports.evening, [reports.morning && "Morning", reports.evening && reports.evening].filter(Boolean).join(" and ") || "Off");
+  const label = el("label", "", "check"), morning = el("input");
+  Object.assign(morning, { type: "checkbox", checked: reports.morning });
+  label.append(morning, "Morning report, when I first use Atom");
+  const evening = field("Evening summary at (empty for none)", { type: "time", value: reports.evening });
+  return rows(box, label, evening.box, act("Save", "plain", () => change("reports", { morning: morning.checked, evening: evening.input.value })));
+}
+
+function drawLinks() {
+  const open = new Set([...document.querySelectorAll("#links details[open]")].map((d) => d.dataset.name));
+  const { google, telegram, n8n, backup, reports, trouble } = state.links;
+  $("links").replaceChildren(googleSection(google), telegramSection(telegram), n8nSection(n8n), backupSection(backup), reportsSection(reports), linkError);
+  for (const text of Object.values(trouble)) $("links").append(el("p", text, "note error"));
+  document.querySelectorAll("#links details").forEach((d) => { d.open = open.has(d.dataset.name); });
+}
+$("show-settings").addEventListener("click", () => { recoveryKey = linkError.textContent = ""; if (state) drawLinks(); });
+$("settings").addEventListener("close", () => { recoveryKey = ""; });
+
+// Memory and the open list
+async function edit(given) {
+  $("memory-error").textContent = "";
+  try { await post("/api/memory", given); await refresh(false); drawMemory(); }
+  catch (error) { $("memory-error").textContent = error.message; }
+}
+
+function memoryRow(m) {
+  const row = el("li"), tools = el("div", "", "actions");
+  row.append(el("span", m.text), el("small", `${m.kind === "habit" ? "How I behave · " : ""}${m.source} · ${new Date(m.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}${m.private ? " · stays on this Mac" : ""}`), tools);
+  tools.append(
+    act("Correct", "small", () => {
+      const { box, input } = field("Correct this memory", { value: m.text, maxLength: 500 });
+      const save = act("Save", "small", () => edit({ what: "correct", id: m.id, text: input.value }));
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+      row.replaceChildren(box, save, act("Cancel", "small", drawMemory));
+      input.focus();
+    }),
+    act("Forget", "small bad", () => {
+      tools.replaceChildren(el("small", "Forget this for good?"), act("Yes, forget it", "small bad", () => edit({ what: "forget", id: m.id })), act("Keep", "small", drawMemory));
+    }),
+  );
+  return row;
+}
+
+function drawMemory() {
+  $("items").replaceChildren(...state.items.map((i) => {
+    const row = el("li"), done = act("Done", "small", () => edit({ what: "finish", id: i.id }));
+    row.append(el("span", i.text), el("small", i.due ? new Date(i.due * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "No date"), done);
+    return row;
+  }));
+  if (!state.items.length) $("items").append(el("li", "Nothing is open.", "empty"));
+  $("memories").replaceChildren(...state.memories.map(memoryRow));
+  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Say “remember that…” and it appears here.", "empty"));
+}
+$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { drawMemory(); $("memory").showModal(); } });
+$("memory-close").addEventListener("click", () => $("memory").close());
+
+// The owner is here: the first time each day, this brings the morning report.
+const hello = () => post("/api/hello", {}).catch(() => {});
+hello();
+window.addEventListener("focus", hello);
+setInterval(() => { if (!document.hidden && !busy && !recorder) refresh(); }, 20_000);

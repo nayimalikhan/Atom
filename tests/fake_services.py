@@ -168,3 +168,37 @@ class FakeN8n(Server):
     async def _admin(self, request):
         self.told.append((await request.json())["message"])
         return PlainTextResponse("On it.")
+
+
+class FakeTelegram(Server):
+    """Holds what the owner sends until Atom asks for it, and keeps what Atom sends back."""
+
+    TOKEN = "123:" + "a" * 35
+
+    def __init__(self):
+        self.updates, self.sent, self.voice = [], [], b""
+        super().__init__([
+            Route("/bot{token}/{method}", self._call, methods=["POST"]),
+            Route("/file/bot{token}/{path}", lambda r: Response(self.voice)),
+        ])
+
+    def says(self, text="", sender=7, chat="private", **more):
+        self.updates.append({"update_id": len(self.updates) + 1, "message": {
+            "from": {"id": sender}, "chat": {"id": sender, "type": chat}, "text": text, **more}})
+
+    def presses(self, data, sender=7):
+        self.updates.append({"update_id": len(self.updates) + 1, "callback_query": {"id": "q", "from": {"id": sender}, "data": data}})
+
+    async def _call(self, request):
+        if request.path_params["token"] != self.TOKEN:
+            return JSONResponse({"ok": False, "error_code": 401}, 401)
+        given, method, result = await request.json(), request.path_params["method"], True
+        if method == "getMe":
+            result = {"username": "my_atom_bot"}
+        elif method == "getUpdates":
+            result = [u for u in self.updates if u["update_id"] >= given["offset"]]
+        elif method == "getFile":
+            result = {"file_path": "voice.oga"}
+        elif method == "sendMessage":
+            self.sent.append(given)
+        return JSONResponse({"ok": True, "result": result})

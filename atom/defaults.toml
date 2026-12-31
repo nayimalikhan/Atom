@@ -37,6 +37,19 @@ folder = "~/Atom"    # the only folder Atom can touch
 [google]
 accounts = []
 
+[telegram]
+owner = 0            # the one Telegram account Atom answers
+bot = ""
+
+[reports]
+morning = true       # when you first use Atom each day
+evening = "21:30"    # end-of-day summary, or "" for none
+interruptions = 10   # at most this many alerts a day, not counting reports or reminders you set
+quiet = [1, 8]       # no alerts from 1am to 8am, except emergencies
+
+[backup]
+folder = ""          # your backup drive
+
 [n8n]
 url = ""
 

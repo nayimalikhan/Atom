@@ -4,7 +4,7 @@
 (() => {
   const canvas = document.getElementById("atom"), pen = canvas.getContext("2d");
   const still = matchMedia("(prefers-reduced-motion: reduce)"), dark = matchMedia("(prefers-color-scheme: dark)");
-  const TAU = Math.PI * 2, STEPS = 72, NEAR = 3.4, TRAIL = 26;
+  const TAU = Math.PI * 2, STEPS = 54, NEAR = 3.4, TRAIL = 18;
   const MOODS = { // turn: how fast it all rotates, run: how fast electrons go, tail: how much of a trail they leave
     idle: { turn: 0.32, run: 1.1, tail: 0.5, hue: 0 },
     listening: { turn: 0.5, run: 1.6, tail: 0.5, hue: 1 },
@@ -87,24 +87,29 @@
   function frame(ms) {
     waiting = 0;
     if (!seen || !canvas.clientWidth) return;
-    if (ms - last >= 30) { // about 30 pictures a second is smooth here and costs half as much
-      const step = Math.min(0.1, (ms - last) / 1000), mood = MOODS[document.body.dataset.state] || MOODS.idle;
-      last = ms;
-      for (const key of ["turn", "run", "tail", "hue"]) now[key] += (mood[key] - now[key]) * Math.min(1, step * 5);
-      const level = Number(document.documentElement.style.getPropertyValue("--level")) || 0;
-      now.level += (level - now.level) * Math.min(1, step * 14);
-      if (still.matches) Object.assign(now, { hue: mood.hue });
-      else { now.turned += step * now.turn; now.ran += step * now.run; }
-      draw(still.matches ? 0 : ms / 1000);
-    }
+    const step = Math.min(0.1, (ms - last) / 1000), mood = MOODS[document.body.dataset.state] || MOODS.idle;
+    last = ms;
+    for (const key of ["turn", "run", "tail", "hue"]) now[key] += (mood[key] - now[key]) * Math.min(1, step * 5);
+    const level = Number(document.documentElement.style.getPropertyValue("--level")) || 0;
+    now.level += (level - now.level) * Math.min(1, step * 14);
+    if (still.matches) Object.assign(now, { hue: mood.hue });
+    else { now.turned += step * now.turn; now.ran += step * now.run; }
+    draw(still.matches ? 0 : ms / 1000);
     if (!still.matches || document.body.dataset.state === "listening") wake();
   }
 
-  function wake() { if (!waiting) waiting = requestAnimationFrame(frame); }
+  // Asking for a frame only when one is due keeps the Mac cool, and an idle atom rests while another app is in front.
+  function wake() {
+    if (waiting) return;
+    const idle = document.body.dataset.state === "idle";
+    if (idle && last && !document.hasFocus()) return;
+    waiting = setTimeout(() => requestAnimationFrame(frame), idle ? 45 : 28);
+  }
 
   // Hidden windows get no frames from the browser, and a covered home screen gets none from here.
   new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) wake(); }).observe(canvas);
   new MutationObserver(wake).observe(document.body, { attributeFilter: ["data-state"] });
+  window.addEventListener("focus", wake);
   still.addEventListener("change", wake);
   dark.addEventListener("change", wake);
 })();

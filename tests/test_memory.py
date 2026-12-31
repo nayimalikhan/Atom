@@ -21,7 +21,7 @@ def remember(text, kind="fact", replaces=""):
 
 def test_a_fact_is_remembered_and_used_in_a_new_chat(atom, ai, store):
     ai.replies = [remember("Prefers window seats"), "Noted: window seats.", "Window, of course."]
-    events = ask(atom, "Remember I like window seats")
+    events = ask(atom, "Remember I actually like window seats")
     assert next(e for e in events if e["type"] == "action")["status"] == "done"
     store.new_chat()
     ask(atom, "Which seat should I book?")
@@ -30,7 +30,7 @@ def test_a_fact_is_remembered_and_used_in_a_new_chat(atom, ai, store):
 
 def test_saying_noted_without_remembering_is_caught(atom, ai, memory):
     ai.replies = ["Noted!", remember("Allergic to peanuts"), "Remembered."]
-    assert "redo" in kinds(ask(atom, "Remember I'm allergic to peanuts"))
+    assert "redo" in kinds(ask(atom, "Remember I'm actually allergic to peanuts"))
     assert memory.all()[0]["text"] == "Allergic to peanuts"
 
 
@@ -116,3 +116,20 @@ def test_memory_that_does_not_fit_keeps_what_matters(store):
     for n in range(60, 90):
         memory.add(f"Fact number {n} about nothing in particular", "fact", "chat")
     assert "Sana" in memory.relevant("What is my sister called?", 500, False)[0]["text"]
+
+
+@pytest.mark.parametrize("text", ["Remember that I like window seats", "please remember I like window seats."])
+def test_a_plain_remember_needs_no_ai(atom, ai, memory, text):
+    events = ask(atom, text)
+    assert memory.all()[0]["text"] == "I like window seats." and not ai.requests
+    assert "approval" not in kinds(events) and "I like window seats" in said(events)
+
+
+@pytest.mark.parametrize("text", [
+    "Remember to call Sam", "Remember when we met?", "Remember that you should always be brief", "Do you remember my seat?",
+    "Remember that I actually prefer aisle seats", "Remember that my PIN is 4321",
+])
+def test_anything_less_plain_goes_to_the_ai(atom, ai, memory, text):
+    ai.replies = ["Let me look at that."] * 6
+    ask(atom, text)
+    assert ai.requests and not memory.all()

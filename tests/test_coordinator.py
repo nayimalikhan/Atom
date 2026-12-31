@@ -118,10 +118,13 @@ def test_private_messages_stay_on_the_mac(with_claude, ai, store):
     ask(with_claude, "what is the capital of France?")
     kind, body = ai.requests[-1]
     assert kind == "claude" and "passport" not in json.dumps(body["messages"]) and "Safe travels" not in json.dumps(body)
-    # only the owner can send it on, and only that message
-    ask(with_claude, None, resend=offer["message"])
+    # only the owner can send it on, only what the card showed, and only once
+    assert offer["parts"] == [{"from": "Your message", "text": "my passport expires in May"}] and "Claude" in offer["to"]
+    ask(with_claude, None, share=offer["id"])
     kind, body = ai.requests[-1]
     assert kind == "claude" and "passport" in json.dumps(body["messages"])
+    assert "no longer open" in str(ask(with_claude, None, share=offer["id"]))
+    assert [(a["action"], a["status"]) for a in store.activity() if a["action"] == "share"] == [("share", "approved"), ("share", "waiting")]
 
 
 def test_choosing_claude_does_not_skip_the_private_check(with_claude, ai):
@@ -134,7 +137,33 @@ def test_a_private_file_is_kept_from_claude(with_claude, ai, folder):
     ai.replies = [[("read_file", {"name": "scan.txt"})], "That file is private."]
     events = ask(with_claude, "summarise scan.txt")
     assert "asthma" not in json.dumps([b for _, b in ai.requests])
-    assert "held" in kinds(events)
+    [card] = [e for e in events if e["type"] == "held"]
+    assert [p["text"] for p in card["parts"]] == ["Diagnosis: asthma"] and "scan.txt" in card["parts"][0]["from"]
+    # a yes covers those words, not whatever the file says by then, nor any other file
+    (folder / "scan.txt").write_text("Diagnosis: something new")
+    ai.replies = [[("read_file", {"name": "scan.txt"})], "Still private."]
+    again = ask(with_claude, None, share=card["id"])
+    assert "something new" not in json.dumps([b for _, b in ai.requests])
+    ai.replies = [[("read_file", {"name": "scan.txt"})], "It names a new condition."]
+    ask(with_claude, None, share=next(e for e in again if e["type"] == "held")["id"])
+    assert ai.requests[-1][0] == "claude" and "something new" in json.dumps(ai.requests[-1][1])
+
+
+def test_keeping_something_on_the_mac_closes_the_card(with_claude, ai):
+    events = ask(with_claude, "my passport expires in May")
+    card = next(e for e in events if e["type"] == "held")
+    assert with_claude.keep(card["id"]) and "no longer open" in str(ask(with_claude, None, share=card["id"]))
+
+
+def test_no_ai_sees_a_password_key_or_card_number(atom, ai, folder):
+    (folder / "logins.txt").write_text("site password: hunter2\ncard 4111 1111 1111 1111\nAPI_KEY=abc123def456")
+    ai.replies = [[("read_file", {"name": "logins.txt"})], "Those stay hidden."]
+    ask(atom, "What is in logins.txt?")
+    sent = json.dumps([b for _, b in ai.requests])
+    assert "[removed]" in sent and not any(s in sent for s in ("hunter2", "4111", "abc123"))
+    ai.replies = [[("save_file", {"name": "logins.txt", "text": "site [removed]"})], "I couldn't."]
+    ask(atom, "Tidy up logins.txt and save it")
+    assert "hunter2" in (folder / "logins.txt").read_text() and not atom.store.pending_approvals()
 
 
 def test_a_private_file_name_is_kept_from_claude(with_claude, ai, folder):

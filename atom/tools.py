@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .privacy import REMOVED
 from .settings import Settings
 
 MAX_BYTES = 200_000
@@ -109,6 +110,12 @@ def build_tools(settings: Settings) -> dict[str, Tool]:
         path.rename(bin_folder / f"{time.time_ns()}-{path.name}")
         return f"Deleted {args['name']}. A copy is in the hidden .bin folder inside the Atom folder"
 
+    def save_rule(args: dict) -> str:
+        exists = path_for(args["name"]).exists()
+        if REMOVED in args["text"]:
+            raise ToolError("Part of that text is a password, key or card number that no AI may see, so I can't rewrite it.")
+        return "files.replace" if exists else "files.save"
+
     def save_preview(args: dict) -> str:
         if path_for(args["name"]).is_file():
             return f"Replace {args['name']}.\n\nNow:\n{read(args['name'])}\n\nNew:\n{args['text']}"
@@ -121,7 +128,7 @@ def build_tools(settings: Settings) -> dict[str, Tool]:
              rule=lambda a: path_for(a["name"]) and "files.read", run=lambda a: read(a["name"]), check=lambda a, out: True),
         Tool("save_file", "Save text to a file in the Atom folder. Replacing an existing file needs approval.",
              {"name": "File name, such as ideas.md", "text": "The complete text of the file"},
-             rule=lambda a: "files.replace" if path_for(a["name"]).exists() else "files.save",
+             rule=save_rule,
              run=save, check=lambda a, out: read(a["name"]) == a["text"], preview=save_preview, fingerprint=state),
         Tool("delete_file", "Ask to delete one file from the Atom folder. The owner must approve it.",
              {"name": "File name, as listed"},
