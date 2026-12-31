@@ -1,0 +1,86 @@
+"""The private page: only this Mac's own browser gets in, and the page drives the whole flow."""
+
+import json
+
+import pytest
+from starlette.testclient import TestClient
+
+from atom.app import build_app
+
+URL = "http://127.0.0.1:8765"
+
+
+@pytest.fixture
+def app(atom):
+    return build_app(atom, token="t0ken", port=8765)
+
+
+@pytest.fixture
+def page(app):
+    with TestClient(app, base_url=URL, headers={"origin": URL}) as client:
+        client.get("/?t=t0ken")
+        yield client
+
+
+def events(response):
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_strangers_are_turned_away(app):
+    with TestClient(app, base_url=URL) as client:
+        assert client.get("/").status_code == 403
+        assert client.get("/?t=wrong").status_code == 403
+        assert client.get("/api/state").status_code == 403
+
+
+def test_another_website_cannot_drive_atom(page):
+    assert page.post("/api/chat", json={"text": "hi"}, headers={"origin": "http://evil.example"}).status_code == 403
+    assert page.get("/api/state", headers={"host": "evil.example"}).status_code == 403
+
+
+def test_a_whole_conversation_through_the_page(page, ai, folder):
+    (folder / "old.md").write_text("bye")
+    assert "Atom" in page.get("/").text
+    ai.replies = [[("delete_file", {"name": "old.md"})], "Waiting for you."]
+    card = next(e for e in events(page.post("/api/chat", json={"text": "delete old.md"})) if e["type"] == "approval")
+    assert page.get("/api/state").json()["approvals"][0]["id"] == card["id"]
+    out = events(page.post("/api/approve", json={"id": card["id"], "phrase": "Yes, I confirm"}))
+    assert next(e for e in out if e["type"] == "action")["status"] == "done"
+    assert not (folder / "old.md").exists()
+
+
+def test_rejecting_from_the_page(page, ai, folder):
+    (folder / "old.md").write_text("bye")
+    ai.replies = [[("delete_file", {"name": "old.md"})], "Waiting."]
+    card = next(e for e in events(page.post("/api/chat", json={"text": "delete"})) if e["type"] == "approval")
+    page.post("/api/reject", json={"id": card["id"]})
+    state = page.get("/api/state").json()
+    assert state["approvals"] == [] and state["tasks"] == []
+    assert (folder / "old.md").exists()
+
+
+def test_the_key_is_stored_and_never_shown_again(page, keys):
+    assert page.post("/api/settings", json={"key": "sk-ant-test-1234567890"}).status_code == 200
+    assert keys.get() == "sk-ant-test-1234567890"
+    state = page.get("/api/state").text
+    assert "1234567890" not in state and page.get("/api/state").json()["claude"]["key"] is True
+
+
+def test_settings_from_the_page_cannot_touch_the_rules(page, settings):
+    page.post("/api/settings", json={"name": "Sam", "rules": {"files.save": "never"}, "limits": {"warn": 1, "stop": 2}})
+    assert settings["name"] == "Sam" and settings["limits"]["stop"] == 2
+    assert settings["rules"]["files.save"] == "tell"
+    bad = page.post("/api/settings", json={"limits": {"warn": 9, "stop": 2}})
+    assert bad.status_code == 400 and "warning" in bad.json()["error"]
+
+
+def test_stop_and_resume(page, store):
+    page.post("/api/stop", json={"on": True})
+    assert "error" in [e["type"] for e in events(page.post("/api/chat", json={"text": "hi"}))]
+    page.post("/api/stop", json={"on": False})
+    assert "error" not in [e["type"] for e in events(page.post("/api/chat", json={"text": "hi"}))]
+
+
+@pytest.mark.parametrize("body", [{}, {"text": 5}, {"text": ""}, {"text": "x" * 200_000}, [1]])
+def test_odd_requests_get_a_clear_no(page, body):
+    assert page.post("/api/chat", json=body).status_code == 400

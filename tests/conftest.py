@@ -1,0 +1,68 @@
+import pytest
+
+from atom.gate import Gate
+from atom.settings import Settings
+from atom.store import Store
+from atom.tools import build_tools
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return Settings(tmp_path / "data", {"files": {"folder": str(tmp_path / "Atom")}})
+
+
+@pytest.fixture
+def store(settings):
+    return Store(settings.data_dir / "atom.db")
+
+
+@pytest.fixture
+def folder(settings):
+    return settings.folder
+
+
+@pytest.fixture
+def gate(settings, store):
+    return Gate(settings, store, build_tools(settings))
+
+
+@pytest.fixture
+def ai():
+    from tests.fake_ai import FakeAI
+
+    fake = FakeAI()
+    yield fake
+    fake.close()
+
+
+class Memory:
+    """A key store that forgets everything when the test ends."""
+
+    def __init__(self):
+        self.key = None
+
+    def get(self):
+        return self.key
+
+    def set(self, key):
+        self.key = key
+
+
+@pytest.fixture
+def keys():
+    return Memory()
+
+
+@pytest.fixture
+def atom(settings, store, ai, keys):
+    from atom.coordinator import Coordinator
+
+    settings.update({"local": {"url": ai.base + "/v1"}})
+    return Coordinator(settings, store, keys, claude_url=ai.base)
+
+
+@pytest.fixture
+def with_claude(atom, settings, keys):
+    settings.update({"limits": {"warn": 500, "stop": 1000}})
+    keys.set("sk-ant-test")
+    return atom

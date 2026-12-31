@@ -1,0 +1,90 @@
+"""Settings: defaults that ship with Atom, plus the owner's own choices, kept on the Mac."""
+
+import copy
+import json
+import math
+import os
+import sys
+import tomllib
+from pathlib import Path
+from urllib.parse import urlsplit
+
+LEVELS = ["go", "tell", "ask", "confirm", "never"]
+
+
+class SettingsError(ValueError):
+    """A setting that Atom will not accept, in words the owner can act on."""
+
+
+def default_data_dir() -> Path:
+    if os.environ.get("ATOM_DATA"):
+        return Path(os.environ["ATOM_DATA"])
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Atom"
+    return Path.home() / ".atom"
+
+
+def _merge(base: dict, extra: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in extra.items():
+        out[key] = _merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+def _amount(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+class Settings:
+    def __init__(self, data_dir: Path | None = None, changes: dict | None = None):
+        self.data_dir = Path(data_dir or default_data_dir())
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.data_dir.chmod(0o700)
+        self._file = self.data_dir / "settings.json"
+        self._defaults = tomllib.loads((Path(__file__).parent / "defaults.toml").read_text())
+        try:
+            self._own = json.loads(self._file.read_text()) if self._file.exists() else {}
+        except ValueError as e:
+            raise SettingsError(f"The settings file is damaged: {self._file}") from e
+        self._values = self._checked(self._own)
+        if changes:
+            self.update(changes)
+
+    def __getitem__(self, key):
+        return self._values[key]
+
+    @property
+    def folder(self) -> Path:
+        path = Path(self["files"]["folder"]).expanduser()
+        path.mkdir(parents=True, exist_ok=True)
+        return path.resolve()
+
+    def update(self, changes: dict) -> None:
+        own = _merge(self._own, changes)
+        self._values = self._checked(own)
+        self._own = own
+        temp = self._file.with_suffix(".tmp")
+        temp.write_text(json.dumps(own, indent=2))
+        temp.chmod(0o600)
+        temp.replace(self._file)
+
+    def _checked(self, own: dict) -> dict:
+        if not isinstance(own, dict):
+            raise SettingsError("The settings are not in a form Atom understands.")
+        values = _merge(self._defaults, own)
+        try:
+            warn, stop = values["limits"]["warn"], values["limits"]["stop"]
+            if not (_amount(warn) and _amount(stop)):
+                raise SettingsError("Spending limits must be numbers, zero or more.")
+            if warn > stop:
+                raise SettingsError("The warning amount must not be higher than the stop amount.")
+            if any(level not in LEVELS for level in values["rules"].values()):
+                raise SettingsError("Each rule must be one of: " + ", ".join(LEVELS) + ".")
+            if not isinstance(values["name"], str) or len(values["name"]) > 60:
+                raise SettingsError("The name must be short text.")
+            url = values["local"]["url"]
+            if url and (urlsplit(url).scheme != "http" or urlsplit(url).hostname not in ("127.0.0.1", "localhost")):
+                raise SettingsError("The local AI must be on this Mac, such as http://127.0.0.1:11434/v1.")
+        except (KeyError, TypeError, AttributeError) as e:
+            raise SettingsError("The settings are not in a form Atom understands.") from e
+        return values

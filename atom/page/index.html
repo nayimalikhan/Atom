@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atom</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Atom</h1>
+  <p id="status" role="status"></p>
+  <nav>
+    <button id="show-activity" type="button">Activity</button>
+    <button id="show-settings" type="button">Settings</button>
+    <button id="stop" type="button" class="stop">Stop everything</button>
+  </nav>
+</header>
+<p id="banner" hidden></p>
+<main>
+  <div id="log" aria-live="polite"></div>
+  <section id="open" aria-label="Waiting for you"></section>
+</main>
+<form id="ask">
+  <label class="hidden" for="text">Message to Atom</label>
+  <textarea id="text" rows="1" placeholder="Ask Atom, or give it something to do" autofocus></textarea>
+  <label class="hidden" for="choice">Which AI answers</label>
+  <select id="choice">
+    <option value="auto">Atom chooses</option>
+    <option value="claude">Claude</option>
+    <option value="local">This Mac only</option>
+  </select>
+  <button type="submit">Send</button>
+</form>
+<dialog id="settings">
+  <form method="dialog" id="settings-form">
+    <h2>Settings</h2>
+    <label>What should Atom call you?<input id="name" autocomplete="off" maxlength="60"></label>
+    <h3>Claude</h3>
+    <p id="claude-state"></p>
+    <label>Claude API key<input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+    <label>Warn me at, rupees a month<input id="warn" type="number" min="0" step="any"></label>
+    <label>Stop using Claude at, rupees a month<input id="limit" type="number" min="0" step="any"></label>
+    <p class="note">The key goes into this Mac’s Keychain. Claude stays off until there is a key and a stop amount.</p>
+    <p id="settings-error" class="error" role="alert"></p>
+    <div class="row"><button type="submit">Save</button><button type="button" id="settings-close" class="plain">Close</button></div>
+  </form>
+</dialog>
+<dialog id="activity">
+  <h2>Activity</h2>
+  <ol id="activity-list"></ol>
+  <button type="button" id="activity-close" class="plain">Close</button>
+</dialog>
+</body>
+</html>

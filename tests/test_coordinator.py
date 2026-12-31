@@ -1,0 +1,224 @@
+"""One request, from the message to the checked result, against a stand-in AI server."""
+
+import asyncio
+import json
+
+import pytest
+
+
+def ask(atom, text, **options):
+    async def collect():
+        return [event async for event in atom.ask(text, **options)]
+    return asyncio.run(collect())
+
+
+def approve(atom, approval_id, phrase=""):
+    async def collect():
+        return [event async for event in atom.approve(approval_id, phrase)]
+    return asyncio.run(collect())
+
+
+def said(events):
+    return "".join(e["text"] for e in events if e["type"] == "text")
+
+
+def kinds(events):
+    return [e["type"] for e in events]
+
+
+def test_atom_acknowledges_first_then_streams_the_answer(atom, ai, store):
+    ai.replies = ["Hello there, friend."]
+    events = ask(atom, "hi")
+    assert events[0]["type"] == "ack"
+    assert said(events) == "Hello there, friend."
+    assert kinds(events).count("text") > 1
+    assert [(m["role"], m["text"]) for m in store.messages()] == [("user", "hi"), ("atom", "Hello there, friend.")]
+
+
+def test_hidden_thinking_is_not_shown(atom, ai):
+    ai.replies = ["<think>secret plan</think>The answer is 4."]
+    assert said(ask(atom, "2+2")) == "The answer is 4."
+
+
+def test_a_small_task_is_planned_done_and_checked(atom, ai, folder, store):
+    ai.replies = [
+        [("make_plan", {"steps": "Write the list\nSave it"})],
+        [("save_file", {"name": "list.md", "text": "milk"})],
+        "Saved your list.",
+    ]
+    events = ask(atom, "make a shopping list")
+    assert next(e for e in events if e["type"] == "plan")["steps"] == ["Write the list", "Save it"]
+    action = next(e for e in events if e["type"] == "action")
+    assert action["status"] == "done" and action["checked"]
+    assert (folder / "list.md").read_text() == "milk"
+    result = json.loads(json.dumps(ai.requests[-1][1]))["messages"][-1]
+    assert result["role"] == "tool" and "checked" in result["content"].lower()
+
+
+def test_garbled_tool_arguments_do_nothing(atom, ai, folder):
+    ai.replies = [[("save_file", '{"name": "a.md", "te')], "Sorry."]
+    events = ask(atom, "save it")
+    assert next(e for e in events if e["type"] == "action")["status"] == "refused"
+    assert list(folder.iterdir()) == []
+
+
+def test_a_reserved_action_waits_then_finishes_after_approval(atom, ai, folder, store):
+    (folder / "old.md").write_text("bye")
+    ai.replies = [[("delete_file", {"name": "old.md"})], "It needs your approval."]
+    events = ask(atom, "delete old.md")
+    card = next(e for e in events if e["type"] == "approval")
+    assert card["level"] == "confirm" and "bye" in card["preview"]
+    assert (folder / "old.md").exists()
+    assert store.unfinished_tasks()[0]["status"] == "waiting"
+    events = approve(atom, card["id"], "Yes, I confirm")
+    assert next(e for e in events if e["type"] == "action")["status"] == "done"
+    assert not (folder / "old.md").exists()
+    assert store.unfinished_tasks() == []
+
+
+def test_a_planned_task_carries_on_after_approval(atom, ai, folder):
+    (folder / "a.md").write_text("old")
+    ai.replies = [
+        [("make_plan", {"steps": "Replace a.md\nSave b.md"})],
+        [("save_file", {"name": "a.md", "text": "new"})],
+        "Waiting for you.",
+        [("save_file", {"name": "b.md", "text": "b"})],
+        "Both are done.",
+    ]
+    card = next(e for e in ask(atom, "update both") if e["type"] == "approval")
+    events = approve(atom, card["id"])
+    assert (folder / "a.md").read_text() == "new" and (folder / "b.md").read_text() == "b"
+    assert said(events).endswith("Both are done.")
+
+
+def test_atom_gives_up_on_an_endless_loop(atom, ai, store):
+    ai.replies = [[("list_files", {})]] * 50
+    events = ask(atom, "loop")
+    assert events[-1]["type"] == "done"
+    assert len(ai.requests) <= 12
+    assert store.unfinished_tasks()
+
+
+def test_claude_leads_when_it_is_set_up(with_claude, ai, store):
+    ai.replies = [[("save_file", {"name": "x.md", "text": "x"})], "Done."]
+    events = ask(with_claude, "save x")
+    assert [k for k, _ in ai.requests] == ["claude", "claude"]
+    assert next(e for e in events if e["type"] == "brain")["name"] == "claude"
+    assert said(events) == "Done."
+    total = store.db.execute("SELECT COUNT(*), SUM(settled) FROM spending").fetchone()
+    assert tuple(total) == (2, 2)
+
+
+def test_private_messages_stay_on_the_mac(with_claude, ai, store):
+    ai.replies = ["Noted here."]
+    events = ask(with_claude, "my passport expires in May")
+    assert [k for k, _ in ai.requests] == ["local"]
+    offer = next(e for e in events if e["type"] == "held")
+    ai.replies = ["Later answer."]
+    ask(with_claude, "what is the capital of France?")
+    kind, body = ai.requests[-1]
+    assert kind == "claude" and "passport" not in json.dumps(body["messages"]) and "Noted" not in json.dumps(body)
+    # only the owner can send it on, and only that message
+    ask(with_claude, None, resend=offer["message"])
+    kind, body = ai.requests[-1]
+    assert kind == "claude" and "passport" in json.dumps(body["messages"])
+
+
+def test_choosing_claude_does_not_skip_the_private_check(with_claude, ai):
+    ask(with_claude, "my passport expires in May", choice="claude")
+    assert "claude" not in [k for k, _ in ai.requests]
+
+
+def test_a_private_file_is_kept_from_claude(with_claude, ai, folder):
+    (folder / "scan.txt").write_text("Diagnosis: asthma")
+    ai.replies = [[("read_file", {"name": "scan.txt"})], "That file is private."]
+    events = ask(with_claude, "summarise scan.txt")
+    assert "asthma" not in json.dumps([b for _, b in ai.requests])
+    assert "held" in kinds(events)
+
+
+def test_a_private_file_name_is_kept_from_claude(with_claude, ai, folder):
+    (folder / "passport scan.txt").write_text("x")
+    (folder / "ideas.md").write_text("x")
+    ai.replies = [[("list_files", {})], "ok"]
+    ask(with_claude, "what files are there?")
+    assert "passport" not in json.dumps([b["messages"] for _, b in ai.requests])
+
+
+def test_the_local_ai_answer_about_a_private_file_is_private_too(atom, ai, folder, store):
+    (folder / "scan.txt").write_text("Diagnosis: asthma")
+    ai.replies = [[("read_file", {"name": "scan.txt"})], "It says asthma."]
+    ask(atom, "summarise scan.txt")
+    assert store.messages()[-1]["private"]
+
+
+@pytest.mark.parametrize("failure", [401, 529])
+def test_when_claude_fails_the_local_ai_steps_in_and_says_so(with_claude, ai, failure):
+    ai.replies = [failure] * (1 if failure == 401 else 3) + ["Local answer."]
+    events = ask(with_claude, "hi")
+    assert said(events) == "Local answer."
+    assert "note" in kinds(events)
+
+
+def test_at_the_limit_claude_is_not_called(with_claude, ai, settings):
+    settings.update({"limits": {"warn": 1, "stop": 1}})
+    events = ask(with_claude, "hi")
+    assert [k for k, _ in ai.requests] == ["local"]
+    assert "limit" in next(e for e in events if e["type"] == "note")["text"]
+
+
+def test_with_no_ai_at_all_atom_explains_and_does_not_crash(atom, settings, store):
+    settings.update({"local": {"url": "http://127.0.0.1:9/v1"}})
+    events = ask(atom, "hi")
+    assert "error" in kinds(events) and events[-1]["type"] == "done"
+
+
+def test_a_model_without_tools_can_still_chat(atom, ai):
+    ai.replies = [400, 400, "Just chatting."]
+    assert said(ask(atom, "hi")) == "Just chatting."
+    assert "tools" not in ai.requests[-1][1]
+
+
+def test_secrets_are_removed_before_saving_or_sending(atom, ai, store):
+    ask(atom, "remember my password is hunter2")
+    assert "hunter2" not in json.dumps(ai.requests) + json.dumps(store.messages())
+
+
+def test_the_stop_switch_refuses_new_work(atom, ai, store):
+    store.set_stopped(True)
+    events = ask(atom, "hi")
+    assert "error" in kinds(events) and ai.requests == []
+
+
+def test_cancelling_midway_keeps_the_task_open(atom, ai, store):
+    ai.replies = ["slow"]
+
+    async def run():
+        async def consume():
+            async for event in atom.ask("long job"):
+                if event["type"] == "text":
+                    started.set()
+        started = asyncio.Event()
+        job = asyncio.create_task(consume())
+        await asyncio.wait_for(started.wait(), 5)
+        job.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await job
+    asyncio.run(run())
+    assert store.unfinished_tasks()[0]["status"] == "interrupted"
+    assert "stopped" in store.messages()[-1]["text"].lower()
+
+
+def test_an_interrupted_task_can_be_picked_up_after_a_restart(atom, ai, store):
+    task = store.add_task("write the plan")
+    store.interrupt_working_tasks()
+    ai.replies = ["Finished it."]
+    ask(atom, None, resume=task)
+    assert "write the plan" in json.dumps(ai.requests[-1][1])
+    assert store.task(task)["status"] == "done"
+
+
+def test_response_times_are_recorded(atom, store):
+    ask(atom, "hi")
+    last = store.messages()[-1]
+    assert last["ack_ms"] is not None and last["first_ms"] >= last["ack_ms"]

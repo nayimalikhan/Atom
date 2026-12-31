@@ -1,0 +1,139 @@
+"""Everything Atom keeps, in one SQLite file: messages, tasks, approvals, activity and spending."""
+
+import json
+import os
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY, at REAL NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
+  private INTEGER NOT NULL DEFAULT 0, brain TEXT, task TEXT, ack_ms INTEGER, first_ms INTEGER);
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, at REAL NOT NULL, goal TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0,
+  plan TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, at REAL NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, rule TEXT NOT NULL,
+  level TEXT NOT NULL, preview TEXT NOT NULL, fingerprint TEXT NOT NULL, task TEXT, status TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY, at REAL NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS spending (
+  id INTEGER PRIMARY KEY, at REAL NOT NULL, month TEXT NOT NULL, model TEXT NOT NULL,
+  cost REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0);
+"""
+
+
+class Store:
+    def __init__(self, path: Path):
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        os.chmod(path, 0o600)
+        self.db = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    def _rows(self, sql, *args) -> list[dict]:
+        return [dict(r) for r in self.db.execute(sql, args)]
+
+    # Stop switch
+    @property
+    def stopped(self) -> bool:
+        return bool(self._rows("SELECT 1 FROM state WHERE key='stopped' AND value='1'"))
+
+    def set_stopped(self, stopped: bool) -> None:
+        self.db.execute("INSERT OR REPLACE INTO state VALUES ('stopped', ?)", ("1" if stopped else "0",))
+        self.log("stop switch", "on" if stopped else "off", {})
+
+    # Conversation
+    def add_message(self, role, text, private=False, brain=None, task=None, ack_ms=None, first_ms=None) -> int:
+        return self.db.execute(
+            "INSERT INTO messages (at, role, text, private, brain, task, ack_ms, first_ms) VALUES (?,?,?,?,?,?,?,?)",
+            (time.time(), role, text, int(private), brain, task, ack_ms, first_ms),
+        ).lastrowid
+
+    def messages(self, limit=60) -> list[dict]:
+        return self._rows("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id", limit)
+
+    def message(self, message_id) -> dict | None:
+        return next(iter(self._rows("SELECT * FROM messages WHERE id=?", message_id)), None)
+
+    # Tasks
+    def add_task(self, goal, private=False) -> str:
+        task_id = uuid.uuid4().hex[:12]
+        self.db.execute(
+            "INSERT INTO tasks (id, at, goal, private, status) VALUES (?,?,?,?,'working')",
+            (task_id, time.time(), goal, int(private)),
+        )
+        return task_id
+
+    def task(self, task_id) -> dict | None:
+        rows = self._rows("SELECT * FROM tasks WHERE id=?", task_id)
+        return {**rows[0], "plan": json.loads(rows[0]["plan"])} if rows else None
+
+    def set_task(self, task_id, status=None, plan=None) -> None:
+        if status:
+            self.db.execute("UPDATE tasks SET status=? WHERE id=?", (status, task_id))
+        if plan is not None:
+            self.db.execute("UPDATE tasks SET plan=? WHERE id=?", (json.dumps(plan), task_id))
+
+    def unfinished_tasks(self) -> list[dict]:
+        return self._rows("SELECT * FROM tasks WHERE status IN ('interrupted','waiting') ORDER BY at")
+
+    def interrupt_working_tasks(self) -> None:
+        self.db.execute("UPDATE tasks SET status='interrupted' WHERE status='working'")
+
+    # Approvals
+    def add_approval(self, tool, args, rule, level, preview, fingerprint, task) -> str:
+        encoded = json.dumps(args, sort_keys=True)
+        same = self._rows(
+            "SELECT id FROM approvals WHERE status='pending' AND tool=? AND args=? AND fingerprint=?",
+            tool, encoded, fingerprint,
+        )
+        if same:
+            return same[0]["id"]
+        approval_id = uuid.uuid4().hex
+        self.db.execute(
+            "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,'pending')",
+            (approval_id, time.time(), tool, encoded, rule, level, preview, fingerprint, task),
+        )
+        return approval_id
+
+    def approval(self, approval_id) -> dict | None:
+        rows = self._rows("SELECT * FROM approvals WHERE id=?", approval_id)
+        return {**rows[0], "args": json.loads(rows[0]["args"])} if rows else None
+
+    def close_approval(self, approval_id, status) -> bool:
+        """Move a pending approval on. Only the first caller gets True."""
+        changed = self.db.execute(
+            "UPDATE approvals SET status=? WHERE id=? AND status='pending'", (status, approval_id)
+        )
+        return changed.rowcount == 1
+
+    def pending_approvals(self) -> list[dict]:
+        return self._rows("SELECT id, tool, level, preview, task FROM approvals WHERE status='pending' ORDER BY at")
+
+    def track_record(self) -> dict[str, int]:
+        """Approvals in a row for each kind of task. A rejection starts the count again."""
+        counts: dict[str, int] = {}
+        for row in self._rows("SELECT rule, status FROM approvals WHERE status IN ('approved','rejected') ORDER BY at"):
+            counts[row["rule"]] = counts.get(row["rule"], 0) + 1 if row["status"] == "approved" else 0
+        return counts
+
+    # Activity log
+    def log(self, action, status, detail) -> int:
+        return self.db.execute(
+            "INSERT INTO activity (at, action, status, detail) VALUES (?,?,?,?)",
+            (time.time(), action, status, json.dumps(detail)),
+        ).lastrowid
+
+    def finish_log(self, log_id, status, detail) -> None:
+        self.db.execute("UPDATE activity SET status=?, detail=? WHERE id=?", (status, json.dumps(detail), log_id))
+
+    def activity(self, limit=100) -> list[dict]:
+        return self._rows("SELECT * FROM activity ORDER BY id DESC LIMIT ?", limit)
+
+    def close_interrupted_actions(self) -> int:
+        """After a crash, an action that started may or may not have happened. Say so; never repeat it."""
+        return self.db.execute("UPDATE activity SET status='unknown' WHERE status='started'").rowcount

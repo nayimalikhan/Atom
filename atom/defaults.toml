@@ -1,0 +1,45 @@
+# Atom's starting settings. Personal choices are kept on the Mac in settings.json, never here.
+
+name = ""            # what Atom calls you
+
+[files]
+folder = "~/Atom"    # the only folder Atom can touch
+
+[rules]
+# go      = Atom goes ahead
+# tell    = Atom goes ahead, then tells you
+# ask     = Atom asks first
+# confirm = Atom asks first and needs the phrase "Yes, I confirm"
+# never   = Atom never does it
+"files.read" = "go"
+"files.save" = "tell"
+"files.replace" = "ask"
+"files.delete" = "confirm"
+
+[limits]
+# Monthly limits for paid AI, in rupees. 0 means paid AI stays off until you choose a limit.
+warn = 0
+stop = 0
+
+[claude]
+model = "claude-sonnet-5-6"
+effort = "low"
+max_tokens = 16000
+
+[local]
+# Any local AI app with an OpenAI-style address works. Empty means: look for Ollama, then LM Studio.
+url = ""
+model = ""
+
+[prices]
+# US dollars per million tokens, checked December 2026. A model without a price is never used.
+usd_to_inr = 93
+tax = 0.18
+
+[prices.models]
+"claude-sonnet-5-6" = { input = 2.0, output = 10.0 }
+"claude-sonnet-5-5" = { input = 2.0, output = 10.0 }
+"claude-sonnet-5" = { input = 2.0, output = 10.0 }
+"claude-opus-5-6" = { input = 4.0, output = 20.0 }
+"claude-opus-5-5" = { input = 4.0, output = 20.0 }
+"claude-haiku-5-5" = { input = 0.5, output = 2.5 }
