@@ -173,6 +173,13 @@ def test_with_no_ai_at_all_atom_explains_and_does_not_crash(atom, settings, stor
     assert "error" in kinds(events) and events[-1]["type"] == "done"
 
 
+@pytest.mark.parametrize("models", [[], ["nomic-embed-text"]])
+def test_a_local_app_without_a_chat_model_is_explained(atom, ai, models):
+    ai.models = models
+    error = next(e for e in ask(atom, "hi") if e["type"] == "error")["text"]
+    assert "chat model" in error and "can't reach" not in error
+
+
 def test_a_model_without_tools_can_still_chat(atom, ai):
     ai.replies = [400, 400, "Just chatting."]
     assert said(ask(atom, "hi")) == "Just chatting."

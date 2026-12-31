@@ -67,8 +67,8 @@ class LocalBrain:
         self.settings = settings
 
     async def find(self) -> tuple[str, str] | None:
-        """The address and model to use, or None when no local AI is running."""
-        chosen = self.settings["local"]
+        """The address and model to use. The model is empty when the app is running without one that can chat."""
+        chosen, empty = self.settings["local"], None
         async with httpx.AsyncClient(trust_env=False, timeout=2) as http:
             for url in [chosen["url"]] if chosen["url"] else self.ADDRESSES:
                 try:
@@ -78,13 +78,19 @@ class LocalBrain:
                 models = [m for m in listed if "embed" not in m.lower()]
                 if chosen["model"] in models or models and not chosen["model"]:
                     return url.rstrip("/"), chosen["model"] or models[0]
-        return None
+                empty = empty or (url.rstrip("/"), "")
+        return empty
 
     async def start(self, system: str, history: list[dict], tools: list[Tool]) -> "LocalSession":
         found = await self.find()
         if not found:
             raise BrainError(
-                "I can't reach a local AI on this Mac. Open Ollama, or start the server in LM Studio, and try again."
+                "I can't reach a local AI on this Mac. Open Ollama, or start the server in LM Studio. "
+                "It also needs a chat model downloaded."
+            )
+        if not found[1]:
+            raise BrainError(
+                "Your local AI app is running, but it doesn't have the chat model I need. Download one there first."
             )
         return LocalSession(*found, [{"role": "system", "content": system}, *history], tools)
 
