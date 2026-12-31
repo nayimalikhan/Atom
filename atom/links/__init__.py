@@ -32,7 +32,7 @@ class Links:
         """What Settings shows. Never a key."""
         note = self.atom.store.note
         return {
-            "google": {"file": self.google.has_client, "accounts": self.settings["google"]["accounts"]},
+            "google": {"files": self.google.files(), "accounts": self.settings["google"]["accounts"]},
             "n8n": {"on": self.flows.ready, "url": self.settings["n8n"]["url"], "admin": bool(self.keys.get("n8n-admin-url"))},
             "telegram": {"on": self.phone.ready, "bot": self.settings["telegram"]["bot"], "link": self.phone.link},
             "backup": {"folder": self.settings["backup"]["folder"], "last": note("backup") or ""},
@@ -50,7 +50,7 @@ class Links:
         elif what == "google":
             if text("kind") not in ("mail", "youtube"):
                 raise ToolError("I don't know that kind of account.")
-            return {"open": self.google.begin(text("kind"), back)}
+            return {"open": self.google.begin(text("kind"), text("file"), back)}
         elif what == "google-off":
             self.google.sign_out(text("id"))
         elif what == "n8n":

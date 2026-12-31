@@ -34,7 +34,7 @@ def google(settings, keys, web):
 def sign_in(google, web, kind="mail"):
     google.set_client(FILE)
     web.scopes = " ".join(SCOPES[kind])
-    asked = parse_qs(urlsplit(google.begin(kind, "http://127.0.0.1:8765/google/done")).query)
+    asked = parse_qs(urlsplit(google.begin(kind, "id", "http://127.0.0.1:8765/google/done")).query)
     return google.finish(asked["state"][0], "code")
 
 
@@ -82,7 +82,7 @@ def test_a_sign_in_that_atom_did_not_start_is_refused(google, web):
 
 def test_missing_permissions_are_explained(google, web):
     google.set_client(FILE)
-    asked = parse_qs(urlsplit(google.begin("mail", "http://x")).query)
+    asked = parse_qs(urlsplit(google.begin("mail", "id", "http://x")).query)
     web.scopes = SCOPES["mail"][0]
     with pytest.raises(ToolError, match="tick all the boxes"):
         google.finish(asked["state"][0], "code")
@@ -258,3 +258,16 @@ def test_the_ai_is_only_offered_what_is_connected(settings, store, ai, keys, goo
     ask(atom, "hi")
     sent = json.dumps(ai.requests[0][1])
     assert "find_email" not in sent and "see_workflows" not in sent and "Not connected yet: Gmail, n8n" in sent
+
+
+def test_each_google_account_can_bring_its_own_sign_in_file(google, web, settings):
+    sign_in(google, web)
+    google.set_client(json.dumps({"installed": {"client_id": "two", "client_secret": "s2", "project_id": "atom-two"}}))
+    web.scopes = " ".join(SCOPES["youtube"])
+    asked = parse_qs(urlsplit(google.begin("youtube", "two", "http://x")).query)
+    google.finish(asked["state"][0], "code")
+    assert {a["kind"]: a["client"] for a in settings["google"]["accounts"]} == {"mail": "id", "youtube": "two"}
+    assert [f["name"] for f in google.files()] == ["Google", "atom-two"] and "s2" not in str(google.files())
+    google._passes.clear()
+    google.call("UC1", "GET", "youtube", "/channels")
+    assert web.calls[-1]["client_id"] == "two"

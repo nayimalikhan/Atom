@@ -45,22 +45,23 @@ function rows(box, ...nodes) { box.append(...nodes); return box; }
 
 function googleSection(google) {
   const names = google.accounts.map((a) => a.name);
-  const box = section("Google", names.length > 0, names.length ? `${names.length} signed in` : google.file ? "Ready for sign-in" : "Not set up");
+  const box = section("Google", names.length > 0, names.length ? `${names.length} signed in` : google.files.length ? "Ready for sign-in" : "Not set up");
   box.append(el("p", "Gmail, Calendar and YouTube. Atom asks before it sends, invites or cancels anything.", "note"));
-  if (!google.file) {
-    const { box: label, input } = field("Google sign-in file", { type: "file", accept: ".json,application/json" });
-    input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
-    return rows(box, label);
-  }
   for (const account of google.accounts) {
     const row = el("div", "", "account");
     row.append(el("span", account.name), el("small", account.kind === "mail" ? "Gmail and Calendar" : "YouTube"), act("Sign out", "small", () => change("google-off", { id: account.id })));
     box.append(row);
   }
-  const start = (kind) => async () => { const answer = await change("google", { kind }); if (answer) location.href = answer.open; };
-  const buttons = el("div", "", "row");
-  buttons.append(act("Add a mailbox", "plain", start("mail")), act("Add a YouTube channel", "plain", start("youtube")));
-  return rows(box, buttons);
+  const start = (kind, file) => async () => { const answer = await change("google", { kind, file: file.id }); if (answer) location.href = answer.open; };
+  for (const file of google.files) {
+    const buttons = el("div", "", "row");
+    buttons.append(act("Add a mailbox", "plain", start("mail", file)), act("Add a YouTube channel", "plain", start("youtube", file)));
+    box.append(el("p", `Sign in with “${file.name}”`, "note file"), buttons);
+  }
+  const { box: label, input } = field(google.files.length ? "Add a sign-in file for another Google account" : "Google sign-in file", { type: "file", accept: ".json,application/json" });
+  input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
+  label.className = "file";
+  return rows(box, label);
 }
 
 function telegramSection(telegram) {

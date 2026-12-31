@@ -173,7 +173,7 @@ def test_google_can_bring_the_owner_back_but_opens_nothing_else(app):
 
 def test_connections_are_changed_only_from_the_page(page):
     links = page.get("/api/state").json()["links"]
-    assert not links["google"]["file"] and not links["telegram"]["on"]
+    assert not links["google"]["files"] and not links["telegram"]["on"]
     assert "Desktop app" in page.post("/api/connect", json={"what": "google-file", "file": "{}"}).json()["error"]
     assert page.post("/api/connect", json={"what": "nonsense"}).status_code == 400
     page.post("/api/connect", json={"what": "reports", "morning": False, "evening": "20:00"})

@@ -47,31 +47,35 @@ class Google:
                 return account
         raise ToolError("I don't know that account.")
 
-    def _client(self) -> dict:
-        saved = self.keys.get("google-client")
-        if not saved:
-            raise ToolError("Add the Google sign-in file in Settings first.")
-        return json.loads(saved)
+    # Google's "Personal" kind of app works for one Google account only, so each account can bring its own file.
+    def _clients(self) -> dict[str, dict]:
+        return json.loads(self.keys.get("google-clients") or "{}")
 
-    @property
-    def has_client(self) -> bool:
-        return bool(self.keys.get("google-client"))
+    def _client(self, client_id: str) -> dict:
+        try:
+            return self._clients()[client_id]
+        except KeyError as e:
+            raise ToolError("Add the Google sign-in file in Settings first.") from e
+
+    def files(self) -> list[dict]:
+        """The sign-in files the owner added, by the name of their Google project. Never the secret."""
+        return [{"id": c["id"], "name": c["name"]} for c in self._clients().values()]
 
     def set_client(self, text: str) -> None:
         """The small file Google Cloud gives for a Desktop app."""
         try:
             inside = json.loads(text)["installed"]
-            client = {"id": inside["client_id"], "secret": inside["client_secret"]}
+            client = {"id": inside["client_id"], "secret": inside["client_secret"], "name": str(inside.get("project_id", "Google"))[:60]}
         except (ValueError, KeyError, TypeError) as e:
             raise ToolError("That isn't the file I need. Choose the one Google gives for a Desktop app.") from e
-        self.keys.set(json.dumps(client), "google-client")
+        self.keys.set(json.dumps({**self._clients(), client["id"]: client}), "google-clients")
 
     # Signing in
-    def begin(self, kind: str, back: str) -> str:
+    def begin(self, kind: str, client_id: str, back: str) -> str:
         """The address of Google's own sign-in page. `back` is where Google returns the owner to."""
-        client, state, proof = self._client(), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+        client, state, proof = self._client(client_id), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         self._asked = {k: v for k, v in self._asked.items() if time.time() - v["at"] < 900}
-        self._asked[state] = {"kind": kind, "proof": proof, "back": back, "at": time.time()}
+        self._asked[state] = {"kind": kind, "client": client_id, "proof": proof, "back": back, "at": time.time()}
         challenge = base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).rstrip(b"=").decode()
         return self.hosts["signin"] + "?" + urlencode({
             "client_id": client["id"], "redirect_uri": back, "response_type": "code", "scope": " ".join(SCOPES[kind]),
@@ -83,7 +87,7 @@ class Google:
         asked = self._asked.pop(state, None)
         if not asked or time.time() - asked["at"] > 900:
             raise ToolError("That sign-in is too old or wasn't started here. Start it again from Settings.")
-        client = self._client()
+        client = self._client(asked["client"])
         given = self._token({
             "grant_type": "authorization_code", "code": code, "code_verifier": asked["proof"], "redirect_uri": asked["back"],
             "client_id": client["id"], "client_secret": client["secret"],
@@ -105,6 +109,7 @@ class Google:
                 account = {"id": channel["id"], "kind": "youtube", "name": channel["snippet"]["title"]}
         finally:
             self._passes.pop(temporary, None)
+        account["client"] = client["id"]
         self.keys.set(given["refresh_token"], f"google:{account['id']}")
         others = [a for a in self.settings["google"]["accounts"] if a["id"] != account["id"]]
         self.settings.update({"google": {"accounts": [*others, account]}})
@@ -139,15 +144,16 @@ class Google:
             token, until = self._passes.get(account_id, ("", 0))
             if token and until > time.time() and not fresh:
                 return token
-            saved, client = self.keys.get(f"google:{account_id}"), self._client()
+            saved, account = self.keys.get(f"google:{account_id}"), self.account(account_id)
             if not saved:
-                raise ToolError(f"Sign in to {self.account(account_id)['name']} again in Settings.")
+                raise ToolError(f"Sign in to {account['name']} again in Settings.")
+            client = self._client(account["client"])
             try:
                 given = self._token({"grant_type": "refresh_token", "refresh_token": saved,
                                      "client_id": client["id"], "client_secret": client["secret"]})
             except ToolError as e:
                 if "no longer accepts" in str(e):
-                    raise ToolError(f"The sign-in for {self.account(account_id)['name']} has expired. "
+                    raise ToolError(f"The sign-in for {account['name']} has expired. "
                                     "Sign in again in Settings.") from e
                 raise
             self._passes[account_id] = (given["access_token"], time.time() + given.get("expires_in", 3600) - 60)
