@@ -124,8 +124,8 @@ def test_a_voice_note_is_heard_and_answered(phone, web, ai):
     sound = io.BytesIO()
     soundfile.write(sound, np.sin(np.linspace(0, 3000, 48_000)) * 0.4, 48_000, format="OGG", subtype="OPUS")
     web.voice = sound.getvalue()
-    ai.replies = ["Four."]
+    ai.replies = ["What is two plus two?", "Four."]  # first tidied, then answered
     out = talk(phone, web, lambda: web.says(voice={"file_id": "f", "duration": 1}))
-    assert out == ["I heard: “what is two plus two”", "Four."]
+    assert out == ["I heard: “What is two plus two?”", "Four."]
     assert phone.ears.seconds == pytest.approx(1, abs=0.05)
     assert len(voice_samples(web.voice)) == pytest.approx(RATE * 2, rel=0.05)

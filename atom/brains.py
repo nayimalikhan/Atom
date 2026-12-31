@@ -128,6 +128,8 @@ class LocalSession:
                 for t in tools
             ],
         }
+        if not tools:
+            del self.extras["tools"]
 
     async def step(self) -> AsyncIterator[str | Turn]:
         filter, text, partial = ThinkingFilter(), "", {}

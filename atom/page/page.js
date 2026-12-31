@@ -61,7 +61,7 @@ function showMessage(m) {
   const box = add(el("div", "", "message"));
   render(box, m.text);
   const time = m.first_ms ? `first words in ${(m.first_ms / 1000).toFixed(1)}s` : "";
-  const meta = [m.role === "notice" ? new Date(m.at * 1000).toLocaleTimeString([], { timeStyle: "short" }) : "", time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
+  const meta = [m.role === "notice" ? new Date(m.at * 1000).toLocaleTimeString([], { timeStyle: "short" }) : doneBy(m.brain), time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
   if (meta) box.append(el("div", meta, m.private ? "meta private" : "meta"));
   return box;
 }
@@ -128,6 +128,10 @@ function taskCard(t) {
   return card;
 }
 
+// A quiet line under each reply, so it is always clear which AI did the work.
+const WORKERS = { claude: "Claude", local: "AI on this Mac", atom: "Atom, no AI needed" };
+const doneBy = (brain) => WORKERS[brain] || WORKERS.atom;
+
 const choice = () => ($("mac-only").checked ? "local" : "auto");
 
 // Before a cloud AI sees anything private, the owner sees exactly the same thing here first.
@@ -175,13 +179,13 @@ async function run(path, body) {
   small.append(el("i"), el("i"), el("b"));
   waiting.append(small, waitingText);
   mood("thinking");
-  let box = null, text = "", needsYes = false;
+  let box = null, text = "", needsYes = false, by = "atom";
   const boxes = [];
   startSpeaking();
   try {
     await read(path, body, (e) => {
       if (e.type === "ack") waitingText.textContent = e.text;
-      else if (e.type === "brain") waitingText.textContent = "Thinking…";
+      else if (e.type === "brain") { by = e.name; waitingText.textContent = by === "claude" ? "Claude is on it…" : "Thinking on this Mac…"; }
       else if (e.type === "text") {
         if (!box) { box = add(el("div", "", "message")); boxes.push(box); text = ""; speaker.done = 0; }
         text += e.text;
@@ -205,6 +209,7 @@ async function run(path, body) {
   } catch (error) {
     add(el("p", error instanceof TypeError ? "I lost touch with Atom. Is it still running?" : error.message, "line bad"));
   }
+  if (boxes.length) boxes.at(-1).append(el("div", doneBy(by), "meta"));
   speakAlong(text, true);
   if (needsYes && speaker.on()) say("I need your yes on the screen.");
   waiting.remove();

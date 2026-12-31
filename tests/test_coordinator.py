@@ -449,3 +449,36 @@ def test_a_promise_no_tool_can_keep_is_taken_back(atom, ai):
     answer = atom.store.messages()[-1]["text"]
     assert "redo" in kinds(events) and "I’ll book" not in answer
     assert answer.startswith("I recommend the window seat.") and "can't book" in answer
+
+
+@pytest.mark.parametrize("asked", ["Ask Claude to plan my week", "Can you get Claude to plan the week?", "Give this to Claude: plan my week"])
+def test_asking_for_claude_by_name_really_uses_claude(with_claude, ai, asked):
+    ai.replies = ["Monday: finish the big thing first."]
+    ask(with_claude, asked)
+    [(kind, sent)] = ai.requests
+    assert kind == "claude" and "which is you" in json.dumps(sent["messages"])
+    assert with_claude.store.messages()[-1]["brain"] == "claude"
+
+
+def test_when_claude_cannot_take_it_the_owner_hears_why(atom, ai):
+    ai.replies = ["Monday: finish the big thing first."]
+    events = ask(atom, "Ask Claude to plan my week")
+    assert "Claude isn't set up yet" in next(e for e in events if e["type"] == "note")["text"]
+    assert [kind for kind, _ in ai.requests] == ["local"] and atom.store.messages()[-1]["brain"] == "local"
+
+
+def test_naming_claude_never_shares_something_private(with_claude, ai):
+    events = ask(with_claude, "Ask Claude when my passport should be renewed")
+    assert "held" in kinds(events) and [kind for kind, _ in ai.requests] == ["local"]
+
+
+def test_keeping_claude_out_is_respected(with_claude, ai):
+    ask(with_claude, "Ask Claude to plan my week", choice="local")
+    assert [kind for kind, _ in ai.requests] == ["local"]
+
+
+def test_a_plan_is_not_followed_by_a_list_of_what_atom_cannot_do(atom, ai):
+    plan = "Monday: finish the report. Tuesday: record two videos. Wednesday: rest and tidy the open list. "
+    ai.replies = [plan + "I can book the studio for you."] * 4
+    ask(atom, "Plan my week")
+    assert atom.store.messages()[-1]["text"] == plan.strip()

@@ -6,8 +6,8 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 
 ## How it works
 
-- **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. Activity shows which AI did what.
-- **Speech stays on the Mac.** A small model turns your words into text, and the Mac's own voices read replies. Sound is never saved or sent.
+- **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. A small line under each reply shows which AI did the work.
+- **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
 - **More than one brain.** A model on the Mac handles private work. Claude leads when you turn it on. Others can be added without changing the rest.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
 - **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
@@ -78,6 +78,7 @@ uv run ruff check .
 | `atom/backup.py` | Backups |
 | `atom/mac/` | The Mac app |
 | `atom/ears.py` | Speech to text |
+| `atom/tidy.py` | Cleans up spoken words, on the Mac |
 | `atom/privacy.py`, `atom/spending.py` | What stays on the Mac, and the monthly limit |
 | `atom/store.py` | The SQLite file |
 | `atom/app.py`, `atom/page/` | The private window |

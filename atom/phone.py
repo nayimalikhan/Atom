@@ -15,7 +15,7 @@ import numpy as np
 
 from .ears import RATE, EarsError
 from .gate import PHRASE
-from .privacy import looks_private
+from .privacy import hide_secrets, looks_private
 from .tools import ToolError
 
 ON_THE_MAC = "This one is private, so it's only on your Mac. Open Atom there to see it."
@@ -203,7 +203,8 @@ class Phone:
         found = await self._call("getFile", file_id=sound["file_id"])
         try:
             data = (await self.http.get(f"{self.host}/file/bot{self.token}/{found['file_path']}")).content
-            text = await asyncio.to_thread(lambda: self.ears.hear(voice_samples(data)))
+            heard = hide_secrets(await asyncio.to_thread(lambda: self.ears.hear(voice_samples(data))))
+            text = await self.atom.tidy(heard) if heard else ""
         except (httpx.HTTPError, EarsError):
             text = ""
         await self.send(f"I heard: “{text}”" if text else "I couldn't make out that voice note.")

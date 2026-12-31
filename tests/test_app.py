@@ -129,11 +129,11 @@ def talking(atom, ears):
         yield client
 
 
-def test_speech_becomes_text_without_any_ai_seeing_it(talking, ears, ai, store):
+def test_speech_becomes_clean_text_and_is_not_answered_yet(talking, ears, ai, store):
     out = talking.post("/api/hear", content=b"\x00\x01" * 8000)
-    assert out.json() == {"text": "what is on my list"}
+    assert out.json() == {"text": "What is on my list"}
     assert ears.heard == [b"\x00\x01" * 8000]
-    assert ai.requests == [] and store.messages() == []
+    assert [kind for kind, _ in ai.requests] == ["local"] and store.messages() == []
 
 
 def test_speech_is_refused_when_it_should_be(talking, ears, store):

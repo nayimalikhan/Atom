@@ -170,17 +170,21 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("I can't turn speech into text yet. Press Talk to set it up.")
 
     async def hear(request: Request):
-        """Speech in, text out. The sound stays in memory, and no AI answers here."""
+        """Speech in, clean text out. The sound stays in memory, and only the AI on this Mac tidies the words."""
         can_listen()
         sound = bytearray()
         async for piece in request.stream():
             sound += piece
             if len(sound) > LONGEST * RATE * 2:
                 raise Refused("That was over five minutes. Try it in shorter parts.")
-        return JSONResponse({"text": hide_secrets(await asyncio.to_thread(ears.hear, bytes(sound)))})
+        heard = hide_secrets(await asyncio.to_thread(ears.hear, bytes(sound)))
+        return JSONResponse({"text": await atom.tidy(heard) if heard else ""})
 
     async def listen(request: Request):
         can_listen()
+        waking = asyncio.create_task(atom.tidy.warm())
+        greeting.add(waking)
+        waking.add_done_callback(greeting.discard)
         await asyncio.to_thread(ears.warm)
         return JSONResponse({"ok": True})
 
