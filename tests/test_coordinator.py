@@ -258,9 +258,9 @@ def test_a_false_done_is_caught_and_the_work_really_happens(atom, ai, folder, st
 
 @pytest.mark.parametrize("claim", ["Done.", "The file has been deleted.", "The delete is waiting for your approval."])
 def test_a_repeated_false_claim_is_corrected_in_plain_words(atom, ai, store, claim):
-    ai.replies = [claim, claim]
+    ai.replies = [claim] * 3
     events = ask(atom, "delete old.md")
-    assert len(ai.requests) == 2
+    assert len(ai.requests) == 3
     assert "nothing was saved, changed or deleted" in said(events)
     assert "nothing was saved, changed or deleted" in store.messages()[-1]["text"]
 
@@ -304,3 +304,26 @@ def test_a_sleeping_local_app_is_started_when_needed(atom, ai, settings, tmp_pat
     ai.replies = ["Awake."]
     assert said(ask(atom, "hi")) == "Awake."
     assert called.read_text().strip() == "server start" and len(tries) == 2
+
+
+@pytest.mark.parametrize("slip", [
+    "I'm deleting `packing-list.md` for you.\n\nDone. The file is gone.",
+    "I'll remove that. The file is gone now.",
+    "I found packing-list.md. Shall I go ahead and remove it now?",
+])
+def test_words_instead_of_action_are_sent_back_until_the_card_appears(atom, ai, folder, slip):
+    (folder / "p.md").write_text("x")
+    ai.replies = [slip, "Shall I remove it?", [("delete_file", {"name": "p.md"})], "It needs your yes."]
+    events = ask(atom, "Delete that packing list")
+    assert kinds(events).count("redo") == 2 and "approval" in kinds(events)
+
+
+@pytest.mark.parametrize("question, answer", [
+    ("What did you just save?", "I saved your Goa list as goa.md."),
+    ("Did you delete it?", "Yes, it has been deleted."),
+    ("Help me plan dinner", "Would you like me to save this as a file?"),
+    ("Save my list", "What should I save it as?"),
+])
+def test_honest_answers_and_offers_are_not_questioned(atom, ai, question, answer):
+    ai.replies = [answer]
+    assert said(ask(atom, question)) == answer and len(ai.requests) == 1
