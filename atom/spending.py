@@ -26,6 +26,15 @@ class Spending:
         month = time.strftime("%Y-%m")
         return self.db.execute("SELECT COALESCE(SUM(usd), 0) FROM spending WHERE month=?", (month,)).fetchone()[0]
 
+    def used(self) -> dict:
+        """This month and today: dollars, requests and tokens. `uncounted` are from before tokens were kept."""
+        today = time.mktime((*time.localtime()[:3], 0, 0, 0, 0, 0, -1))
+        row = self.db.execute(
+            "SELECT COALESCE(SUM(usd), 0) AS month, COALESCE(SUM(tokens_in), 0) AS read, COALESCE(SUM(tokens_out), 0) AS written, "
+            "SUM(tokens_in IS NULL AND usd > 0) AS uncounted, COALESCE(SUM(CASE WHEN at >= ? THEN usd END), 0) AS today, "
+            "SUM(at >= ? AND usd > 0) AS requests FROM spending WHERE month=?", (today, today, time.strftime("%Y-%m"))).fetchone()
+        return {name: value or 0 for name, value in dict(row).items()}
+
     def warning(self) -> bool:
         warn = self.settings["monthly_usd"]["warn"]
         return warn > 0 and self.month_total() >= warn
@@ -45,6 +54,9 @@ class Spending:
     def settle(self, reservation: int, used: list[tuple[str, dict]]) -> None:
         """Replace the reservation with the real cost. If this is never called, the reservation stands."""
         cost = 0.0
+        read = sum(t["input"] + t.get("cache_read", 0) + t.get("cache_write", 0) for _, t in used)
+        written = sum(t["output"] for _, t in used)
+        self.db.execute("UPDATE spending SET tokens_in=?, tokens_out=? WHERE id=?", (read, written, reservation))
         for model, tokens in used:
             try:
                 cost += self._cost(model, tokens)

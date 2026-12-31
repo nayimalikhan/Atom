@@ -39,6 +39,7 @@ from .privacy import hide_secrets
 from .settings import Settings, SettingsError
 from .store import Store
 from .tools import ToolError
+from .usage import Usage
 
 PORT = 8765
 PAGE = Path(__file__).parent / "page"
@@ -61,6 +62,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
     ears = ears or Ears(settings.data_dir)
     running = atom.jobs
     greeting: set[asyncio.Task] = set()
+    using = Usage(atom.spending)
     if links is None:
         links = Links(settings, atom.keys)
         links.attach(atom, ears)
@@ -132,6 +134,9 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
                          **settings["monthly_usd"]},
         })
+
+    async def usage(request: Request):
+        return JSONResponse(await asyncio.to_thread(using.look))
 
     async def chat(request: Request):
         data = await body(request)
@@ -294,7 +299,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
     app = Starlette(
         routes=[
             *[Route(path, page) for path in FILES],
-            Route("/api/state", state), Route("/google/done", google_done),
+            Route("/api/state", state), Route("/api/usage", usage), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,

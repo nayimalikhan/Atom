@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS spending (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, month TEXT NOT NULL, model TEXT NOT NULL,
-  usd REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0);
+  usd REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0, tokens_in INTEGER, tokens_out INTEGER);
 CREATE TABLE IF NOT EXISTS memories (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
   source TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER);
@@ -61,6 +61,9 @@ class Store:
 
         if not has("messages", "record"):
             self.db.execute("ALTER TABLE messages ADD COLUMN record TEXT")
+        if not has("spending", "tokens_in"):
+            self.db.execute("ALTER TABLE spending ADD COLUMN tokens_in INTEGER")
+            self.db.execute("ALTER TABLE spending ADD COLUMN tokens_out INTEGER")
         if has("spending", "cost"):
             self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("ALTER TABLE spending RENAME COLUMN cost TO usd")
