@@ -18,7 +18,15 @@ LISTING = """
 
 def test_atom_and_the_ai_on_this_mac_are_counted_apart_and_nothing_else_is(monkeypatch):
     monkeypatch.setattr("atom.usage.os.cpu_count", lambda: 10)
-    assert sort_out(processes(LISTING), 101) == {"atom_gb": 0.36, "local_gb": 6.04, "atom_cpu": 0.8, "local_cpu": 9.2}
+    assert sort_out(processes(LISTING), 101) == {"atom_gb": 0.33, "local_gb": 5.63, "atom_cpu": 0.8, "local_cpu": 9.2}
+
+
+def test_the_mac_app_s_own_memory_figure_is_used(monkeypatch):
+    """A model on the graphics chip is missing from the plain figure."""
+    monkeypatch.setattr("atom.usage.sys.platform", "darwin")
+    monkeypatch.setattr("atom.usage.footprint", lambda pid: 8 * 1024**3 if pid == 201 else None)
+    seen = sort_out(processes(LISTING), 101)
+    assert seen["local_gb"] == 8.29 and seen["atom_gb"] == 0.33  # where the Mac won't say, the plain figure stays
 
 
 def test_tokens_and_dollars_are_added_up(settings, store):

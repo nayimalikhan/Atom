@@ -1,0 +1,170 @@
+"use strict";
+// Atom's home: what needs the owner, the day, what Atom is doing and what it uses. Loaded after page.js.
+
+const clock = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+// What the yes button says. It names the act, so nothing is approved by habit.
+const YES = {
+  send_draft: "Send", tell_admin_agent: "Send", delete_file: "Delete", add_event: "Add it", change_event: "Change it",
+  cancel_event: "Cancel event", answer_invite: "Answer", archive_newsletter: "Archive", save_file: "Save",
+};
+
+// One line for each thing that waits. A yes is offered here only when everything it covers can be read here.
+function inBrief(thing, card) {
+  const row = el("div", "", "need"), words = el("p");
+  const opened = () => row.replaceWith(card(thing));
+  if (thing.preview) {
+    const [title, ...rest] = thing.preview.split("\n"), more = rest.join("\n").trim();
+    const small = thing.level !== "confirm" && more.length <= 160 && rest.length <= 3;
+    words.append(`${title.replace(/\.$/, "")}?`);
+    if (more) words.append(el("small", small ? more : "Open it to read all of it first."));
+    row.append(words);
+    if (!small) row.append(button("Open", "yes", opened));
+    else {
+      row.append(button("No", "plain", async () => { await post("/api/reject", { id: thing.id }); refresh(); lookAtDay(); }),
+        button(YES[thing.tool] || "Approve", "yes", () => run("/api/approve", { id: thing.id, phrase: "" })));
+    }
+  } else {
+    words.append(thing.to ? `Share something private with ${thing.to}?` : "I didn’t finish this",
+      el("small", thing.to ? `Why: ${thing.why}.` : thing.goal.slice(0, 160)));
+    row.append(words, button("Open", "yes", opened));
+  }
+  return row;
+}
+
+function timeRow(r, now) {
+  const li = el("li", "", r.kind), title = el("div", r.title);
+  if (r.note) title.append(el("small", r.note));
+  li.append(el("time", r.whole ? "All day" : r.kind === "late" && r.note.startsWith("late since") ? "" : clock(r.at)), el("i"), title);
+  if (r.item) li.append(act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: r.item }).catch(() => {}); refresh(false); lookAtDay(); }));
+  if (r.kind === "done" || (r.kind === "event" && !r.whole && r.at < now)) li.classList.add("gone");
+  return li;
+}
+
+function jobRow(title, note, mark, tag = "div") {
+  const row = el(tag, "", "job"), words = el("p", title);
+  words.append(el("small", note));
+  row.append(mark, words);
+  return row;
+}
+
+function spinning() {
+  const orb = el("span", "", "orb small");
+  orb.append(el("i"), el("i"), el("b"));
+  return orb;
+}
+
+function inShort(text) {
+  const plain = text.replace(/[*`#]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
+  return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
+}
+
+function drawDay() {
+  if (!passing && !recorder) tell();
+  $("date").textContent = new Date(day.now * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const rows = day.rows.map((r) => timeRow(r, day.now));
+  if (rows.length) {
+    const line = el("li", "", "now"), at = day.rows.findIndex((r) => !r.whole && r.at > day.now);
+    line.append(el("time", clock(day.now)), el("i"), el("span"));
+    rows.splice(at < 0 ? rows.length : at, 0, line);
+  }
+  $("times").replaceChildren(...rows);
+  const notes = [];
+  if (!day.calendar) notes.push(rows.length ? "Your calendar isn’t connected yet." : "Connect your calendar and your day appears here.");
+  else if (day.trouble) notes.push(day.trouble);
+  else if (day.reading && !rows.length) notes.push("Reading your calendar…");
+  else if (!rows.length) notes.push("Nothing is planned.");
+  if (day.undated) notes.push(`${day.undated} more on your list without a date.`);
+  $("day-note").replaceChildren(notes.join(" "));
+  if (!day.calendar) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
+
+  const jobs = day.doing.map((d) => {
+    const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon(d.state === "ok" ? "check" : "close"));
+    row.classList.add(d.state);
+    return row;
+  });
+  const last = state?.messages.filter((m) => m.role === "atom" || m.role === "notice").at(-1);
+  if (last) {
+    const row = jobRow(inShort(last.text), `${last.role === "notice" ? "Told you" : "Answered"} at ${clock(last.at)}. Open it.`, icon("chat"), "button");
+    row.type = "button";
+    row.addEventListener("click", () => show("chat"));
+    jobs.push(row);
+  }
+  $("doing").replaceChildren(...jobs);
+  $("ideas").hidden = jobs.length > 0;
+  $("doing-title").textContent = jobs.length ? "Atom is on it" : "You could ask";
+}
+
+async function lookAtDay(again = false) {
+  try {
+    const response = await fetch(again ? "/api/day?again=1" : "/api/day");
+    if (!response.ok) return;
+    day = await response.json();
+  } catch { return; }
+  drawDay();
+  if (day.reading) setTimeout(() => lookAtDay(), 1500);
+  if (!busy) lookAtUsage();
+}
+
+// What Atom is using. One quick look every 20 seconds, and every 4 while the panel is open.
+const money = (usd) => `$${usd.toFixed(2)}`, whole = (n) => n.toLocaleString("en-US");
+let watching = 0;
+
+async function lookAtUsage() {
+  let u;
+  try {
+    const response = await fetch("/api/usage");
+    if (!response.ok) return;
+    u = await response.json();
+  } catch { return; }
+  const known = u.atom_gb !== undefined, memory = known ? u.atom_gb + u.local_gb : 0, work = known ? u.atom_cpu + u.local_cpu : 0;
+  const part = (number, words) => { const span = el("span"); span.append(el("b", number), ` ${words}`); return span; };
+  $("usage").replaceChildren(...(known ? [part(memory.toFixed(1), "GB memory"), part(`${Math.round(work)}%`, "processor")] : []), part(money(u.claude.month), "this month"));
+  if ($("using").hidden) return;
+  const line = (name, value, big) => { const row = el("div", "", big ? "big" : ""); row.append(el("span", name), el("b", value)); return row; };
+  const bar = (value, max) => { const node = el("progress"); node.max = max || 1; node.value = Math.min(value, max || 1); return node; };
+  const stop = state?.spending.stop || 0, c = u.claude;
+  $("using").replaceChildren(el("h3", "What Atom is using"),
+    ...(known ? [
+      line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb),
+      line("AI on this Mac", `${u.local_gb.toFixed(1)} GB`), line("Atom itself", `${u.atom_gb.toFixed(1)} GB`),
+      line("Processor", `${Math.round(work)}%`, true), bar(work, 100),
+      el("p", "The AI on this Mac mostly uses the graphics chip, which isn’t counted here.", "note")] : [el("p", "I couldn’t measure memory and processor.", "note")]),
+    line("Claude this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),
+    line("Tokens read", whole(c.read)), line("Tokens written", whole(c.written)),
+    line("Today", `${money(c.today)}, ${c.requests} request${c.requests === 1 ? "" : "s"}`),
+    line("GPT", "Not added yet", true),
+    el("p", `Dollars are before tax.${c.uncounted ? ` Tokens leave out ${c.uncounted} request${c.uncounted === 1 ? "" : "s"} from before I counted them.` : ""}`, "note"));
+}
+
+function using(on) {
+  $("using").hidden = !on;
+  $("usage").setAttribute("aria-expanded", String(on));
+  clearInterval(watching);
+  if (on) { lookAtUsage(); watching = setInterval(() => { if (!document.hidden) lookAtUsage(); }, 4000); }
+}
+$("usage").addEventListener("click", () => using($("using").hidden));
+document.addEventListener("click", (e) => { if (!$("using").hidden && !e.target.closest("#using, #usage")) using(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") using(false); });
+
+$("back").addEventListener("click", () => { show("home"); lookAtDay(); });
+$("show-chat").addEventListener("click", () => show("chat"));
+$("earlier").addEventListener("click", async () => {
+  const { messages } = await (await fetch(`/api/earlier?before=${oldest || 0}`)).json();
+  if (!messages.length) { $("earlier").textContent = "That’s everything"; $("earlier").disabled = true; return; }
+  oldest = messages[0].id;
+  const now = [...log.children], height = main.scrollHeight;
+  log.replaceChildren();
+  messages.forEach(showMessage);
+  log.append(...now);
+  main.scrollTop = main.scrollHeight - height;
+});
+
+// Coming back after a while starts at home again.
+let left = 0;
+window.addEventListener("blur", () => { left = Date.now(); });
+window.addEventListener("focus", () => {
+  if (busy || recorder) return;
+  if (left && Date.now() - left > 600_000 && !$("text").value) show("home");
+  lookAtDay();
+});

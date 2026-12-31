@@ -104,6 +104,10 @@ class Watch:
         if not self.flows.ready:
             return
         names, runs = await asyncio.to_thread(lambda: (self.flows.workflows(), self.flows.runs(limit=250)))
+        today = [r for r in runs if r["at"] and r["workflow"] in names and r["at"].date() == self.now().date()]
+        self.store.note("n8n-today", json.dumps({
+            "day": self.now().date().isoformat(), "ran": len(today), "full": len(today) == 250, "at": self.now().timestamp(),
+            "failed": sum(r["status"] in ("error", "crashed") for r in today)}))
         await self._new_failures(names, runs)
         await self._gone_silent(names, runs)
 
