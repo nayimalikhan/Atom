@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const log = $("log"), open = $("open"), main = document.querySelector("main");
-let busy = false, state = null;
+let busy = false, state = null, shown = 0, waitingFor = "";
 
 // Everything from Atom is placed on the page as text, never as HTML.
 function el(tag, text = "", className = "") {
@@ -172,24 +172,35 @@ async function run(path, body) {
   }
   waiting.remove();
   setBusy(false);
-  await refresh();
+  await refresh(false);
   $("text").focus();
 }
 
-async function refresh(first = false) {
+async function refresh(redraw = true) {
   let response;
   try { response = await fetch("/api/state"); } catch { $("status").textContent = "Atom isn’t running"; return; }
   if (!response.ok) { $("status").textContent = "Open Atom again from the Mac"; return; }
   state = await response.json();
-  if (first) { state.messages.forEach(showMessage); main.scrollTop = main.scrollHeight; }
-  const claude = state.claude.key && state.spending.stop > 0 ? "Claude ready" : "Claude not set up";
+  // Another window may have carried on the chat, so draw it again when this one is behind.
+  const newest = state.messages.at(-1)?.id || 0;
+  if (redraw && newest !== shown && !busy) {
+    log.replaceChildren();
+    state.messages.forEach(showMessage);
+    main.scrollTop = main.scrollHeight;
+  }
+  shown = newest;
+  const claude = !state.claude.key ? "Claude not set up" : state.spending.stop > 0 ? "Claude ready" : "Claude needs a monthly limit in Settings";
   $("status").textContent = `${claude} · ${state.local ? "Local AI ready" : "No local chat model ready"} · ₹${state.spending.month.toFixed(2)} this month`;
   $("banner").hidden = !state.stopped && !state.spending.warning;
   $("banner").textContent = state.stopped ? "Everything is stopped. Nothing will run until you turn Atom back on." : "This month’s spending has passed your warning amount.";
   $("stop").textContent = state.stopped ? "Turn back on" : "Stop everything";
-  open.replaceChildren(...state.approvals.map(approvalCard), ...state.tasks.map(taskCard));
-  if (open.children.length) main.scrollTop = main.scrollHeight;
-  if (state.busy && !busy) { setBusy(true); setTimeout(async () => { setBusy(false); log.replaceChildren(); await refresh(true); }, 2000); }
+  const cards = JSON.stringify([state.approvals, state.tasks]);
+  if (cards !== waitingFor) {
+    waitingFor = cards;
+    open.replaceChildren(...state.approvals.map(approvalCard), ...state.tasks.map(taskCard));
+    if (open.children.length) main.scrollTop = main.scrollHeight;
+  }
+  if (state.busy && !busy) { setBusy(true); setTimeout(async () => { setBusy(false); await refresh(); }, 2000); }
 }
 
 $("ask").addEventListener("submit", (event) => {
@@ -205,6 +216,13 @@ $("text").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("ask").requestSubmit(); }
 });
 $("stop").addEventListener("click", async () => { await post("/api/stop", { on: !state?.stopped }); refresh(); });
+
+$("new-chat").addEventListener("click", async () => {
+  try { await post("/api/new-chat", {}); log.replaceChildren(); await refresh(); }
+  catch (error) { add(el("p", error.message, "line bad")); }
+  $("text").focus();
+});
+window.addEventListener("focus", () => { if (!busy) refresh(); });
 
 $("show-settings").addEventListener("click", () => {
   $("name").value = state.name;
@@ -234,4 +252,4 @@ $("show-activity").addEventListener("click", async () => {
 });
 $("activity-close").addEventListener("click", () => $("activity").close());
 
-refresh(true);
+refresh();

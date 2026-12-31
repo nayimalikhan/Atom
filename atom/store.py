@@ -54,7 +54,14 @@ class Store:
         ).lastrowid
 
     def messages(self, limit=60) -> list[dict]:
-        return self._rows("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?) ORDER BY id", limit)
+        """The current chat. Earlier chats stay in the file."""
+        return self._rows(
+            "SELECT * FROM (SELECT * FROM messages WHERE id > "
+            "COALESCE((SELECT CAST(value AS INTEGER) FROM state WHERE key='chat_after'), 0) "
+            "ORDER BY id DESC LIMIT ?) ORDER BY id", limit)
+
+    def new_chat(self) -> None:
+        self.db.execute("INSERT OR REPLACE INTO state SELECT 'chat_after', COALESCE(MAX(id), 0) FROM messages")
 
     def message(self, message_id) -> dict | None:
         return next(iter(self._rows("SELECT * FROM messages WHERE id=?", message_id)), None)

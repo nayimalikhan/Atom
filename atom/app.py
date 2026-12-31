@@ -133,6 +133,12 @@ def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
         atom.dismiss(str((await body(request)).get("id", "")))
         return JSONResponse({"ok": True})
 
+    async def new_chat(request: Request):
+        if running:
+            raise Refused("I'm still on the last one. Give me a moment, or press Stop.")
+        store.new_chat()
+        return JSONResponse({"ok": True})
+
     async def stop(request: Request):
         on = (await body(request)).get("on") is not False
         store.set_stopped(on)
@@ -166,7 +172,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT) -> Starlette:
             Route("/api/state", state),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "dismiss": dismiss, "stop": stop,
-                "settings": save_settings,
+                "settings": save_settings, "new-chat": new_chat,
             }.items()],
         ],
         exception_handlers={Refused: refused},

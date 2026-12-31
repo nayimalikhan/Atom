@@ -84,3 +84,16 @@ def test_stop_and_resume(page, store):
 @pytest.mark.parametrize("body", [{}, {"text": 5}, {"text": ""}, {"text": "x" * 200_000}, [1]])
 def test_odd_requests_get_a_clear_no(page, body):
     assert page.post("/api/chat", json=body).status_code == 400
+
+
+def test_a_new_chat_hides_the_old_one_but_keeps_it_and_what_is_waiting(page, ai, folder, store):
+    (folder / "old.md").write_text("bye")
+    ai.replies = [[("delete_file", {"name": "old.md"})], "Waiting.", "Hello."]
+    page.post("/api/chat", json={"text": "delete old.md"})
+    assert page.post("/api/new-chat", json={}).status_code == 200
+    state = page.get("/api/state").json()
+    assert state["messages"] == [] and len(state["approvals"]) == 1
+    assert store.message(1)["text"] == "delete old.md"
+    page.post("/api/chat", json={"text": "hello"})
+    assert [m["text"] for m in page.get("/api/state").json()["messages"]] == ["hello", "Hello."]
+    assert "delete old.md" not in json.dumps(ai.requests[-1])
