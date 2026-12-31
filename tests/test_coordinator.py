@@ -527,8 +527,8 @@ def test_saying_the_plan_is_ready_is_not_a_plan(atom, ai):
 
 
 @pytest.mark.parametrize("asked, hour, exactly", [
-    ("Plan my week", 18, "Friday 01 January, Saturday 02 January, Sunday 03 January, Monday 04 January, Tuesday 05 January, "
-                         "Wednesday 06 January, Thursday 07 January"),
+    ("Plan my week", 18, ("Friday 01 January, Saturday 02 January, Sunday 03 January, Monday 04 January, Tuesday 05 January, "
+                         "Wednesday 06 January, Thursday 07 January")),
     ("Plan my Saturday", 9, "Saturday 02 January"), ("Plan Monday for me", 18, "Monday 04 January"),
     ("Help me plan tomorrow morning", 9, "Friday 01 January"), ("Plan my morning", 18, "Friday 01 January"),
     ("Plan my weekend", 9, "Saturday 02 January, Sunday 03 January"),
