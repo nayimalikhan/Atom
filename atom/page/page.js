@@ -198,8 +198,8 @@ async function run(path, body) {
         else if (e.type === "redo") { boxes.splice(0).forEach((b) => b.remove()); startSpeaking(); }
         else if (e.type === "note") add(el("p", e.text, "line"));
         else if (e.type === "error" || e.type === "stopped") add(el("p", e.text, "line bad"));
-        if (e.type === "approval" || e.type === "held") needsYes = true;
-        else if (e.type !== "done") box = null;
+        if (e.type === "approval") needsYes = true;
+        else if (e.type !== "done" && e.type !== "held") box = null;
       }
     });
   } catch (error) {

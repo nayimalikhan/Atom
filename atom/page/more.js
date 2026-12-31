@@ -154,7 +154,8 @@ function memoryRow(m) {
 
 function drawMemory() {
   $("items").replaceChildren(...state.items.map((i) => {
-    const row = el("li"), done = act("Done", "small", () => edit({ what: "finish", id: i.id }));
+    const row = el("li"), done = el("div", "", "actions");
+    done.append(act("Done", "small", () => edit({ what: "finish", id: i.id })));
     row.append(el("span", i.text), el("small", i.due ? new Date(i.due * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "No date"), done);
     return row;
   }));

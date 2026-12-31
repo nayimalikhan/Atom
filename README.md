@@ -2,7 +2,7 @@
 
 A personal AI assistant that runs on your own Mac. You give it an objective. It plans, acts within rules you set, and checks the result before it says "done".
 
-**Status: early.** The design is still being finished while the core is built alongside it. Today Atom can chat in a private window, listen when you press Talk, read out the start of its replies, make a short plan, and work with text files in one folder. It has had a short trial on one Mac, not yet everyday use. It has no email, calendar or phone app yet.
+**Status: early.** The design is still being finished while the core is built alongside it. Today Atom is a Mac app that you type or talk to. It makes short plans, works with text files in one folder, remembers what you tell it and keeps your open list. Gmail, Google Calendar, YouTube, n8n and Telegram are built and tested against stand-in services, but have not run with real accounts yet. The core has had a short trial on one Mac, not everyday use.
 
 ## How it works
 
@@ -10,8 +10,12 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **Speech stays on the Mac.** A small model turns your words into text, and the Mac's own voices read replies. Sound is never saved or sent.
 - **More than one brain.** A model on the Mac handles private work. Claude leads when you turn it on. Others can be added without changing the rest.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
+- **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
+- **No AI sees a password.** Passwords, keys and card numbers are blanked out before any AI, local or not, reads a file or an email.
 - **Checked results.** After every change, Atom looks at the real file. If an AI claims work it didn't do, Atom sends it back, then says so.
 - **A monthly spending limit.** The most a request could cost is set aside before it is sent. Claude stays off until you choose a limit.
+- **It speaks up, but not often.** Reminders, a morning report, an evening summary and failure alerts are written by code, not AI. Alerts stop at ten a day and wait at night, unless it is an emergency.
+- **Backups that are tried out.** Each night an encrypted copy goes to a drive you choose, and Atom opens it again to check it.
 - **One stop switch.** It halts all work, and stays on after a restart until you turn it off.
 
 | Action | Starting rule |
@@ -20,6 +24,10 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 | Save a new file | Goes ahead, then tells you |
 | Replace a file | Asks first |
 | Delete a file | Asks first, and needs the words "Yes, I confirm". A copy is kept. |
+| Remember a fact, add to your list | Goes ahead, then tells you |
+| Read email, calendar, YouTube and n8n | Goes ahead |
+| Send an email, invite, move or answer an event | Asks first |
+| Email someone new, cancel an event | Asks first, and needs "Yes, I confirm" |
 | Payments, banking, passwords, security settings | Never |
 
 ## Try it on a Mac
@@ -29,19 +37,24 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 
    ```
    uv tool install https://github.com/nayimalikhan/Atom/archive/refs/heads/main.zip
-   atom
+   atom --install-app
    ```
 
-Atom opens in your browser at an address only that Mac can reach. To use Claude as well, open Settings and add a [Claude API key](https://platform.claude.com) and a monthly limit in US dollars. Claude API use is billed by Anthropic, separately from a Claude subscription. The key is kept in the Mac's Keychain.
+This puts Atom in the Applications folder inside your home folder. It needs Apple's free command line tools. Without them, run `atom` to use it in your browser. Either way, only that Mac can reach it. Control-Option-Space shows and hides the app.
+
+To use Claude as well, open Settings and add a [Claude API key](https://platform.claude.com) and a monthly limit in US dollars. Claude API use is billed by Anthropic, separately from a Claude subscription. The key is kept in the Mac's Keychain.
+
+Connections, memory, reports and backups are in Settings and behind the bookmark button. To bring back a backup, quit Atom and run `atom --restore` with the file.
 
 To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom`, and the conversation and settings in `~/Library/Application Support/Atom`.
 
 ## Known limits
 
-- The check for private text uses fixed patterns (ID numbers, medical, tax and bank words). It will miss things. Tick "Keep this on my Mac" for anything sensitive.
+- The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
 - The check for claimed work looks for common English phrases, so it can miss some.
 - Talk understands English only and needs a one-time 480 MB download.
+- Telegram messages pass through Telegram's servers. Atom sends only a "look on your Mac" for anything that looks private.
 - Conversations are stored on the Mac unencrypted, readable by your user account. Turn on FileVault.
 
 ## For developers
@@ -58,6 +71,12 @@ uv run ruff check .
 | `atom/tools.py` | What Atom can do, and how each result is checked |
 | `atom/coordinator.py` | One request from start to finish, and Atom's personality |
 | `atom/brains.py` | The local AI and Claude |
+| `atom/truth.py` | Compares what an AI says with what really happened |
+| `atom/memory.py` | Memories and the open list |
+| `atom/links/` | Google, YouTube and n8n |
+| `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
+| `atom/backup.py` | Backups |
+| `atom/mac/` | The Mac app |
 | `atom/ears.py` | Speech to text |
 | `atom/privacy.py`, `atom/spending.py` | What stays on the Mac, and the monthly limit |
 | `atom/store.py` | The SQLite file |
