@@ -1,13 +1,16 @@
 """Atom's window: a private page served only to this Mac's own browser."""
 
+import argparse
 import asyncio
 import hmac
 import json
 import secrets
 import socket
 import sys
+import threading
 import webbrowser
 from contextlib import suppress
+from importlib.metadata import version
 from pathlib import Path
 
 import uvicorn
@@ -20,6 +23,7 @@ from starlette.routing import Route
 from .coordinator import Coordinator
 from .ears import LONGEST, RATE, Ears, EarsError
 from .keys import Keychain
+from .mac import InstallError, install
 from .privacy import hide_secrets
 from .settings import Settings, SettingsError
 from .store import Store
@@ -256,6 +260,16 @@ def own_token(settings: Settings) -> str:
 
 
 def main() -> None:
+    options = argparse.ArgumentParser(prog="atom", description="Atom, your personal assistant on this Mac.")
+    options.add_argument("--install-app", action="store_true", help="put an Atom app in your Applications folder")
+    options.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)  # how the app starts Atom
+    chosen = options.parse_args()
+    if chosen.install_app:
+        try:
+            print(f"Atom is now an app: {install(version('atom-assistant'))}")
+        except InstallError as e:
+            sys.exit(str(e))
+        return
     try:
         settings = Settings()
     except SettingsError as e:
@@ -265,8 +279,11 @@ def main() -> None:
     with socket.socket() as probe:
         already_open = probe.connect_ex(("127.0.0.1", PORT)) == 0
     if already_open:
-        print("Atom is already running. Opening its window.")
-        webbrowser.open(address)
+        if chosen.serve:
+            print(address, flush=True)
+        else:
+            print("Atom is already running. Opening its window.")
+            webbrowser.open(address)
         return
     atom = Coordinator(settings, Store(settings.data_dir / "atom.db"), Keychain())
     atom.recover()
@@ -278,7 +295,15 @@ def main() -> None:
         job = asyncio.create_task(server.serve())
         while not server.started and not job.done():
             await asyncio.sleep(0.05)
-        if server.started:
+        if server.started and chosen.serve:
+            print(address, flush=True)  # only the app that started Atom can read this
+
+            def leave_with_the_app():
+                sys.stdin.buffer.read()
+                server.should_exit = True
+
+            threading.Thread(target=leave_with_the_app, daemon=True).start()
+        elif server.started:
             print(f"Atom is running. Your files are in {settings.folder}.\nKeep this window open. Press Control-C to quit.")
             webbrowser.open(address)
         await job
