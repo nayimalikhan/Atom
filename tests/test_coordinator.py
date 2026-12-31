@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from atom.brains import lost
 from atom.coordinator import PLANS, _plan_days
 
 
@@ -547,7 +548,7 @@ def test_next_week_is_the_whole_next_week():
 
 @pytest.mark.parametrize("mess", [
     "Thinking Process:\n1. **Analyze the Request:** plan the week.", "Sure. " + "Wait, I'll use Ali. Okay, I'll use you. " * 40,
-    "Friday: film the video.\n" * 9])
+    "Friday: film the video.\n" * 12, "Start. " + "Wait, use Ali. Okay, use you. Okay, use you. " * 9])
 def test_an_ai_that_loses_its_way_is_taken_back_and_tried_once_more(atom, ai, mess):
     ai.replies = [mess, "Four."]
     events = ask(atom, "What is two plus two?")
@@ -557,6 +558,14 @@ def test_an_ai_that_loses_its_way_is_taken_back_and_tried_once_more(atom, ai, me
     ask(atom, "What is two plus two?")
     assert "lost its thread" in atom.store.messages()[-1]["text"]
     assert not any("Wait" in m["text"] or "Analyze" in m["text"] for m in atom.store.messages())
+
+
+@pytest.mark.parametrize("normal", [
+    "".join(f"{day}\n09:00 Film the first scene\n12:00 Lunch and a short walk\n15:00 Edit what was filmed\n" for day in "MTWTFSS"),
+    "".join(f"Day {n}\n- 3 sets of 10 push-ups every time\n" for n in range(1, 8)),
+    "| Day | Job |\n| --- | --- |\n" + "|                    |                    |\n" * 12, "Name: ____________________\n" * 6])
+def test_an_answer_that_repeats_for_a_reason_is_left_alone(normal):
+    assert not any(lost(normal[:n]) for n in range(1, len(normal) + 1))
 
 
 def test_a_plan_that_never_ends_is_tried_again(atom, ai):

@@ -71,15 +71,17 @@ class ThinkingFilter:
 # A small AI sometimes writes out its private working, or says the same thing over and over.
 _WORKING = re.compile(r"^[\s#*]*(?:thinking process|thought process|analy[sz]e the (?:request|user)|(?:okay|ok|alright|hmm),? (?:so )?the (?:user|owner)|"
                       r"the user (?:wants|is asking|asked))", re.IGNORECASE)
-_OVER_AND_OVER = re.compile(r"(.{15,300}?)\1\1\Z", re.DOTALL)
+_OVER_AND_OVER = re.compile(r"(.{4,300}?)\1{7}\Z", re.DOTALL)
 
 
 def lost(text: str) -> bool:
-    """Has this reply stopped being an answer?"""
-    if _WORKING.search(text[:80]) or _OVER_AND_OVER.search(text[-900:]):
+    """Has this reply stopped being an answer? A timetable or a blank table may repeat itself, and still be one."""
+    if _WORKING.search(text[:80]):
         return True
-    lines = [line.strip() for line in text.splitlines() if len(line.strip()) >= 20]
-    return any(lines.count(line) > 4 for line in set(lines))
+    if (same := _OVER_AND_OVER.search(text[-2_500:])) and re.search(r"[^\W\d_]", same[1]):
+        return True
+    said = [part.strip() for part in re.split(r"\n|(?<=[.!?])\s", text[-4_000:]) if re.search(r"[^\W\d_]", part)][-17:-1]
+    return len(said) == 16 and len(set(said)) <= 3
 
 
 class LocalBrain:
