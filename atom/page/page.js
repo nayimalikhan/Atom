@@ -11,6 +11,15 @@ function el(tag, text = "", className = "") {
   return node;
 }
 
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.append(document.createElementNS("http://www.w3.org/2000/svg", "use"));
+  svg.firstChild.setAttribute("href", `#i-${name}`);
+  return svg;
+}
+
+const mood = (name) => { document.body.dataset.state = name; };
+
 function inline(node, text) {
   for (const part of text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
     if (part.startsWith("**") && part.length > 4) node.append(el("strong", part.slice(2, -2)));
@@ -53,7 +62,7 @@ function showMessage(m) {
   render(box, m.text);
   const time = m.first_ms ? `first words in ${(m.first_ms / 1000).toFixed(1)}s` : "";
   const meta = [time, m.private ? "kept on this Mac" : ""].filter(Boolean).join(" · ");
-  if (meta) box.append(el("div", meta, "meta"));
+  if (meta) box.append(el("div", meta, m.private ? "meta private" : "meta"));
   return box;
 }
 
@@ -62,9 +71,11 @@ const OUTCOMES = { done: "done", waiting: "waiting for you", refused: "not allow
 
 function showAction(e) {
   const what = `${VERBS[e.tool] || e.tool}${e.target ? " " + e.target : ""}`;
-  const mark = e.status === "done" ? (e.checked ? "✓ checked: " : "") : "";
+  const mark = e.status === "done" ? (e.checked ? " and checked" : "") : "";
   const why = e.status === "refused" || e.status === "failed" ? ` ${e.text}` : "";
-  add(el("p", `${mark}${what}, ${OUTCOMES[e.status] || e.status}.${why}`, `line ${e.status === "done" ? "done" : why ? "bad" : ""}`));
+  const line = el("p", "", `line ${e.status === "done" ? "done" : why ? "bad" : ""}`);
+  line.append(icon(e.status === "done" ? "check" : why ? "close" : "dot"), el("span", `${what}, ${OUTCOMES[e.status] || e.status}${mark}.${why}`));
+  add(line);
 }
 
 function button(text, className, action) {
@@ -78,20 +89,21 @@ function button(text, className, action) {
 function approvalCard(a) {
   const card = el("div", "", "card");
   const [title, ...rest] = a.preview.split("\n");
-  card.append(el("p", `Atom needs your yes: ${title}`));
+  card.append(el("p", `${title.replace(/\.$/, "")}?`, "title"), el("p", "I need your yes before I do this.", "note"));
   if (rest.join("\n").trim()) card.append(el("pre", rest.join("\n").trim()));
   let phrase = null;
   if (a.level === "confirm") {
-    const label = el("label", "This one is important. To go ahead, type: Yes, I confirm");
+    const label = el("label", "This one is important. To go ahead, type “Yes, I confirm”.");
     phrase = el("input");
     phrase.autocomplete = "off";
     label.append(phrase);
     card.append(label);
   }
   const row = el("div", "", "row");
+  const approve = button("Approve", phrase ? "yes danger" : "yes", () => run("/api/approve", { id: a.id, phrase: phrase?.value || "" }));
   row.append(
-    button("Approve", "yes", () => run("/api/approve", { id: a.id, phrase: phrase?.value || "" })),
-    button("Reject", "", async () => { await post("/api/reject", { id: a.id }); refresh(); }),
+    approve,
+    button("Reject", "plain", async () => { await post("/api/reject", { id: a.id }); refresh(); }),
   );
   card.append(row);
   return card;
@@ -99,11 +111,11 @@ function approvalCard(a) {
 
 function taskCard(t) {
   const card = el("div", "", "card");
-  card.append(el("p", "I didn’t finish this:"), el("p", t.goal.slice(0, 300), "note"));
+  card.append(el("p", "I didn’t finish this", "title"), el("p", t.goal.slice(0, 300), "note"));
   const row = el("div", "", "row");
   row.append(
     button("Carry on", "yes", () => run("/api/chat", { resume: t.id, choice: choice() })),
-    button("Leave it", "", async () => { await post("/api/dismiss", { id: t.id }); refresh(); }),
+    button("Leave it", "plain", async () => { await post("/api/dismiss", { id: t.id }); refresh(); }),
   );
   card.append(row);
   return card;
@@ -115,7 +127,7 @@ function heldLine(e) {
   const card = el("div", "", "card");
   card.append(el("p", e.text));
   if (state?.claude.key) {
-    const b = button("Let Claude see it this once", "", () => { card.remove(); run("/api/chat", { resend: e.message }); });
+    const b = button("Let Claude see it this once", "plain", () => { card.remove(); run("/api/chat", { resend: e.message }); });
     b.dataset.wait = "1";
     card.append(b);
   }
@@ -148,13 +160,17 @@ async function read(path, body, each) {
 async function run(path, body) {
   if (busy) return;
   setBusy(true);
-  const waiting = add(el("p", "", "line"));
+  const waiting = add(el("p", "", "line wait")), waitingText = el("span");
+  const small = el("span", "", "orb small");
+  small.append(el("i"), el("i"), el("b"));
+  waiting.append(small, waitingText);
+  mood("thinking");
   let box = null, text = "", needsYes = false;
   startSpeaking();
   try {
     await read(path, body, (e) => {
-      if (e.type === "ack") waiting.textContent = e.text;
-      else if (e.type === "brain") waiting.textContent = "Thinking…";
+      if (e.type === "ack") waitingText.textContent = e.text;
+      else if (e.type === "brain") waitingText.textContent = "Thinking…";
       else if (e.type === "text") {
         if (!box) { box = add(el("div", "", "message")); text = ""; speaker.done = 0; }
         text += e.text;
@@ -182,6 +198,7 @@ async function run(path, body) {
   speakAlong(text, true);
   if (needsYes && speaker.on()) say("I need your yes on the screen.");
   waiting.remove();
+  if (document.body.dataset.state === "thinking") mood("idle");
   setBusy(false);
   await refresh(false);
   $("text").focus();
@@ -200,8 +217,11 @@ async function refresh(redraw = true) {
     main.scrollTop = main.scrollHeight;
   }
   shown = newest;
-  const claude = !state.claude.key ? "Claude not set up" : state.spending.stop > 0 ? "Claude ready" : "Claude needs a monthly limit in Settings";
-  $("status").textContent = `${claude} · ${state.local ? "Local AI ready" : state.local_asleep ? "Local AI asleep" : "No local chat model ready"} · $${state.spending.month.toFixed(2)} this month`;
+  const claude = state.claude.key && state.spending.stop > 0, local = state.local || state.local_asleep;
+  $("status").textContent = claude && local ? "" : claude ? "No AI on this Mac yet, so private things must wait"
+    : state.claude.key ? "Claude needs a monthly limit in Settings" : local ? "" : "No AI is ready yet. Open Settings to add one.";
+  const hour = new Date().getHours(), part = hour < 5 ? "evening" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+  $("hello").textContent = `Good ${part}${state.name ? `, ${state.name}` : ""}.`;
   $("banner").hidden = !state.stopped && !state.spending.warning;
   $("banner").textContent = state.stopped ? "Everything is stopped. Nothing will run until you turn Atom back on." : "This month’s spending has passed your warning amount.";
   $("stop").textContent = state.stopped ? "Turn back on" : "Stop everything";
@@ -247,6 +267,8 @@ function say(text) {
   const words = new SpeechSynthesisUtterance(text);
   words.voice = voice;
   words.lang = voice.lang;
+  words.onstart = () => { if (!recorder) mood("speaking"); };
+  words.onend = () => { if (document.body.dataset.state === "speaking" && !speech.pending) mood(busy ? "thinking" : "idle"); };
   speech.speak(words);
 }
 
@@ -297,8 +319,26 @@ async function samples(blob) {
   return Int16Array.from(floats, (v) => Math.max(-1, Math.min(1, v)) * 32767);
 }
 
+// The atom swells with the voice, so it is clear that the microphone works.
+function showLevel(mic) {
+  const context = new AudioContext(), meter = context.createAnalyser(), wave = new Uint8Array(256);
+  meter.fftSize = 256;
+  context.createMediaStreamSource(mic).connect(meter);
+  const draw = () => {
+    if (!recorder) { context.close(); document.documentElement.style.setProperty("--level", 0); return; }
+    meter.getByteTimeDomainData(wave);
+    const loud = Math.sqrt(wave.reduce((sum, v) => sum + (v - 128) ** 2, 0) / wave.length) / 40;
+    document.documentElement.style.setProperty("--level", Math.min(1, loud).toFixed(2));
+    requestAnimationFrame(draw);
+  };
+  draw();
+}
+
 function talkButton(on) {
-  $("talk").textContent = on ? "Done" : "Talk";
+  mood(on ? "listening" : "idle");
+  $("talk-word").textContent = on ? "Done" : "Talk";
+  $("text").placeholder = on ? "Listening. Press again when you’re done, or Esc to cancel." : "Ask Atom, or give it something to do";
+  $("hint").textContent = on ? "Listening. Press again when you’re done." : "Press to talk, or type below.";
   $("talk").setAttribute("aria-pressed", String(on));
 }
 
@@ -320,7 +360,7 @@ async function setUpSpeech() {
       setBusy(false);
       refresh(false);
     }),
-    button("Not now", "", () => card.remove()),
+    button("Not now", "plain", () => card.remove()),
   );
 }
 
@@ -360,9 +400,13 @@ async function talk() {
   };
   recorder.start();
   talkButton(true);
+  showLevel(mic);
   post("/api/listen", {}).catch(() => {});
 }
-$("talk").addEventListener("click", talk);
+document.querySelectorAll("[data-talk]").forEach((b) => b.addEventListener("click", talk));
+for (const idea of ["Make a packing list for a weekend trip and save it", "What’s in my Atom folder?", "Help me think through a decision"]) {
+  $("ideas").append(button(idea, "", () => { $("text").value = idea; $("ask").requestSubmit(); }));
+}
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && recorder) { recorder.cancelled = true; recorder.stop(); } });
 
 $("new-chat").addEventListener("click", async () => {
@@ -378,6 +422,8 @@ $("show-settings").addEventListener("click", () => {
   $("limit").value = state.spending.stop;
   $("key").value = $("settings-error").textContent = "";
   $("claude-state").textContent = state.claude.key ? "A key is saved. Leave the box empty to keep it." : "No key yet. Atom uses only the local AI.";
+  $("spent").value = state.spending.stop ? Math.min(1, state.spending.month / state.spending.stop) : 0;
+  $("spent-text").textContent = `$${state.spending.month.toFixed(2)} spent this month, before tax.`;
   $("voice").replaceChildren(...voices().map((v) => new Option(`${v.name} (${v.lang})`, v.voiceURI, false, v === bestVoice())));
   $("settings").showModal();
 });
@@ -395,7 +441,9 @@ $("show-activity").addEventListener("click", async () => {
   $("activity-list").replaceChildren(...state.activity.map((a) => {
     const detail = JSON.parse(a.detail);
     const when = new Date(a.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-    return el("li", `${when} · ${VERBS[a.action] || a.action} ${detail.name || ""} · ${OUTCOMES[a.status] || a.status}${detail.why ? ` (${detail.why})` : ""}`);
+    const item = el("li", `${VERBS[a.action] || a.action} ${detail.name || ""}`);
+    item.append(el("small", `${when} · ${OUTCOMES[a.status] || a.status}${detail.why ? ` (${detail.why})` : ""}`));
+    return item;
   }));
   $("activity").showModal();
 });
