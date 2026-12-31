@@ -353,6 +353,8 @@ class Coordinator:
                 run.did.pop()
         session = await brain.start(self._system(brain, run.text), history, [*self._offered(), *([] if PLANS.search(run.text) else [PLAN])])
         run.brain, run.model = brain.name, session.model
+        if PLANS.search(run.text) and not brain.cloud:
+            session.longest = 700
         yield {"type": "brain", "name": brain.name}
         try:
             async for event in self._steps(session, brain, run):
@@ -431,7 +433,7 @@ class Coordinator:
                 f"The owner told you: {' '.join(known) or 'nothing that matters here'}\n{look}Write the plan now, in your reply: one short warm "
                 "line first, then short lines that start with the day or the time. Give each real thing one day and one time, never twice and "
                 "never overlapping. Put all empty days in one last line, such as \"Sunday to Thursday: free\". Add no filler. Mark guesses "
-                "as guesses, and never say the owner mentioned something that isn't here. Call the owner \"you\". Don't ask for more first or "
+                "as guesses, and never say the owner mentioned something that isn't here. A habit you remember says when to do a job, and isn't a job itself. Don't ask for more first or "
                 "say what is missing. At most one question, on the last line.)")
 
     @staticmethod
@@ -514,7 +516,7 @@ class Coordinator:
 
     def _system(self, brain, asked: str) -> str:
         name = self.settings["name"].strip()
-        owner = f"The owner's name is {name}. Call them {name}.\n" if name else ""
+        owner = f"The owner's name is {name}. Speak to them as \"you\", and use the name at most once.\n" if name else ""
         helper = "Claude, by Anthropic" if brain.cloud else "an AI model on the owner's own Mac"
         on = [c.name for c in self.connections if c.ready]
         off = [c.name for c in self.connections if not c.ready]

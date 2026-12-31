@@ -41,6 +41,7 @@ class FakeAI:
 
     async def _local(self, request):
         reply = await self._next(request, "local")
+        sent = self.requests[-1][1]
         if isinstance(reply, int):
             return JSONResponse({"error": {"message": "no"}}, reply)
 
@@ -53,7 +54,7 @@ class FakeAI:
             elif isinstance(reply, str):
                 for i in range(0, len(reply), 3):
                     yield chunk({"content": reply[i:i + 3]})
-                yield chunk({}, "stop")
+                yield chunk({}, "length" if len(reply) > 4 * sent["max_tokens"] else "stop")
             else:
                 for n, (name, args) in enumerate(reply):
                     text = args if isinstance(args, str) else json.dumps(args)

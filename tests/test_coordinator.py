@@ -543,3 +543,29 @@ def test_a_plan_is_given_the_right_dates(asked, hour, exactly):
 def test_next_week_is_the_whole_next_week():
     days = _plan_days("Plan next week", time.mktime((2026, 12, 31, 9, 0, 0, 0, 0, -1)))
     assert days.startswith("Monday 04 January") and days.endswith("Sunday 10 January")
+
+
+@pytest.mark.parametrize("mess", [
+    "Thinking Process:\n1. **Analyze the Request:** plan the week.", "Sure. " + "Wait, I'll use Ali. Okay, I'll use you. " * 40,
+    "Friday: film the video.\n" * 9])
+def test_an_ai_that_loses_its_way_is_taken_back_and_tried_once_more(atom, ai, mess):
+    ai.replies = [mess, "Four."]
+    events = ask(atom, "What is two plus two?")
+    assert "redo" in kinds(events) and atom.store.messages()[-1]["text"] == "Four."
+    assert ai.requests[0][1]["max_tokens"] == 2_500
+    ai.replies = [mess] * 2
+    ask(atom, "What is two plus two?")
+    assert "lost its thread" in atom.store.messages()[-1]["text"]
+    assert not any("Wait" in m["text"] or "Analyze" in m["text"] for m in atom.store.messages())
+
+
+def test_a_plan_that_never_ends_is_tried_again(atom, ai):
+    ai.replies = [" ".join(f"Friday {n}: call number {n}." for n in range(200)), "Friday 09:00: film.\nSaturday: free."]
+    ask(atom, "Plan my week")
+    assert atom.store.messages()[-1]["text"].startswith("Friday 09:00")
+
+
+def test_a_very_long_answer_stops_and_says_so(atom, ai):
+    ai.replies = [" ".join(f"Point number {n} is new." for n in range(700))]
+    events = ask(atom, "Tell me a long story")
+    assert "too long" in next(e for e in events if e["type"] == "error")["text"]

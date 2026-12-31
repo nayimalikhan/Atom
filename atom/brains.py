@@ -7,6 +7,8 @@ a session with `step`, `add_results`, `retry` and `close`.
 
 import asyncio
 import json
+import re
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import suppress
@@ -66,6 +68,20 @@ class ThinkingFilter:
             return out
 
 
+# A small AI sometimes writes out its private working, or says the same thing over and over.
+_WORKING = re.compile(r"^[\s#*]*(?:thinking process|thought process|analy[sz]e the (?:request|user)|(?:okay|ok|alright|hmm),? (?:so )?the (?:user|owner)|"
+                      r"the user (?:wants|is asking|asked))", re.IGNORECASE)
+_OVER_AND_OVER = re.compile(r"(.{15,300}?)\1\1\Z", re.DOTALL)
+
+
+def lost(text: str) -> bool:
+    """Has this reply stopped being an answer?"""
+    if _WORKING.search(text[:80]) or _OVER_AND_OVER.search(text[-900:]):
+        return True
+    lines = [line.strip() for line in text.splitlines() if len(line.strip()) >= 20]
+    return any(lines.count(line) > 4 for line in set(lines))
+
+
 class LocalBrain:
     """A model running on this Mac, through Ollama, LM Studio or any app with the same address style."""
 
@@ -118,6 +134,8 @@ class LocalBrain:
 
 
 class LocalSession:
+    longest, slowest = 2_500, 120  # tokens and seconds for one reply, so nothing can run on
+
     def __init__(self, url: str, model: str, messages: list[dict], tools: list[Tool]):
         self.url, self.model, self.messages = url, model, messages
         self.extras = {
@@ -132,7 +150,19 @@ class LocalSession:
             del self.extras["tools"]
 
     async def step(self) -> AsyncIterator[str | Turn]:
-        filter, text, partial = ThinkingFilter(), "", {}
+        """A reply that loses its way is taken back and tried once more."""
+        for _ in range(2):
+            async for item in self._reply():
+                yield item
+                if isinstance(item, Turn):
+                    return
+            yield START_AGAIN
+        raise BrainError("The AI on this Mac lost its thread. Please ask me again.")
+
+    async def _reply(self) -> AsyncIterator[str | Turn]:
+        """Ends without a Turn if the AI loses its way."""
+        filter, text, partial, checked, began = ThinkingFilter(), "", {}, 0, time.monotonic()
+        self.cut = False
         try:
             async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(300, connect=3)) as http:
                 async for delta in self._deltas(http):
@@ -142,7 +172,13 @@ class LocalSession:
                         yield START_AGAIN
                     if piece:
                         text += piece
+                        if len(text) < 80 or len(text) > checked + 80:
+                            checked = len(text)
+                            if lost(text):
+                                return
                         yield piece
+                    if time.monotonic() - began > self.slowest:
+                        return
                     for part in delta.get("tool_calls") or []:
                         call = partial.setdefault(part.get("index", 0), {"id": "", "name": "", "args": ""})
                         function = part.get("function") or {}
@@ -154,6 +190,10 @@ class LocalSession:
         if piece := filter.feed("", last=True):
             text += piece
             yield piece
+        if self.cut and not partial:
+            if self.longest < LocalSession.longest or lost(text):
+                return
+            raise BrainError("The answer was too long for the AI on this Mac, so it stopped there.")
         calls = []
         for raw in partial.values():
             try:
@@ -172,7 +212,7 @@ class LocalSession:
     async def _deltas(self, http: httpx.AsyncClient) -> AsyncIterator[dict]:
         """Some local models can't switch thinking off or use tools. Drop what this one won't accept."""
         while True:
-            body = {"model": self.model, "messages": self.messages, "stream": True, **self.extras}
+            body = {"model": self.model, "messages": self.messages, "stream": True, "max_tokens": self.longest, **self.extras}
             async with http.stream("POST", f"{self.url}/chat/completions", json=body) as response:
                 if response.status_code == 400 and self.extras:
                     self.extras.pop(next(iter(self.extras)))
@@ -184,6 +224,7 @@ class LocalSession:
                         if event.get("error"):
                             raise ValueError("error in stream")
                         if event.get("choices"):
+                            self.cut = self.cut or event["choices"][0].get("finish_reason") == "length"
                             yield event["choices"][0].get("delta") or {}
                 return
 
