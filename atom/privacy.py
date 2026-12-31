@@ -7,6 +7,7 @@ by the local AI is in the backlog.
 import re
 
 REMOVED = "[removed]"
+HIDDEN = "[hidden from AI by Atom, still there in the original]"
 
 _PRIVATE = re.compile(
     r"""
@@ -39,7 +40,7 @@ def _is_card(match: re.Match) -> bool:
 
 
 def looks_private(text: str) -> bool:
-    return REMOVED in text or any(p.search(text) for p in _SECRETS) or bool(_PRIVATE.search(text.replace("_", " "))) or any(_is_card(m) for m in _CARD.finditer(text))
+    return REMOVED in text or HIDDEN in text or any(p.search(text) for p in _SECRETS) or bool(_PRIVATE.search(text.replace("_", " "))) or any(_is_card(m) for m in _CARD.finditer(text))
 
 
 def hide_secrets(text: str) -> str:

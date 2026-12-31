@@ -133,3 +133,12 @@ def test_anything_less_plain_goes_to_the_ai(atom, ai, memory, text):
     ai.replies = ["Let me look at that."] * 6
     ask(atom, text)
     assert ai.requests and not memory.all()
+
+
+def test_a_memory_that_fits_the_question_sits_beside_it(atom, ai, memory):
+    memory.add("I like window seats.", "fact", "test")
+    memory.add("My sister is called Sana.", "fact", "test")
+    ai.replies = ["Window."]
+    ask(atom, "Which seat should I book?")
+    beside = ai.requests[0][1]["messages"][-1]["content"]
+    assert "window seats" in beside and "Sana" not in beside

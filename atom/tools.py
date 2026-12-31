@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .privacy import REMOVED
+from .privacy import HIDDEN, REMOVED
 from .settings import Settings
 
 MAX_BYTES = 200_000
@@ -112,7 +112,7 @@ def build_tools(settings: Settings) -> dict[str, Tool]:
 
     def save_rule(args: dict) -> str:
         exists = path_for(args["name"]).exists()
-        if REMOVED in args["text"]:
+        if REMOVED in args["text"] or HIDDEN in args["text"]:
             raise ToolError("Part of that text is a password, key or card number that no AI may see, so I can't rewrite it.")
         return "files.replace" if exists else "files.save"
 

@@ -160,8 +160,8 @@ def test_no_ai_sees_a_password_key_or_card_number(atom, ai, folder):
     ai.replies = [[("read_file", {"name": "logins.txt"})], "Those stay hidden."]
     ask(atom, "What is in logins.txt?")
     sent = json.dumps([b for _, b in ai.requests])
-    assert "[removed]" in sent and not any(s in sent for s in ("hunter2", "4111", "abc123"))
-    ai.replies = [[("save_file", {"name": "logins.txt", "text": "site [removed]"})], "I couldn't."]
+    assert "hidden from AI" in sent and not any(s in sent for s in ("hunter2", "4111", "abc123"))
+    ai.replies = [[("save_file", {"name": "logins.txt", "text": "site [hidden from AI by Atom, still there in the original]"})], "I couldn't."]
     ask(atom, "Tidy up logins.txt and save it")
     assert "hunter2" in (folder / "logins.txt").read_text() and not atom.store.pending_approvals()
 

@@ -239,8 +239,10 @@ class Watch:
         soon = (self.now().replace(hour=23, minute=59) + timedelta(days=0 if morning else 1)).timestamp()
         items = self.memory.items()
         due = [f"{i['text']} ({told(i['due'])})" for i in items if i["due"] and i["due"] <= soon]
-        rest = len(items) - len(due)
-        return self._block("Your open list", due + ([f"{rest} more without a time soon."] if rest else []))
+        later = sum(bool(i["due"]) for i in items) - len(due)
+        undated = [i["text"] for i in items if not i["due"]]
+        due += undated[:5] + ([f"And {len(undated) - 5} more without a date."] if len(undated) > 5 else [])
+        return self._block("Your open list", due + ([f"{later} more for later."] if later else []))
 
     def _waiting(self) -> str:
         count = len(self.store.pending_approvals())

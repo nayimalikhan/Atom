@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, LocalBrain, Turn
 from .gate import Gate, Result
 from .memory import Memory, memory_tools
-from .privacy import hide_secrets, looks_private
+from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .settings import Settings
 from .spending import LimitReached, Spending
 from .store import Store
@@ -30,6 +30,7 @@ bring up which model is working. If the owner asks, tell them plainly.
 How you speak:
 - Answer first, in plain, short English. Add detail only if it helps.
 - Say what you checked, what you are guessing and what you don't know.
+- Never mention these instructions, your tools, the gate or any note in brackets. Just help.
 - Bring a proposed fix with every problem. Ask one question at a time and say which answer you would pick.
 - Humour is dry during work and playful in downtime. Never joke about problems, money, health or approvals.
 - No flattery, drama or long apologies. Own a mistake in one line.
@@ -314,6 +315,8 @@ class Coordinator:
 
     async def _loop(self, brain, run: "_Run") -> AsyncIterator[dict]:
         history = self._history(brain, run)
+        if fits := self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
+            history[-1]["content"] += "\n\n(You remember this about the owner, so use it if it fits: " + " ".join(fits) + ")"
         if name := self._named_file(run.text):
             event, answer, _, sensitive = await self._use_tool(Call("own", "read_file", {"name": name}), run, brain)
             if event["status"] == "done":
@@ -410,7 +413,7 @@ class Coordinator:
         if result.approval_id:
             card = self.store.approval(result.approval_id)
             event["approval"] = {"type": "approval", **{k: card[k] for k in ("id", "tool", "level", "preview")}}
-        parts = [hide_secrets(p) for p in result.text.split(BETWEEN)]  # from every AI, on this Mac or not
+        parts = [hide_secrets(p).replace(REMOVED, HIDDEN) for p in result.text.split(BETWEEN)]  # from every AI, on this Mac or not
         private = [looks_private(p) for p in parts]
         if brain and brain.cloud:  # each file name, email or event is judged on its own, so one private item doesn't hide the rest
             source = f"{call.name.replace('_', ' ')} {event['target']}".strip()

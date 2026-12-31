@@ -9,6 +9,8 @@ from .store import Store
 from .tools import Tool, ToolError
 
 LONGEST = 500
+COMMON = {"what", "when", "which", "that", "thi", "have", "with", "from", "like", "want", "about", "need", "make", "your", "shoul", "would",
+          "could", "there", "they", "them", "some", "will", "does", "been", "where", "please", "pleas", "owner", "prefe", "file", "save"}
 
 
 def when(text: str) -> float | None:
@@ -91,6 +93,13 @@ class Memory:
                 break
             kept.append(row)
         return kept
+
+    def about(self, asked: str, cloud: bool) -> list[str]:
+        """The few memories that share a word with the question. "Seat" also finds "seats"."""
+        def stems(text):
+            return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower())} - COMMON
+
+        return [r["text"] for r in self.all() if not (cloud and r["private"]) and stems(asked) & stems(r["text"])][:5]
 
     # The open list
     def items(self, cloud: bool = False) -> list[dict]:
