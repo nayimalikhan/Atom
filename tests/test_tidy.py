@@ -15,6 +15,7 @@ from atom.tidy import merge, quick
     ("No no don't do that", "No no don't do that"),
     ("My code is five five two", "My code is five five two"),
     ("It was very very good", "It was very very good"),
+    ("don't send it to Rohit. Until I I have checked the, the invoice", "Don't send it to Rohit until I have checked the invoice"),
     ("make a. Short list for the, trip", "Make a Short list for the trip"),
 ])
 def test_stumbles_go_without_any_ai(heard, clean):

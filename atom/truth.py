@@ -86,14 +86,16 @@ _NODS = re.compile(r"^\W*(?:ok|okay|understood|sure|noted|got it|all ?right|on i
 class Truth:
     """Judges one reply. `did` is the live list of (tool, target, status) from the permission gate."""
 
-    def __init__(self, asked: str, did: list, before: str = "", pending=(), tools=()):
+    def __init__(self, asked: str, did: list, before: str = "", pending=(), tools=(), planning: bool = False):
         """`before` is the owner's previous message, which a short "yes, go on" still means.
         `pending` lists the tools whose cards are still waiting, from this request or an earlier one.
-        `tools` lists what Atom can use right now, so it offers nothing else."""
+        `tools` lists what Atom can use right now, so it offers nothing else.
+        `planning` means the reply is a plan, where "Booking the venue" is a job for Friday, not a claim."""
         self.did, self.pending, self.tools = did, set(pending), set(tools)
         self.looking_back = bool(_QUESTION.search(asked))
         wanted = f"{asked} {before}" if len(asked) <= 25 else asked
         self.unread = False  # did it claim to have looked at something it never opened?
+        self.planning = planning and not self.changed
         self.overpromised = False  # did it offer something no tool can do?
         self.wants_change = not self.looking_back and bool(_WANTS_CHANGE.search(wanted))
 
@@ -135,7 +137,7 @@ class Truth:
             return self.waiting or not self.changed
         # After reading a file or an email, "it was updated on Monday" describes that, not Atom's own work.
         read = any(tool not in MEANS and got.startswith("done") for tool, _, got in self.did)
-        pattern = _OWN_CLAIM if read and not (self.wants_change and not self.changed) else (
+        pattern = _OWN_CLAIM if self.planning or read and not (self.wants_change and not self.changed) else (
             _ANY_CLAIM if self.wants_change else _PLAIN_CLAIM)
         for claim in pattern.finditer(sentence):
             if denied(claim):
@@ -180,7 +182,7 @@ class Screen:
     """Lets words through as they arrive, and closes at the first false claim.
 
     When the owner asked for a change, whole sentences are judged before any of it shows. Otherwise
-    words flow one by one, so ordinary answers stay fast.
+    words flow one by one, so ordinary answers stay fast. A plan comes line by line, and only a false line is left out.
     """
 
     def __init__(self, truth: Truth):
@@ -190,15 +192,18 @@ class Screen:
         if self.closed:
             return ""
         self.held += piece
+        whole = self.truth.wants_change or self.truth.planning
         if last:
             cut = len(self.held)
-        elif self.truth.wants_change:
+        elif whole:
             cut = max((m.end() for m in _BREAK.finditer(self.held)), default=0)
         else:  # judge only whole words: "delet" is not yet "deleted"
             cut = max(self.held.rfind(" "), self.held.rfind("\n")) + 1
         ready, self.held, out = self.held[:cut], self.held[cut:], ""
-        for part in _BREAK_KEPT.findall(ready) if self.truth.wants_change else re.findall(r"\S*\s*", ready):
+        for part in _BREAK_KEPT.findall(ready) if whole else re.findall(r"\S*\s*", ready):
             if part and self.truth.false_claim(self.sentence + part):
+                if self.truth.planning:
+                    continue
                 self.closed, self.held = True, ""
                 break
             self.sentence = _BREAK.split(self.sentence + part)[-1]

@@ -45,6 +45,8 @@ HANGING = _words("a an the of my your and or with to should would because which 
 UNFINISHED = HANGING | _words("is are was were that so but for in on at i we it will can like then")
 ONCE = _words("i a an the to and is it of in that we my can for with so you this was if on")
 _UM = re.compile(r"(?<![\w'’-])(?:[Uu]+[hm]+|[Ee]rm+|er|[Hh]mm+|[Mm]mm*)(?![\w'’-])[,.…]*\s*")
+# "Don't send it. Until I say so." is one sentence with a pause in it.
+_LEFT_BEHIND = re.compile(r"[.,] (Until|Unless|Because|Except)((?: [^\s.,!?]+){1,9}(?:[.!?]|$))")
 _OPPOSITE = re.compile(r"^(?:dis|un|in|im|ex|en|de|non|re)")
 
 
@@ -78,7 +80,7 @@ def quick(text: str) -> str:
             n += 1
     # Nobody ends a sentence on "the", so a stop there was only a pause.
     words = [w.rstrip(".,") if bare(w) in HANGING else w for w in words[:-1]] + words[-1:]
-    clean = " ".join(words)
+    clean = _LEFT_BEHIND.sub(lambda m: f" {m[1].lower()}{m[2]}", " ".join(words))
     return clean[:1].upper() + clean[1:]
 
 

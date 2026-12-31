@@ -453,7 +453,7 @@ def test_a_promise_no_tool_can_keep_is_taken_back(atom, ai):
 
 @pytest.mark.parametrize("asked", ["Ask Claude to plan my week", "Can you get Claude to plan the week?", "Give this to Claude: plan my week"])
 def test_asking_for_claude_by_name_really_uses_claude(with_claude, ai, asked):
-    ai.replies = ["Monday: finish the big thing first."]
+    ai.replies = ["Monday: finish the big thing first. Tuesday: rest."]
     ask(with_claude, asked)
     [(kind, sent)] = ai.requests
     assert kind == "claude" and "which is you" in json.dumps(sent["messages"])
@@ -461,7 +461,7 @@ def test_asking_for_claude_by_name_really_uses_claude(with_claude, ai, asked):
 
 
 def test_when_claude_cannot_take_it_the_owner_hears_why(atom, ai):
-    ai.replies = ["Monday: finish the big thing first."]
+    ai.replies = ["Monday: finish the big thing first. Tuesday: rest."]
     events = ask(atom, "Ask Claude to plan my week")
     assert "Claude isn't set up yet" in next(e for e in events if e["type"] == "note")["text"]
     assert [kind for kind, _ in ai.requests] == ["local"] and atom.store.messages()[-1]["brain"] == "local"
@@ -473,6 +473,7 @@ def test_naming_claude_never_shares_something_private(with_claude, ai):
 
 
 def test_keeping_claude_out_is_respected(with_claude, ai):
+    ai.replies = ["Monday: film. Tuesday: rest."]
     ask(with_claude, "Ask Claude to plan my week", choice="local")
     assert [kind for kind, _ in ai.requests] == ["local"]
 
@@ -506,3 +507,30 @@ def test_a_plan_for_claude_leaves_private_things_out(with_claude, ai):
     ai.replies = ["Friday: rest. Saturday: rest. Sunday: rest."]
     ask(with_claude, "Plan my week")
     assert ai.requests[0][0] == "claude" and "salary" not in json.dumps(ai.requests[0][1])
+
+
+def test_a_plan_keeps_its_jobs_and_loses_only_a_false_line(atom, ai):
+    plan = "Friday 09:00: Booking the venue.\nI've scheduled your filming.\nSaturday 10:00: Sending the invites.\nSunday: free."
+    ai.replies = [plan]
+    events = ask(atom, "Plan my week")
+    assert "redo" not in kinds(events)
+    assert atom.store.messages()[-1]["text"] == plan.replace("I've scheduled your filming.\n", "")
+
+
+def test_saying_the_plan_is_ready_is_not_a_plan(atom, ai):
+    ai.replies = ["The plan is ready.", "Friday 09:00: film.\nSaturday: free."]
+    ask(atom, "Plan my week")
+    assert atom.store.messages()[-1]["text"].startswith("Friday") and "make_plan" not in json.dumps(ai.requests[0][1]["tools"])
+
+
+@pytest.mark.parametrize("asked, hour, has, lacks", [
+    ("Plan my week", 18, "exactly: Friday 01 January, Saturday", "31 December"), ("Plan my week", 9, "only the time after 09:35", "Thursday 07"),
+    ("Plan my Saturday", 9, "exactly: Saturday 02 January. On", "Friday"), ("Help me plan tomorrow morning", 9, "exactly: Friday 01 January. On", "Saturday")])
+def test_a_plan_is_given_the_right_dates(atom, monkeypatch, asked, hour, has, lacks):
+    import time as clock
+
+    real, now = clock.localtime, clock.mktime((2026, 12, 31, hour, 35, 0, 0, 0, -1))
+    monkeypatch.setattr("atom.coordinator.time.time", lambda: now)
+    monkeypatch.setattr("atom.coordinator.time.localtime", lambda t=None: real(now if t is None else t))
+    note = atom._for_a_plan(atom.local, asked)
+    assert has in note and lacks not in note
