@@ -43,7 +43,8 @@ from .usage import Usage
 
 PORT = 8765
 PAGE = Path(__file__).parent / "page"
-FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/atom.js": "atom.js"}
+FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/atom.js": "atom.js",
+         "/tablet.js": "tablet.js"}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -129,7 +130,8 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
-            "memories": atom.memory.all(), "items": atom.memory.items(), "links": links.state(),
+            "memories": atom.memory.all(), "items": atom.memory.items(), 
+            "links": {} if request.scope.get("tablet") else links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
                          **settings["monthly_usd"]},
@@ -381,11 +383,13 @@ def main() -> None:
     links.attach(atom, ears)
 
     async def serve():
+        window = build_app(atom, token, PORT, ears, links)
         server = uvicorn.Server(uvicorn.Config(
-            build_app(atom, token, PORT, ears, links), host="127.0.0.1", port=PORT, log_level="warning", timeout_graceful_shutdown=2,
+            window, host="127.0.0.1", port=PORT, log_level="warning", timeout_graceful_shutdown=2,
         ))
         job = asyncio.create_task(server.serve())
-        extra = [asyncio.create_task(links.phone.run()), asyncio.create_task(links.watch.run())]
+        extra = [asyncio.create_task(links.phone.run()), asyncio.create_task(links.watch.run()),
+                 asyncio.create_task(links.tablets.run(window, token, PORT))]
         while not server.started and not job.done():
             await asyncio.sleep(0.05)
         if server.started and chosen.serve:
@@ -402,6 +406,7 @@ def main() -> None:
         await job
         for task in extra:
             task.cancel()
+        await asyncio.gather(*extra, return_exceptions=True)
 
     with suppress(KeyboardInterrupt):
         asyncio.run(serve())

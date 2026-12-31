@@ -109,6 +109,29 @@ function backupSection(saved) {
   return rows(box, label, row);
 }
 
+// While a code is showing, look for the tablet's answer.
+let looking = 0;
+function tabletSection(tablet) {
+  const box = section("Tablet", tablet.on, !tablet.on ? "Off" : tablet.devices.length ? tablet.devices.map((d) => d.name).join(", ") : "On, nothing paired");
+  box.append(el("p", "Use Atom from your own tablet on the same Wi-Fi. It’s encrypted, and keys and settings stay on this Mac.", "note"));
+  for (const device of tablet.devices) {
+    const row = el("div", "", "account");
+    row.append(el("span", device.name), el("small", `Paired ${new Date(device.added * 1000).toLocaleDateString([], { dateStyle: "medium" })}`), act("Remove", "small", () => change("tablet-remove", { id: device.id })));
+    box.append(row);
+  }
+  if (tablet.trouble) box.append(el("p", tablet.trouble, "note error"));
+  clearTimeout(looking);
+  if (tablet.code) {
+    box.append(el("p", "Type this code in Atom on your tablet. It works once, for five minutes.", "note"), el("pre", tablet.code, "code"),
+      el("p", `If the tablet can’t find this Mac, give it this address: ${tablet.address}`, "note"));
+    looking = setTimeout(async () => { if ($("settings").open) { await refresh(false); drawLinks(); } }, 2000);
+  }
+  const row = el("div", "", "row");
+  row.append(act(!tablet.on ? "Turn on and pair" : tablet.code ? "New code" : "Pair a tablet", "plain", () => change("tablet")));
+  if (tablet.on) row.append(act("Turn off", "plain", () => change("tablet-off")));
+  return rows(box, row);
+}
+
 function reportsSection(reports) {
   const box = section("Reports", reports.morning || reports.evening, [reports.morning && "Morning", reports.evening && reports.evening].filter(Boolean).join(" and ") || "Off");
   const label = el("label", "", "check"), morning = el("input");
@@ -120,8 +143,8 @@ function reportsSection(reports) {
 
 function drawLinks() {
   const open = new Set([...document.querySelectorAll("#links details[open]")].map((d) => d.dataset.name));
-  const { google, telegram, n8n, backup, reports, trouble } = state.links;
-  $("links").replaceChildren(googleSection(google), telegramSection(telegram), n8nSection(n8n), backupSection(backup), reportsSection(reports), linkError);
+  const { google, telegram, n8n, tablet, backup, reports, trouble } = state.links;
+  $("links").replaceChildren(googleSection(google), telegramSection(telegram), n8nSection(n8n), tabletSection(tablet), backupSection(backup), reportsSection(reports), linkError);
   for (const text of Object.values(trouble)) $("links").append(el("p", text, "note error"));
   document.querySelectorAll("#links details").forEach((d) => { d.open = open.has(d.dataset.name); });
 }

@@ -5,6 +5,7 @@ from pathlib import Path
 from .. import backup
 from ..ears import Ears
 from ..phone import Phone
+from ..tablet import Tablets
 from ..tools import ToolError
 from ..watch import Watch
 from .channels import Channels
@@ -25,6 +26,7 @@ class Links:
     def attach(self, atom, ears: Ears) -> None:
         self.atom = atom
         self.phone = Phone(atom, ears)
+        self.tablets = Tablets(self.settings, atom.store, self.keys)
         self.watch = Watch(atom, self.phone, self.mail, self.diary, self.channels, self.flows)
         self.phone.first_contact = self.watch.first_contact
 
@@ -35,6 +37,7 @@ class Links:
             "google": {"files": self.google.files(), "accounts": self.settings["google"]["accounts"]},
             "n8n": {"on": self.flows.ready, "url": self.settings["n8n"]["url"], "admin": bool(self.keys.get("n8n-admin-url"))},
             "telegram": {"on": self.phone.ready, "bot": self.settings["telegram"]["bot"], "link": self.phone.link},
+            "tablet": self.tablets.state(),
             "backup": {"folder": self.settings["backup"]["folder"], "last": note("backup") or ""},
             "reports": self.settings["reports"],
             "trouble": {name: text for name in ("n8n", "security") if (text := note(f"trouble:{name}"))},
@@ -62,6 +65,8 @@ class Links:
             self.flows.set_admin(text("url"))
         elif what == "telegram-off":
             self.phone.disconnect()
+        elif what.startswith("tablet"):
+            return self.tablets.change(what, given)
         elif what == "backup":
             folder = Path(text("folder")).expanduser()
             if not text("folder") or not folder.is_dir():

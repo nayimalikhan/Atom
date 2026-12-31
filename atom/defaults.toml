@@ -41,6 +41,9 @@ accounts = []
 owner = 0            # the one Telegram account Atom answers
 bot = ""
 
+[tablet]
+on = false           # lets your paired tablet reach Atom over your own Wi-Fi
+
 [reports]
 morning = true       # when you first use Atom each day
 evening = "21:30"    # end-of-day summary, or "" for none

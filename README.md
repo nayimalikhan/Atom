@@ -40,7 +40,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
    atom --install-app
    ```
 
-This puts Atom in the Applications folder inside your home folder. It needs Apple's free command line tools. Without them, run `atom` to use it in your browser. Either way, only that Mac can reach it. Control-Option-Space shows and hides the app.
+This puts Atom in the Applications folder inside your home folder. It needs Apple's free command line tools. Without them, run `atom` to use it in your browser. Either way, only that Mac can reach it until you pair a tablet. Control-Option-Space shows and hides the app.
 
 To use Claude as well, open Settings and add a [Claude API key](https://platform.claude.com) and a monthly limit in US dollars. Claude API use is billed by Anthropic, separately from a Claude subscription. The key is kept in the Mac's Keychain.
 
@@ -48,11 +48,24 @@ Connections, memory, reports and backups are in Settings and behind the bookmark
 
 To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom`, and the conversation and settings in `~/Library/Application Support/Atom`.
 
+## Use it on an Android tablet
+
+The app in `android/` shows Atom's own window from the Mac, over your own Wi-Fi. The Mac does all the work and has to be awake. It needs Android 10 or later.
+
+1. On the Mac, open Settings, then Tablet, and press "Turn on and pair". If macOS asks, allow incoming connections.
+2. Open Atom on the tablet and type the code. It works once, for five minutes.
+
+Tablet access is off until you do this, and "Turn off" closes it again. The link is encrypted, and the tablet accepts only your Mac's certificate. A paired tablet can talk, approve and stop things under the same rules. It can't see or change keys, connections or settings. Remove a tablet in the same place if you lose it.
+
+To build it, install the Android SDK and run `./gradlew assembleRelease` in `android/`, then sign the file with your own key. It uses no libraries, so it is about 50 KB.
+
 ## Known limits
 
 - The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
 - The check for claimed work looks for common English phrases, so it can miss some.
+- Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
+- The tablet app shows nothing while it is closed. Alerts come through Telegram.
 - Talk understands English only and needs a one-time 480 MB download.
 - Telegram messages pass through Telegram's servers. Atom sends only a "look on your Mac" for anything that looks private.
 - Conversations are stored on the Mac unencrypted, readable by your user account. Turn on FileVault.
@@ -76,6 +89,8 @@ uv run ruff check .
 | `atom/links/` | Google, YouTube and n8n |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
 | `atom/backup.py` | Backups |
+| `atom/tablet.py` | The door for a paired tablet |
+| `android/` | The tablet app |
 | `atom/mac/` | The Mac app |
 | `atom/ears.py` | Speech to text |
 | `atom/tidy.py` | Cleans up spoken words, on the Mac |

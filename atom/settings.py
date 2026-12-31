@@ -101,6 +101,8 @@ class Settings:
                 raise SettingsError("The evening summary needs a time such as 21:30.")
             if type(values["telegram"]["owner"]) is not int or not isinstance(values["google"]["accounts"], list):
                 raise SettingsError("The settings are not in a form Atom understands.")
+            if type(values["tablet"]["on"]) is not bool:
+                raise SettingsError("Tablet access must be on or off.")
             url = values["local"]["url"]
             if url and (urlsplit(url).scheme != "http" or urlsplit(url).hostname not in ("127.0.0.1", "localhost")):
                 raise SettingsError("The local AI must be on this Mac, such as http://127.0.0.1:11434/v1.")
