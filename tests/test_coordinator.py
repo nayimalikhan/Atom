@@ -2,8 +2,11 @@
 
 import asyncio
 import json
+import time
 
 import pytest
+
+from atom.coordinator import PLANS, _plan_days
 
 
 def ask(atom, text, **options):
@@ -523,14 +526,20 @@ def test_saying_the_plan_is_ready_is_not_a_plan(atom, ai):
     assert atom.store.messages()[-1]["text"].startswith("Friday") and "make_plan" not in json.dumps(ai.requests[0][1]["tools"])
 
 
-@pytest.mark.parametrize("asked, hour, has, lacks", [
-    ("Plan my week", 18, "exactly: Friday 01 January, Saturday", "31 December"), ("Plan my week", 9, "only the time after 09:35", "Thursday 07"),
-    ("Plan my Saturday", 9, "exactly: Saturday 02 January. On", "Friday"), ("Help me plan tomorrow morning", 9, "exactly: Friday 01 January. On", "Saturday")])
-def test_a_plan_is_given_the_right_dates(atom, monkeypatch, asked, hour, has, lacks):
-    import time as clock
+@pytest.mark.parametrize("asked, hour, exactly", [
+    ("Plan my week", 18, "Friday 01 January, Saturday 02 January, Sunday 03 January, Monday 04 January, Tuesday 05 January, "
+                         "Wednesday 06 January, Thursday 07 January"),
+    ("Plan my Saturday", 9, "Saturday 02 January"), ("Plan Monday for me", 18, "Monday 04 January"),
+    ("Help me plan tomorrow morning", 9, "Friday 01 January"), ("Plan my morning", 18, "Friday 01 January"),
+    ("Plan my weekend", 9, "Saturday 02 January, Sunday 03 January"),
+    ("Plan my evening", 18, "Thursday 31 December. Today, only the time after 18:35 is left"),
+    ("Plan the rest of my day", 11, "Thursday 31 December. Today, only the time after 11:35 is left"),
+    ("Plan my month", 18, "Friday 01 January to Saturday 30 January, week by week")])
+def test_a_plan_is_given_the_right_dates(asked, hour, exactly):
+    assert PLANS.search(asked)
+    assert _plan_days(asked, time.mktime((2026, 12, 31, hour, 35, 0, 0, 0, -1))) == exactly
 
-    real, now = clock.localtime, clock.mktime((2026, 12, 31, hour, 35, 0, 0, 0, -1))
-    monkeypatch.setattr("atom.coordinator.time.time", lambda: now)
-    monkeypatch.setattr("atom.coordinator.time.localtime", lambda t=None: real(now if t is None else t))
-    note = atom._for_a_plan(atom.local, asked)
-    assert has in note and lacks not in note
+
+def test_next_week_is_the_whole_next_week():
+    days = _plan_days("Plan next week", time.mktime((2026, 12, 31, 9, 0, 0, 0, 0, -1)))
+    assert days.startswith("Monday 04 January") and days.endswith("Sunday 10 January")

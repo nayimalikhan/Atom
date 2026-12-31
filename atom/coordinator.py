@@ -89,7 +89,8 @@ WANTS_CLAUDE = re.compile(
     r"(?<!don't )(?<!don’t )(?<!do not )\b(?:ask|use|get|have|let|tell|try|with|via|through|(?:give|pass|hand|send)(?: this| that| it)?(?: on| over)? to)"
     r"\s+claude\b", re.IGNORECASE)
 CANT_ASKED = re.compile(r"\b(?:book|reserve|buy|order|pay|purchase|call|phone|ring|send|e-?mail|calendar)\b", re.IGNORECASE)
-PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:day|week|weekend|month|morning|afternoon|evening|tomorrow|today)\b", re.IGNORECASE | re.DOTALL)
+PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)?day|week|weekend|month|"
+                   r"morning|afternoon|evening|tomorrow|today|tonight)\b", re.IGNORECASE | re.DOTALL)
 IN_A_PLAN = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:mon|tue|wed|thu|fri|sat|sun)\b|\b(?:week|day) \d\b|\b\d{1,2}(?::\d\d)? ?[ap]m\b"
                        r"|\b\d{1,2}:\d\d\b|\b(?:morning|midday|afternoon|evening)\b(?=[^\w\n]{0,4}[:–-])", re.IGNORECASE)
 PLAN_NOW = ("(Note from Atom's own checks: that had no plan in it. Write the whole plan now with concrete days or times, and fill every gap with "
@@ -421,27 +422,15 @@ class Coordinator:
 
     def _for_a_plan(self, brain, asked: str) -> str:
         """Everything a first plan needs, beside the question, so no AI has to ask for it."""
-        now, today = time.time(), time.localtime()
-        late = today.tm_hour >= 17
-        days = [time.localtime(now + n * 86_400) for n in range(1 if late else 0, 8 if late else 7)]
-        if re.search(r"\b(?:today|tonight)\b", words := asked.lower()):
-            days = [today]
-        elif "tomorrow" in words:
-            days = [time.localtime(now + 86_400)]
-        elif one := [d for d in days if re.search(rf"\b{time.strftime('%A', d).lower()}\b", words)]:
-            days = one
-        elif "weekend" in words:
-            days = [d for d in days if d.tm_wday >= 5]
-        when = ", ".join(time.strftime("%A %d %B", d) for d in days)
-        if days[0].tm_yday == today.tm_yday:
-            when += f". Today, only the time after {time.strftime('%H:%M', today)} is left"
+        when = _plan_days(asked, time.time())
         items = [r["text"] + (f" (due {time.strftime('%a %d %b, %H:%M', time.localtime(r['due']))})" if r["due"] else "")
                  for r in self.memory.items(brain.cloud)[:25]]
         known = [r["text"] for r in self.memory.relevant("plan", 1_000, brain.cloud)][:8]
         look = "Look at the calendar first. " if any(t.name == "see_calendar" for t in self._offered()) else ""
         return (f"\n\n(For this plan. The plan covers exactly: {when}. On the owner's open list: {'; '.join(items) or 'nothing yet'}. "
-                f"The owner told you: {' '.join(known) or 'nothing that matters here'}\n{look}Write the plan now, in your reply, as short lines that start with the day "
-                "or the time. Give real things a day and a time, put empty days together in one line as free, and add no filler. Mark guesses "
+                f"The owner told you: {' '.join(known) or 'nothing that matters here'}\n{look}Write the plan now, in your reply: one short warm "
+                "line first, then short lines that start with the day or the time. Give each real thing one day and one time, never twice and "
+                "never overlapping. Put all empty days in one last line, such as \"Sunday to Thursday: free\". Add no filler. Mark guesses "
                 "as guesses, and never say the owner mentioned something that isn't here. Call the owner \"you\". Don't ask for more first or "
                 "say what is missing. At most one question, on the last line.)")
 
@@ -562,6 +551,39 @@ class Coordinator:
             else:
                 merged.append(message)
         return merged
+
+
+def _plan_days(asked: str, now: float) -> str:
+    """The exact dates a plan is for, so no AI has to work them out. A week asked for in the evening starts tomorrow."""
+    asked, today = asked.lower(), time.localtime(now)
+
+    def day(n: int):
+        return time.localtime(now + n * 86_400)
+
+    def says(words: str) -> bool:
+        return bool(re.search(rf"\b(?:{words})\b", asked))
+
+    start = 1 if today.tm_hour >= 17 else 0
+    ahead = [day(n) for n in range(start, start + 7)]
+    if says("month"):
+        return f"{time.strftime('%A %d %B', ahead[0])} to {time.strftime('%A %d %B', day(start + 29))}, week by week"
+    if says("next week"):
+        days = [day(7 - today.tm_wday + n) for n in range(7)]
+    elif says("weekend"):
+        days = [d for d in ahead if d.tm_wday >= 5]
+    elif says("week"):
+        days = ahead
+    elif says("tomorrow"):
+        days = [day(1)]
+    elif named := [d for d in ahead if says(time.strftime("%A", d).lower())]:
+        days = named
+    else:  # today, tonight, this evening, the rest of my day, or a morning that has already gone
+        gone = says("morning") and today.tm_hour >= 12 or says("afternoon") and today.tm_hour >= 17
+        days = [day(1 if gone else 0)]
+    when = ", ".join(time.strftime("%A %d %B", d) for d in days)
+    if days[0].tm_yday == today.tm_yday:
+        when += f". Today, only the time after {time.strftime('%H:%M', today)} is left"
+    return when
 
 
 def _record(did) -> str | None:
