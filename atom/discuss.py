@@ -264,7 +264,7 @@ class Discussion:
             stepped_in = bool(self.said)
             if len(answers) < 2 or number > ROUNDS and not stepped_in or self.purse.most - self.purse.spent() < ROUND + ENDING:
                 break
-            owner, before = self._owner(), dict(self.views)
+            owner, before = self._owner(), {n: self.views[n] for n in NAMES if n in self.views}  # in a fixed order, whoever was first
             seen = first if number == 1 else before
             other = {"claude": "gpt", "gpt": "claude"}
             against = {name: f"\nWhy they think your plan could fail: {self.doubts[other[name]]}" if self.doubts.get(other[name]) else "" for name in before}
