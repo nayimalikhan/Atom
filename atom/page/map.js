@@ -192,7 +192,7 @@ function drawSummary() {
 // How the owner chooses: first what they said is right, then Atom's guesses with the choices behind them.
 const unfolded = new Set();
 function traitWriter(label, value, save) {
-  const { box, input } = field(label, { value, maxLength: 300 }), done = act("Save", "small", () => save(input.value));
+  const { box, input } = field(label, { value, maxLength: 300 }), done = act("Save", "small", () => { input.blur(); return save(input.value); });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done.click(); } });
   return { nodes: [box, done, act("Cancel", "small", drawTraits)], input };
 }

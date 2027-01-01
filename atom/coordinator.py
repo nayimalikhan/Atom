@@ -186,7 +186,6 @@ class Coordinator:
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.gpt = GPTBrain(settings, self.spending, keys, gpt_url)
         self.talk: discuss.Discussion | None = None  # the discussion that is running, so the owner can step in
-        self.traits = None  # how the owner chooses, once attached. `confirmed(text)` gives the sentences the owner agreed to
         self.before_talk: dict | None = None  # a discussion that waits for the owner's answer to a question or two
         self.jobs: set[asyncio.Task] = set()
         self.night = Night(self)

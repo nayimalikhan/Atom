@@ -5,7 +5,9 @@ import json
 import time
 
 import pytest
+from starlette.testclient import TestClient
 
+from atom.app import build_app
 from atom.tools import ToolError
 from atom.traits import AREAS, OTHER, PICKS, SIDES, off_limits
 from tests.test_coordinator import ask, said
@@ -173,3 +175,15 @@ def test_atom_says_what_it_has_noticed_and_keeps_it_on_the_mac(atom, with_claude
     assert "guessing" in answer and "simple way" in answer and ai.requests == []
     ask(atom, "Write a poem about rain in four lines, and explain why it works")
     assert "simple way" not in str([r for r in ai.requests if r[0] != "local"])
+
+
+def test_the_memory_screen_can_change_them(atom):
+    choose(atom, "simple", 3)
+    choose(atom, "quick", 3)
+    with TestClient(build_app(atom, "t0ken"), base_url="http://127.0.0.1:8765", headers={"origin": "http://127.0.0.1:8765"}) as page:
+        page.get("/?t=t0ken")
+        for change in ({"what": "trait-yes", "key": "simple:"}, {"what": "trait-no", "key": "quick:"}, {"what": "trait-add", "text": "I like calm colours"}):
+            assert page.post("/api/memory", json=change).json() == {"ok": True}
+        assert "no longer there" in page.post("/api/memory", json={"what": "trait-yes", "key": "gone"}).json()["error"]
+        seen = page.get("/api/map").json()["traits"]
+    assert {t["text"] for t in seen["yes"]} == {"You pick the simple way over more features.", "You like calm colours."} and seen["guesses"] == []
