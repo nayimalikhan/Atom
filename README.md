@@ -22,6 +22,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **Checked results.** After every change, Atom looks at the real file. If an AI claims work it didn't do, Atom sends it back, then says so.
 - **A monthly spending limit.** The most a request could cost is set aside before it is sent. One limit covers Claude and GPT, and both stay off until you choose it.
 - **It speaks up, but not often.** Reminders, a morning report, an evening summary and failure alerts are written by code, not AI. Alerts stop at ten a day and wait at night, unless it is an emergency.
+- **A night shift.** Give Atom a big writing or thinking job before bed. A cloud AI plans it, the free AI on your Mac does most of the steps, and the cloud AI helps with the hard ones and gives feedback at the end. In the morning there is one new file and a list of what to check. The moon button opens Night Shift, its own screen: give it jobs, change the plan, start, pause or cancel, read the result, and ask for a change to any part. It hasn't had a full night with the real AI on a Mac yet.
 - **Backups that are tried out.** Each night an encrypted copy goes to a drive you choose, and Atom opens it again to check it.
 - **One stop switch.** It halts all work, and stays on after a restart until you turn it off.
 
@@ -77,6 +78,7 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 - The check for claimed work looks for common English phrases, so it can miss some.
 - Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
 - The tablet app shows nothing while it is closed. Alerts come through Telegram.
+- The night shift works from your files and what you told it. It can't browse. It runs only while the Mac is plugged in with the lid open, and steps aside when you use Atom.
 - Talk understands English only and needs a one-time 480 MB download.
 - Telegram messages pass through Telegram's servers. Atom sends only a "look on your Mac" for anything that looks private.
 - Conversations are stored on the Mac unencrypted, readable by your user account. Turn on FileVault.
@@ -104,6 +106,7 @@ uv run ruff check .
 | `atom/question.py` | The question of the day |
 | `atom/times.py` | Reads "tomorrow" or "by Friday at 5" |
 | `atom/plan.py` | Plans by the AI on this Mac |
+| `atom/night.py` | The night shift |
 | `atom/links/` | Google, YouTube and n8n |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
 | `atom/backup.py` | Backups |

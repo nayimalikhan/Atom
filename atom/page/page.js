@@ -26,8 +26,10 @@ const mood = (name) => { document.body.dataset.state = name; };
 // The right side is the day until a reply needs the space.
 function show(view) {
   const chat = view === "chat";
-  $("home").hidden = chat;
-  main.hidden = $("back").hidden = !chat;
+  $("home").hidden = view !== "home";
+  $("shift").hidden = view !== "shift";
+  $("back").hidden = view === "home";
+  main.hidden = !chat;
   $("show-chat").hidden = chat;
   if (chat) main.scrollTop = main.scrollHeight;
   waitingFor = "";
@@ -73,7 +75,7 @@ const VERBS = {
   read_email: "Read an email", draft_email: "Draft an email", send_draft: "Send an email", archive_newsletter: "Archive a newsletter",
   see_calendar: "Look at the calendar", add_event: "Add an event", change_event: "Change an event", cancel_event: "Cancel an event",
   answer_invite: "Answer an invitation", see_channels: "Look at YouTube", see_workflows: "Look at n8n", see_failure: "Look at a failed run",
-  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up",
+  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up", night_shift: "Night shift:",
 };
 const OUTCOMES = { done: "done", waiting: "waiting for you", refused: "not allowed", failed: "failed", unknown: "cut off, please check", started: "started", approved: "approved by you", rejected: "rejected by you" };
 
@@ -296,7 +298,7 @@ $("ask").addEventListener("submit", (event) => {
   showMessage({ role: "user", text });
   $("text").value = "";
   show("chat");
-  if (wantsPace(text)) return;
+  if (wantsPace(text) || wantsShift(text)) return;
   main.scrollTop = main.scrollHeight;
   run("/api/chat", { text, choice: choice() });
   $("mac-only").checked = false;

@@ -28,6 +28,7 @@ class Links:
         self.phone = atom.phone = Phone(atom, ears)
         self.tablets = Tablets(self.settings, atom.store, self.keys)
         self.watch = Watch(atom, self.phone, self.mail, self.diary, self.channels, self.flows)
+        atom.night.tell, atom.night.keep = self.watch.alert, self.watch.hold
         self.phone.first_contact = self.watch.first_contact
 
     def state(self) -> dict:

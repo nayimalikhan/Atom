@@ -12,6 +12,7 @@
 <script src="/more.js" defer></script>
 <script src="/map.js" defer></script>
 <script src="/home.js" defer></script>
+<script src="/night.js" defer></script>
 <script src="/atom.js" defer></script>
 </head>
 <body data-state="idle">
@@ -29,6 +30,7 @@
   <symbol id="i-back" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5"/></symbol>
   <symbol id="i-mic" viewBox="0 0 20 20"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5"/></symbol>
   <symbol id="i-call" viewBox="0 0 20 20"><path d="M4.2 3.5h2.6l1.4 3.6-1.8 1.3a9.6 9.6 0 0 0 5.2 5.2l1.3-1.8 3.6 1.4v2.6a1.5 1.5 0 0 1-1.6 1.5A13.2 13.2 0 0 1 2.700 5.100a1.5 1.5 0 0 1 1.5-1.6z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.5 12.2A7 7 0 0 1 7.800 3.500a7 7 0 1 0 8.700 8.700z"/></symbol>
   <symbol id="i-dot" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5"/></symbol>
 </svg>
 <aside class="side">
@@ -57,6 +59,7 @@
     <nav>
       <button id="new-chat" type="button" class="icon" data-wait="1" title="Start a new conversation" aria-label="Start a new conversation"><svg><use href="#i-new"/></svg></button>
       <button id="show-chat" type="button" class="icon" title="Conversation" aria-label="Conversation"><svg><use href="#i-chat"/></svg></button>
+      <button id="show-shift" type="button" class="icon" title="Night Shift" aria-label="Night Shift"><svg><use href="#i-moon"/></svg></button>
       <button id="show-memory" type="button" class="icon" title="Memory" aria-label="Memory"><svg><use href="#i-memory"/></svg></button>
       <button id="show-activity" type="button" class="icon" title="Activity" aria-label="Activity"><svg><use href="#i-activity"/></svg></button>
       <button id="show-settings" type="button" class="icon" title="Settings" aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
@@ -73,12 +76,28 @@
         <div><input id="question-answer" autocomplete="off" maxlength="400"><button type="submit" class="yes">Save</button><button type="button" id="question-skip" class="plain">Skip</button></div></form>
       <p id="question-note" class="note" role="status"></p></section>
     <section id="listed" hidden><h3>Your list</h3><ul id="items" class="list"></ul></section>
+    <section id="tonight" hidden><h3>Night Shift</h3><div id="night-brief" class="needs"></div></section>
     <section><h3 id="doing-title">Atom is on it</h3><div id="doing"></div><div id="ideas"></div></section>
   </main>
   <main id="chat" hidden>
     <button id="earlier" type="button" class="small">Show earlier</button>
     <div id="log" aria-live="polite"></div>
     <div id="open-here"></div>
+  </main>
+  <main id="shift" hidden>
+    <section class="shift-top"><h2 id="shift-title" tabindex="-1">Night Shift</h2><p id="shift-now" role="status"></p></section>
+    <form id="night-form">
+      <label class="hidden" for="night-goal">A big job for the night</label>
+      <textarea id="night-goal" rows="3" maxlength="8000" placeholder="Give me a big job, such as: turn ideas.md into ten video scripts"></textarea>
+      <div class="row"><button type="submit" class="yes">Plan it</button><label class="check"><input id="night-private" type="checkbox">Keep it on this Mac</label></div>
+    </form>
+    <p id="night-error" class="error" role="alert"></p>
+    <div id="night-jobs"></div>
+    <details id="night-earlier" hidden><summary>Earlier nights</summary><ul class="list"></ul></details>
+    <details id="night-hours"><summary>Hours and limit</summary>
+      <form><div class="trio"><label>From<select id="night-from"></select></label><label>Until<select id="night-until"></select></label><label>At most, US$ a night<input id="night-usd" type="number" min="0" step="0.05"></label></div>
+        <button type="submit" class="plain">Save</button></form></details>
+    <p id="night-note" class="note"></p>
   </main>
 </div>
 <div id="using" role="dialog" aria-label="What Atom is using" hidden></div>
@@ -123,6 +142,10 @@
       <p id="summary-note" class="note"></p>
     </section>
   </div>
+</dialog>
+<dialog id="night">
+  <div class="top"><h2 id="night-title"></h2><button type="button" id="night-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div id="night-text"></div>
 </dialog>
 <dialog id="activity">
   <div class="top"><h2>Activity</h2><button type="button" id="activity-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

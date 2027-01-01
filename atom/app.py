@@ -49,7 +49,7 @@ PORT = 8765
 PAGE = Path(__file__).parent / "page"
 FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/home.js": "home.js",
          "/atom.js": "atom.js",
-         "/tablet.js": "tablet.js", "/words.js": "words.js", "/call.js": "call.js", "/listen.js": "listen.js", "/map.js": "map.js"}
+         "/tablet.js": "tablet.js", "/words.js": "words.js", "/call.js": "call.js", "/listen.js": "listen.js", "/map.js": "map.js", "/night.js": "night.js"}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -344,6 +344,37 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("Atom doesn't know that change.")
         return JSONResponse({"ok": True})
 
+    async def night(request: Request):
+        """The Night Shift screen, or what one job has written."""
+        if "id" in request.query_params:
+            return JSONResponse({"parts": atom.night.parts(request.query_params["id"])})
+        return JSONResponse({"jobs": atom.night.look(), "earlier": atom.night.look(earlier=True), **settings["night"], "night": atom.night.is_night,
+                             "most": settings["monthly_usd"]["stop"], "helpers": list(atom.night.helpers())})
+
+    async def change_night(request: Request):
+        data = await body(request)
+        what, job, text, shift = data.get("what"), str(data.get("id", "")), data.get("text"), atom.night
+        simple = {"now": shift.begin_now, "pause": shift.pause, "carry-on": shift.carry_on, "cancel": shift.cancel, "forget": shift.forget}
+        if what == "add":
+            if not isinstance(text, str) or len(text.split()) < 3:
+                raise Refused("Tell me a little more about the job.")
+            if len(text) > 8_000:
+                raise Refused("That is too long. Save it as a file in the Atom folder and name the file here.")
+            if store.stopped:
+                raise Refused("The stop switch is on. Turn it off first.")
+            shift.add(text, data.get("private") is True)
+        elif what == "plan":
+            shift.edit(job, data.get("steps"))
+        elif what == "change":
+            shift.ask_for_change(job, data.get("step"), str(text or ""))
+        elif what == "hours":
+            if request.scope.get("tablet"):
+                raise Refused("That can only be changed on your Mac.")
+            shift.set_hours(data.get("hours"), data.get("usd"))
+        elif what not in simple or not simple[what](job):
+            raise Refused("That job is no longer open.")
+        return JSONResponse({"ok": True})
+
     async def question(request: Request):
         """An answer to the question of the day, or a skip."""
         data = await body(request)
@@ -362,7 +393,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         routes=[
             *[Route(path, page) for path in FILES],
             Route("/api/state", state), Route("/api/usage", usage), Route("/api/day", day), Route("/api/earlier", earlier),
-            Route("/api/map", whole_map), Route("/google/done", google_done),
+            Route("/api/map", whole_map), Route("/api/night", night), Route("/api/night", change_night, methods=["POST"]), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
@@ -456,7 +487,7 @@ def main() -> None:
         ))
         job = asyncio.create_task(server.serve())
         extra = [asyncio.create_task(links.phone.run()), asyncio.create_task(links.watch.run()),
-                 asyncio.create_task(links.tablets.run(window, token, PORT))]
+                 asyncio.create_task(links.tablets.run(window, token, PORT)), asyncio.create_task(atom.night.run())]
         while not server.started and not job.done():
             await asyncio.sleep(0.05)
         if server.started and chosen.serve:
