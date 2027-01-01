@@ -51,7 +51,7 @@ async def main():
             a.decisions.write(entry["id"], "flip", flip)
             a.store.add_message("user", line); a.store.add_message("atom", "Okay.", False, "local")
             await a.learn.catch_up()
-            said = [" ".join(map(str, h.values())) for h in heard if "things" in h or set(h.values()) <= {"happened", "not"}]
+            said = [" ".join(map(str, h.values())) for h in heard if "things" in h or all(v in ("happened", "not") for v in h.values())]
             heard.clear()
             got = any("still stand" in m["text"] for m in a.store.messages())
             good += got == want; wrong += got and not want

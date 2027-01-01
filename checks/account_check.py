@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import tempfile
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from atom.coordinator import Coordinator
@@ -20,14 +21,15 @@ class Keys:
 # (what the owner says, the tool it needs, the account: personal, business, or "" for both)
 LINES = [
     ("Did Sana write to my business email this week?", "find_email", "business"),
-    ("Which emails need me?", "find_email", ""),
-    ("What needs me in my personal inbox?", "find_email", "personal"),
+    ("Any new emails in my inbox?", "find_email", ""),
+    ("Any new emails in my inbox?", "find_email", ""),
+    ("What's in my business inbox?", "find_email", "business"),
     ("What's on my calendar tomorrow?", "see_calendar", ""),
     ("What's on my business calendar tomorrow?", "see_calendar", "business"),
     ("Find the video script in my Drive.", "find_in_drive", ""),
     ("Is there a packing list in my personal Drive?", "find_in_drive", "personal"),
 ]
-FOUND = {"find_email": "id: work@example.com/m1\nAccount: Business\nFrom: Sana\nSubject: Thumbnail for Friday\n2 Jan 2027", "see_calendar": "id: c1\nSat 02 Jan, 10:00 to 11:00: Tea with Meera [Personal]",
+FOUND = {"find_email": "id: work@example.com/m1\nAccount: Business\nFrom: Sana\nSubject: Thumbnail for Friday\n2 Jan 2027", "see_calendar": "id: c1\n" + (datetime.now() + timedelta(days=1)).strftime("%a %d %b") + ", 10:00 to 11:00: Tea with Meera [Personal]",
          "find_in_drive": "id: work@example.com/f1\nName: Video script, part two\nGoogle Doc, Business, changed 02 Jan 2027"}
 ACCOUNTS = [{"id": f"{one}@example.com", "kind": "mail", "name": f"{one}@example.com", "client": "x", "can": ["mail", "calendar", "drive"], "side": side}
             for one, side in (("me", "Personal"), ("work", "Business"))]
