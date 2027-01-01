@@ -10,7 +10,7 @@ async def answer(local, system: str, text: str, shape: dict, longest: int, busy=
     """One small JSON answer from the AI on this Mac, or nothing if it makes no sense."""
     session, out = await local.start(system, [{"role": "user", "content": text}], []), ""
     session.longest = longest
-    session.extras = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, **session.extras}
+    session.extras = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, **session.extras, "temperature": 0}  # the same question gets the same answer
     async for piece in session.step():
         if busy():
             raise InterruptedError

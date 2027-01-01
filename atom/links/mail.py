@@ -1,4 +1,4 @@
-"""Gmail: search, read and draft freely. Sending exactly what the owner saw, once, and only after a yes."""
+"""Gmail: search and read. With more than reading allowed, also draft freely. Sending exactly what the owner saw, once, and only after a yes."""
 
 import base64
 import hashlib
@@ -7,11 +7,14 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, parsedate_to_datetime
+from urllib.parse import urlencode
 
+from ..privacy import stays_shut
 from ..tools import BETWEEN, Tool, ToolError, Unsure
 from .google import Google
 
-SHOWN = ("From", "To", "Cc", "Subject", "Date", "Reply-To", "Message-ID", "References", "List-Unsubscribe")
+SHOWN = ("From", "To", "Cc", "Subject", "Date", "Reply-To", "Message-ID", "References", "List-Unsubscribe",
+         "Auto-Submitted", "Precedence")
 
 
 def _headers(message: dict) -> dict:
@@ -53,7 +56,7 @@ class Mail:
     name = "Gmail"
 
     def __init__(self, google: Google):
-        self.google = google
+        self.google, self.inbox = google, None  # what needs the owner, once Atom is put together
 
     @property
     def ready(self) -> bool:
@@ -65,64 +68,116 @@ class Mail:
             raise ToolError("I need the email's id, as shown in the list.")
         return self.google.account(account)["id"], one
 
-    def _get(self, email_id: str, full: bool = False) -> dict:
+    def _left_out(self, head: dict) -> bool:
+        """Email from or to anyone on the owner's leave-out list, such as an employer, stays out of Atom."""
+        out = self.google.settings["mail"]["leave_out"]
+        people = [a.lower() for _, a in getaddresses([head[k] for k in ("from", "to", "cc", "reply-to") if head.get(k)])]
+        return any(p == w or "@" not in w and p.rpartition("@")[2].endswith(w) and p.rpartition("@")[2].removesuffix(w)[-1:] in ("", ".")
+                   for p in people for w in out)
+
+    def _get(self, email_id: str) -> dict:
+        """The sender and subject, without a word of what is inside. Anything the owner keeps from Atom stops here."""
         account, one = self._split(email_id)
-        params = {"format": "full"} if full else {"format": "metadata", "metadataHeaders": list(SHOWN)}
-        return self.google.call(account, "GET", "gmail", f"/messages/{one}", params=params)
+        params = {"format": "metadata", "metadataHeaders": list(SHOWN), "fields": "id,threadId,labelIds,internalDate,payload/headers"}
+        message = self.google.call(account, "GET", "gmail", f"/messages/{one}", params=params)
+        if self._left_out(_headers(message)):
+            raise ToolError("You asked me to leave email from there alone, so I haven't opened it.")
+        return message
+
+    def ids(self, query: str, most: int) -> tuple[list[str], bool]:
+        """Every match across the mailboxes, and whether there were more than this."""
+        skip = "".join(f" -from:{w} -to:{w}" for w in self.google.settings["mail"]["leave_out"])
+
+        def one(account):
+            found = self.google.call(account["id"], "GET", "gmail", "/messages", params={"q": query + skip, "maxResults": most})
+            return [f"{account['id']}/{m['id']}" for m in found.get("messages", [])], bool(found.get("nextPageToken"))
+
+        with ThreadPoolExecutor(8) as pool:
+            each = list(pool.map(one, self.google.accounts("mail")))
+        return [i for group, _ in each for i in group], any(more for _, more in each)
+
+    def headers(self, wanted: list[str]) -> list[dict]:
+        """Who wrote, and about what. None of the words inside."""
+        def one(email_id):
+            try:
+                message = self._get(email_id)
+            except ToolError as e:
+                if "can't find" in str(e) or "leave email" in str(e):
+                    return None
+                raise
+            head, labels, account = _headers(message), message.get("labelIds", []), email_id.partition("/")[0]
+            sender, subject = head.get("from", ""), head.get("subject", "(no subject)")
+            return {
+                "id": email_id, "at": int(message.get("internalDate", 0)) / 1000, "from": sender, "subject": subject, "when": _when(head),
+                "unread": "UNREAD" in labels, "newsletter": "list-unsubscribe" in head, "labels": labels,
+                "automatic": head.get("auto-submitted", "no").lower() != "no" or head.get("precedence", "").lower() in ("bulk", "list", "junk"),
+                "direct": account in [a.lower() for _, a in getaddresses([head.get("to", "")])],
+                "thread": f"{account}/{message.get('threadId')}", "shut": stays_shut(f"{sender}\n{subject}"),
+            }
+
+        with ThreadPoolExecutor(8) as pool:
+            return [row for row in pool.map(one, wanted) if row]
+
+    def threads(self, wanted: list[str]) -> dict[str, list[dict]]:
+        """Only where each message of a conversation is now: sent, in the inbox, read or not. A deleted one is empty."""
+        def one(thread_id):
+            account, thread = self._split(thread_id)
+            try:
+                found = self.google.call(account, "GET", "gmail", f"/threads/{thread}",
+                                         params={"format": "minimal", "fields": "messages(id,labelIds)"})
+            except ToolError as e:
+                if "can't find" in str(e):
+                    return []
+                raise
+            return [{"id": m["id"], "labels": m.get("labelIds", [])} for m in found.get("messages", [])]
+
+        wanted = list(dict.fromkeys(wanted))
+        with ThreadPoolExecutor(8) as pool:
+            return dict(zip(wanted, pool.map(one, wanted), strict=True))
+
+    def words(self, email_id: str) -> str | None:
+        """What an email says, or None if it is about money or a way into an account."""
+        head = _headers(self._get(email_id))
+        about = f"{head.get('from', '')}\n{head.get('subject', '')}"
+        if stays_shut(about):
+            return None
+        account, one = self._split(email_id)
+        text = _body(self.google.call(account, "GET", "gmail", f"/messages/{one}", params={"format": "full"})["payload"])
+        return None if stays_shut(about, text) else text
+
+    def link(self, email_id: str, thread: str) -> str:
+        """Where the owner can open it in Gmail."""
+        return f"https://mail.google.com/mail/?{urlencode({'authuser': email_id.partition('/')[0]})}#all/{thread.partition('/')[2]}"
 
     def search(self, query: str, most: int = 12) -> list[dict]:
         """Newest first, across every inbox."""
-        def ids(account):
-            found = self.google.call(account["id"], "GET", "gmail", "/messages", params={"q": query, "maxResults": most})
-            return [f"{account['id']}/{m['id']}" for m in found.get("messages", [])]
-
-        with ThreadPoolExecutor(8) as pool:
-            wanted = [i for group in pool.map(ids, self.google.accounts("mail")) for i in group]
-            raw = list(pool.map(self._get, wanted))
-        rows = []
-        for email_id, message in zip(wanted, raw, strict=True):
-            head, labels = _headers(message), message.get("labelIds", [])
-            rows.append({
-                "id": email_id, "at": int(message.get("internalDate", 0)) / 1000, "from": head.get("from", ""),
-                "subject": head.get("subject", "(no subject)"), "when": _when(head), "unread": "UNREAD" in labels,
-                "snippet": html.unescape(message.get("snippet", "")), "newsletter": "list-unsubscribe" in head,
-                "thread": message.get("threadId"), "mine": "SENT" in labels,
-            })
-        return sorted(rows, key=lambda r: -r["at"])
-
-    def needing_a_reply(self, days: int = 3) -> list[dict]:
-        """Email from people, still in the inbox, where the last word isn't the owner's. No AI is involved."""
-        rows = self.search(f"in:inbox newer_than:{days}d -category:promotions -category:social -category:updates "
-                           "-category:forums -from:me", 25)
-        robots = re.compile(r"no-?_?reply|do-?not-?reply|notifications?@|mailer-daemon", re.IGNORECASE)
-        latest = {}
-        for row in rows:
-            if not row["newsletter"] and not robots.search(row["from"]):
-                latest.setdefault(row["thread"], row)
-
-        def unanswered(row):
-            account, _ = self._split(row["id"])
-            thread = self.google.call(account, "GET", "gmail", f"/threads/{row['thread']}", params={"format": "minimal"})
-            real = [m for m in thread.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
-            return not (real and "SENT" in real[-1].get("labelIds", []))
-
-        with ThreadPoolExecutor(8) as pool:
-            keep = list(pool.map(unanswered, latest.values()))
-        return [row for row, yes in zip(latest.values(), keep, strict=True) if yes]
+        return sorted(self.headers(self.ids(query, most)[0]), key=lambda r: -r["at"])
 
     # Tools
     def _find(self, args: dict) -> str:
         query = args["query"].strip()
-        rows = self.needing_a_reply() if query.lower() == "needs reply" else self.search(query or "in:inbox")
-        if not rows:
-            return "No email matches."
-        return BETWEEN.join(
-            f"id: {r['id']}\nFrom: {r['from']}\nSubject: {r['subject']}\n{r['when']}{', unread' if r['unread'] else ''}"
-            f"{', newsletter' if r['newsletter'] else ''}\n{r['snippet'][:200]}" for r in rows)
+        if query.lower() in ("needs me", "needs reply"):
+            return self._needs()
+        rows = self.search(query or "in:inbox")
+        seen = [r for r in rows if not r["shut"]]
+        out = [f"id: {r['id']}\nFrom: {r['from']}\nSubject: {r['subject']}\n{r['when']}{', unread' if r['unread'] else ''}"
+               f"{', newsletter' if r['newsletter'] else ''}" for r in seen]
+        if shut := len(rows) - len(seen):
+            out.append(f"{shut} more about money or signing in. Atom never opens those, so the owner has to look in Gmail.")
+        return BETWEEN.join(out) or "No email matches."
+
+    def _needs(self) -> str:
+        piles = self.inbox.fresh()
+        out = [f"{title}: {r['why']}\nid: {r['id']}\nFrom: {r['from']}\nSubject: {r['subject']}"
+               for name, title in (("needs", "Seems to need the owner"), ("unsure", "Not sure")) for r in piles[name]]
+        return BETWEEN.join([*(out or ["Nothing seems to need the owner."]),
+                             f"{self.inbox.rest(piles)} Tell the owner about the not sure ones too, and never say that nothing else matters."])
 
     def _read(self, args: dict) -> str:
-        message = self._get(args["id"], full=True)
-        head, body = _headers(message), _body(message["payload"])
+        body = self.words(args["id"])
+        if body is None:
+            raise ToolError("That one is about money or signing in, so I leave it closed. Open it yourself in Gmail.")
+        head = _headers(self._get(args["id"]))
         long = "\n[The rest is cut. Open Gmail to read all of it.]" if len(body) > 8000 else ""
         return (f"id: {args['id']}\nFrom: {head.get('from', '')}\nTo: {head.get('to', '')}\n"
                 f"Subject: {head.get('subject', '')}\n{_when(head)}\n\n{body[:8000]}{long}")
@@ -145,7 +200,7 @@ class Mail:
             body["threadId"] = original["threadId"]
         else:
             chosen = args["from"].strip().lower()
-            mine = self.google.accounts("mail")
+            mine = self.google.accounts("mail", "write")
             account = next((a["id"] for a in mine if a["id"] == chosen), mine[0]["id"])
             to, message["Subject"] = args["to"], " ".join(args["subject"].split())
         people = [(n, a) for n, a in getaddresses([to]) if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
@@ -221,9 +276,9 @@ class Mail:
         return f"Archived “{subject}”. It is still in All Mail"
 
     def tools(self) -> list[Tool]:
-        return [
-            Tool("find_email", "Search the owner's inboxes, newest first. For questions about what needs a reply, use the "
-                 "exact query: needs reply", {"query": "A Gmail search such as from:sana newer_than:7d, or: needs reply"},
+        tools = [
+            Tool("find_email", "Search the owner's inboxes, newest first. For questions about what needs the owner or a reply, use the "
+                 "exact query: needs me", {"query": "A Gmail search such as from:sana newer_than:7d, or: needs me"},
                  rule=lambda a: "mail.read", run=self._find, check=lambda a, out: True, outside=True),
             Tool("read_email", "Read one email in full.", {"id": "Its id from find_email"}, rule=lambda a: "mail.read",
                  run=self._read, check=lambda a, out: True, outside=True, noun="an email"),
@@ -240,3 +295,4 @@ class Mail:
                  {"id": "Its id from find_email"}, rule=lambda a: "mail.archive", run=self._archive, noun="the newsletter",
                  check=lambda a, out: "INBOX" not in self._get(a["id"]).get("labelIds", []), safe=True),
         ]
+        return tools if self.google.accounts("mail", "write") or not self.ready else tools[:2]

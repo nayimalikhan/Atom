@@ -1,14 +1,15 @@
 """One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
 
-Code picks it, in this order: how an earlier decision turned out, why the owner decided something, whether something
-Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what Atom knows. A question that was answered or skipped doesn't come back.
+Code picks it, in this order: how an earlier decision turned out, why the owner decided something and what would change
+their mind, whether something Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what
+Atom knows. A question that was answered or skipped doesn't come back.
 """
 
 import json
 import re
 from datetime import datetime
 
-from .decisions import Decisions
+from .decisions import NOTHING, Decisions
 from .memory import Memory
 from .privacy import hide_secrets, looks_private
 from .tools import ToolError
@@ -78,7 +79,7 @@ class Questions:
 
     def _stands(self, now: dict) -> bool:
         """The note it is about may have been forgotten, or the answer given in a chat meanwhile."""
-        if now["kind"] in ("why", "outcome"):
+        if now["kind"] in ("why", "outcome", "flip"):
             entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
             return bool(entry and not entry[now["kind"]])
         if now["kind"] == "maybe":
@@ -101,6 +102,9 @@ class Questions:
             return {"key": f"why-{entry['id']}", "kind": "why", "memory": entry["id"],
                     "text": f"You told me: “{entry['text'].rstrip('.')}”. What was the main reason?"}
         past = set(self._past())
+        if entry := self.diary.without_flip(past):
+            return {"key": f"flip-{entry['id']}", "kind": "flip", "memory": entry["id"],
+                    "text": f"You told me: “{entry['text'].rstrip('.')}”. What would change your mind?"}
         if self.memory.sure and (maybe := self.memory.sure.to_ask(past)):
             return maybe
         if self.traits and (guess := self.traits.to_ask(past)):
@@ -152,6 +156,11 @@ class Questions:
                 raise ToolError("Start with yes or no, and add anything you like after it.")
             self._done(now["key"])
             told = "Thank you. I’ll remember that." if yes else "Thank you. I’ve let that go."
+        elif now["kind"] == "flip":
+            self.diary.write(now["memory"], "flip", text)
+            self.store.log("remember", "done", {})
+            self._done(now["key"])
+            told = "Good to know. If you tell me that has happened, I’ll bring this decision up again." if not NOTHING.fullmatch(text) else "Then it’s settled, and I won’t ask again."
         elif now["kind"] == "trait":
             told = self.traits.answered(now["trait"], text)
             self._done(now["key"])

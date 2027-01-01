@@ -43,6 +43,7 @@ class Watch:
         self.atom, self.phone, self.now, self.notify = atom, phone, now, notify
         self.mail, self.diary, self.channels, self.flows = mail, diary, channels, flows
         self.settings, self.store, self.memory = atom.settings, atom.store, atom.memory
+        self.inbox = mail.inbox
         self._last: dict[str, float] = {}
         self._reporting = asyncio.Lock()
 
@@ -66,8 +67,8 @@ class Watch:
         if self.store.stopped:
             return
         for name, minutes, job in (("reminders", 0, self.reminders), ("n8n", 5, self.look_at_flows),
-                                   ("security", 10, self.look_at_security), ("evening", 0, self.evening),
-                                   ("backup", 30, self.back_up), ("learn", 0, self.keep_what_was_said), ("map", 1, self.file_memories)):
+                                   ("security", 10, self.look_at_security), ("mail", 10, self.look_at_mail), ("evening", 0, self.evening),
+                                   ("backup", 30, self.back_up), ("learn", 0, self.keep_what_was_said), ("map", 1, self.file_memories), ("sort", 1, self.sort_mail)):
             now = self.now().timestamp()
             if now - self._last.get(name, 0) < minutes * 60:
                 continue
@@ -80,6 +81,11 @@ class Watch:
                 self.store.log(name, "failed", {"why": type(e).__name__})
             else:
                 self.store.note(f"trouble:{name}", "")
+
+    def look_again(self, *names: str) -> None:
+        """Something was just connected or changed, so don't wait for the next round."""
+        for name in names:
+            self._last.pop(name, None)
 
     # Speaking up
     async def tell(self, text: str, private: bool = False, item: int | None = None) -> None:
@@ -140,6 +146,16 @@ class Watch:
         if time.time() - self.atom.local.used < 300 and not self.atom.jobs:
             await self.atom.sort_memories()
 
+    async def look_at_mail(self) -> None:
+        """Code only. New email never interrupts the owner."""
+        if self.mail.ready:
+            await asyncio.to_thread(self.inbox.look)
+
+    async def sort_mail(self) -> None:
+        """A closer look at email from people, under the same rule as the map: only while the AI on this Mac is awake anyway."""
+        if self.mail.ready and time.time() - self.atom.local.used < 300 and not self.atom.jobs:
+            await self.inbox.think(lambda: bool(self.atom.jobs) or self.store.stopped)
+
     async def look_at_flows(self) -> None:
         if not self.flows.ready:
             return
@@ -147,9 +163,17 @@ class Watch:
         today = [r for r in runs if r["at"] and r["workflow"] in names and r["at"].date() == self.now().date()]
         self.store.note("n8n-today", json.dumps({
             "day": self.now().date().isoformat(), "ran": len(today), "full": len(today) == 250, "at": self.now().timestamp(),
-            "failed": sum(r["status"] in ("error", "crashed") for r in today)}))
+            "failed": sum(r["status"] in ("error", "crashed") for r in today), "broken": self._broken(names, runs), "active": len(names)}))
         await self._new_failures(names, runs)
         await self._gone_silent(names, runs)
+
+    @staticmethod
+    def _broken(names: dict, runs: list[dict]) -> list[str]:
+        """Workflows whose last finished run failed, so a failure that a later run put right isn't shown as trouble."""
+        last: dict[str, dict] = {}
+        for run in sorted((r for r in runs if r["at"] and r["status"] in ("success", "error", "crashed")), key=lambda r: r["at"], reverse=True):
+            last.setdefault(run["workflow"], run)
+        return [names[one] for one, run in last.items() if one in names and run["status"] != "success"]
 
     async def _new_failures(self, names: dict, runs: list[dict]) -> None:
         failed = [r for r in runs if r["status"] in ("error", "crashed") and r["workflow"] in names]
@@ -251,9 +275,15 @@ class Watch:
     def _mail(self, morning: bool) -> str:
         if not self.mail.ready:
             return ""
-        rows = self.mail.needing_a_reply()
-        more = [f"And {len(rows) - 6} more."] if len(rows) > 6 else []
-        return self._block("Email that needs a reply", [f"{r['from'].split('<')[0].strip()}: {r['subject']}" for r in rows[:6]] + more)
+        piles = self.inbox.fresh()
+
+        def lines(name):
+            rows = piles[name]
+            return [f"{r['from']}: {r['subject']}{OWN}" for r in rows[:6]] + ([f"And {len(rows) - 6} more."] if len(rows) > 6 else [])
+
+        parts = [self._block("Email that seems to need you", lines("needs") or ["I found none I’m sure of."]), self._block("Email I’m not sure about", lines("unsure")),
+                 self.inbox.rest(piles)]
+        return "\n\n".join(p for p in parts if p)
 
     def _videos(self, morning: bool) -> str:
         if not self.channels.ready:

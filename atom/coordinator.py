@@ -695,7 +695,7 @@ class Coordinator:
             history[-1]["content"] += "\n\n(The owner told you this earlier, in their own words, so use it if it fits: " + " ".join(f'"{f}"' for f in fits) + ")"
         if earlier := not run.research and self.decisions.near(run.text, brain.cloud):
             history[-1]["content"] += ("\n\n(The owner decided this before. If it is about the same kind of choice, remind them of it in one short sentence, with how it turned out if "
-                                       "that is given, and never guess how it turned out. Otherwise leave it out. Don't mention this note. " + " ".join(f"[{e}]" for e in earlier) + ")")
+                                       "that is given, and say so if what they gave as worth another look fits now. Never guess how it turned out. Otherwise leave it out. Don't mention this note. " + " ".join(f"[{e}]" for e in earlier) + ")")
         if not run.research:
             history[-1]["content"] += self.traits.beside(run.text, brain.cloud)
         if name := self._named_file(run.text):
@@ -736,7 +736,7 @@ class Coordinator:
     def _checker(self, brain, run: "_Run", work: str):
         """The other paid AI, when this work is worth its time and money and nothing in it is private."""
         other = {"claude": self.gpt, "gpt": self.claude}.get(brain.name)
-        worth = len(work) >= review.WORTH and not run.call and not self.spending.warning()
+        worth = review.worth(run.text, work) and not run.call and not self.spending.warning()
         return other if other and other.ready and worth and not (run.looked or run.private or run.given) else None
 
     async def _improve(self, session, brain, run: "_Run") -> AsyncIterator[dict]:

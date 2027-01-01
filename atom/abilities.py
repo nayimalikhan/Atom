@@ -15,8 +15,8 @@ ASKED = re.compile(
 
 # What each connection opens up once the owner signs in.
 OPENS = {
-    "Gmail": "find the emails that need you and draft the replies in your voice",
-    "Google Calendar": "see your day, spot clashes and add events",
+    "Gmail": "show which emails seem to need you, and which I’m not sure about. I only read",
+    "Google Calendar": "see your day and spot clashes",
     "YouTube": "tell you how every channel is doing and which videos went out",
     "n8n": "watch your workflows and tell you what broke, where and how to fix it",
     "Telegram": "reach you on your phone with reminders, and take voice notes",

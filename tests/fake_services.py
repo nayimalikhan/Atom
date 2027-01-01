@@ -65,7 +65,7 @@ class FakeGoogle(Server):
         return Response()
 
     def add_mail(self, one, sender, subject, text, labels=("INBOX", "UNREAD"), thread=None, extra=()):
-        self.mail[one] = {"id": one, "threadId": thread or one, "labelIds": list(labels), "internalDate": str(1000 * len(self.mail)),
+        self.mail[one] = {"id": one, "threadId": thread or one, "labelIds": list(labels), "internalDate": str(int(time.time() * 1000) + len(self.mail)),
                           "snippet": text[:80], "payload": {"mimeType": "text/plain", "body": {"data": b64(text)}, "headers": [
                               {"name": "From", "value": sender}, {"name": "To", "value": "me@example.com"},
                               {"name": "Subject", "value": subject}, {"name": "Message-ID", "value": f"<{one}@x>"},
@@ -139,9 +139,11 @@ class FakeGoogle(Server):
 class FakeN8n(Server):
     def __init__(self):
         self.flows, self.runs, self.told = {"1": "Space Facts daily", "2": "Channel manager"}, [], []
+        self.tags = False  # True for a key that may do everything
         super().__init__([
             Route("/api/v1/workflows", self._flows), Route("/api/v1/executions", self._runs),
-            Route("/api/v1/executions/{id}", self._run), Route("/webhook/admin", self._admin, methods=["POST"]),
+            Route("/api/v1/executions/{id}", self._run),
+            Route("/api/v1/tags", lambda r: JSONResponse({"data": []} if self.tags else {}, 200 if self.tags else 403)), Route("/webhook/admin", self._admin, methods=["POST"]),
         ])
 
     @staticmethod

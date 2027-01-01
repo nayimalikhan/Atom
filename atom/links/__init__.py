@@ -1,9 +1,11 @@
 """Atom's connections to the outside world, and the one place where the owner switches them on and off."""
 
+import re
 from pathlib import Path
 
 from .. import backup
 from ..ears import Ears
+from ..inbox import Inbox
 from ..phone import Phone
 from ..tablet import Tablets
 from ..tools import ToolError
@@ -27,6 +29,7 @@ class Links:
         self.atom = atom
         self.phone = atom.phone = Phone(atom, ears)
         self.tablets = Tablets(self.settings, atom.store, self.keys)
+        self.inbox = self.mail.inbox = Inbox(self.mail, atom.store, atom.local)
         self.watch = Watch(atom, self.phone, self.mail, self.diary, self.channels, self.flows)
         atom.night.tell, atom.night.keep = self.watch.alert, self.watch.hold
         self.phone.first_contact = self.watch.first_contact
@@ -35,7 +38,8 @@ class Links:
         """What Settings shows. Never a key."""
         note = self.atom.store.note
         return {
-            "google": {"files": self.google.files(), "accounts": self.settings["google"]["accounts"]},
+            "google": {"files": self.google.files(), "accounts": self.settings["google"]["accounts"],
+                       "leave_out": self.settings["mail"]["leave_out"], "practice": self.inbox.practice()},
             "n8n": {"on": self.flows.ready, "url": self.settings["n8n"]["url"], "admin": bool(self.keys.get("n8n-admin-url"))},
             "telegram": {"on": self.phone.ready, "bot": self.settings["telegram"]["bot"], "link": self.phone.link},
             "tablet": self.tablets.state(),
@@ -52,11 +56,15 @@ class Links:
         if what == "google-file":
             self.google.set_client(text("file"))
         elif what == "google":
-            if text("kind") not in ("mail", "youtube"):
+            if text("kind") not in ("mail", "mail-calendar", "youtube"):
                 raise ToolError("I don't know that kind of account.")
             return {"open": self.google.begin(text("kind"), text("file"), back)}
         elif what == "google-off":
             self.google.sign_out(text("id"))
+            self.inbox.forget(text("id"))
+        elif what == "leave-out":
+            self.settings.update({"mail": {"leave_out": [w.strip().lower().lstrip("@") for w in re.split(r"[\s,;]+", text("text")) if w.strip()]}})
+            self.inbox.forget()
         elif what == "n8n":
             self.flows.connect(text("url"), text("key"))
         elif what == "n8n-off":
@@ -91,4 +99,5 @@ class Links:
                                               "question": given.get("question") is not False}})
         else:
             raise ToolError("Atom doesn't know that connection.")
+        self.watch.look_again("mail", "n8n")
         return {}

@@ -37,6 +37,9 @@ folder = "~/Atom"    # the only folder Atom can touch
 [google]
 accounts = []
 
+[mail]
+leave_out = []       # addresses or domains whose email Atom never opens, such as an employer's
+
 [telegram]
 owner = 0            # the one Telegram account Atom answers
 bot = ""

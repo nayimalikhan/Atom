@@ -12,12 +12,12 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **It keeps only what it is sure of.** What you say outright becomes a memory, with its conditions ("when mine is in repair"). Anything less clear is a maybe: faint on the map, never used in an answer, and gone after 60 days. It becomes a memory when you say it again on another day, or say yes. Jokes, moods and other people's words are left out, and "until Friday" ends on Friday. Code decides this, not the AI's own confidence.
 - **It keeps your place.** Ask "Where was I?", or "Where was I with the garden plan?". Code answers from Atom's own record: where you left off, what is undecided and what is open. The AI on the Mac only adds a small next step.
 - **It keeps your promises.** Say "I'll send the files tomorrow" in passing and it goes on your list. Atom asks about it once, in time.
-- **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It reminds you of that when you face something similar.
+- **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It also asks what would change your mind, and brings the decision up again once you say that has happened. It reminds you of that when you face something similar.
 - **It learns how you choose.** From what you decide, pick and turn down, the AI on your Mac works out things like "you pick the simple way". Code counts: a guess needs three choices that agree, and fades when you choose differently. Memory shows each guess apart from what you told Atom, with the choices behind it. Atom uses it only after you say it's right, and still tells you when that habit would hurt your goal. It never guesses about health, family, money, faith or politics, and skips private messages.
 - **One question a day.** On the home screen, never as an interruption, about something Atom doesn't know yet. Skip it, or switch it off in Settings.
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
 - **More than one brain.** A free model on the Mac handles small and private things. Two paid ones are optional. Claude works outwards: building, coding and getting things done. GPT works inwards: your own life, creative direction and research on the web. Ask for either by name, and if one can't answer, the other takes over.
-- **They check each other.** On bigger work, the other AI gets only your request and the result, and gives at most four points. The one that did the work changes just those passages. If they still disagree, Atom asks you. Short answers, calls and private work skip this.
+- **They check each other.** When something is at stake, such as a message to someone, a plan or a choice, or the work is very long, the other AI gets only your request and the result, and gives at most four points. The one that did the work changes just those passages. If they still disagree, Atom asks you. Casual answers, calls and private work skip this.
 - **They work things out together when you ask.** Say "discuss this with GPT and Claude". If a missing fact would change the answer, Atom first asks you one or two short questions and remembers what you say. Both then give a short view, say why the other's plan could fail, and go on only about where they differ. You can step in while they do. It stops when they agree, nothing new comes up or its own limit of $0.25 is near, and you get one recommendation, a next step and the cost.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
 - **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude or GPT needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
@@ -37,6 +37,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 | Delete a file | Asks first, and needs the words "Yes, I confirm". A copy is kept. |
 | Remember a fact, add to your list | Goes ahead, then tells you |
 | Read email, calendar, YouTube and n8n | Goes ahead |
+| Open email about money, passwords or sign-in codes | Never |
 | Send an email, invite, move or answer an event | Asks first |
 | Email someone new, cancel an event | Asks first, and needs "Yes, I confirm" |
 | Payments, banking, passwords, security settings | Never |
@@ -61,6 +62,13 @@ Connections, memory, reports and backups are in Settings and behind the bookmark
 
 To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom`, and the conversation and settings in `~/Library/Application Support/Atom`.
 
+## Connect email and n8n, for reading only
+
+- **Google.** In Settings, Google, open Google's setup page while signed in to the account Atom should read. Create the desktop app there, download the JSON file, choose it in Atom and press "Add a mailbox". Do this once for each Google account. Atom asks Google only for reading, so Google refuses anything else.
+- **n8n.** Make an API key with only `workflow:list`, `execution:list` and `execution:read`, and paste it in Settings, n8n.
+
+The home screen then shows email that seems to need you, a "not sure" list, and how much was set aside. Only the AI on your Mac helps sort it. Atom also guesses what you will do with each email, and checks itself two days later. It keeps no words from your email for this.
+
 ## Use it on an Android tablet
 
 The app in `android/` shows Atom's own window from the Mac, over your own Wi-Fi. The Mac does all the work and has to be awake. It needs Android 10 or later.
@@ -75,6 +83,9 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 ## Known limits
 
 - The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
+- Email sorting reads the last 7 days of the inbox, at most 50 emails in each mailbox. Email about money or signing in is spotted by fixed words, so some will slip through and some harmless ones stay closed.
+- If you ask about your email while Claude or GPT is helping, they may see the emails that don't look private. Tick "Keep on this Mac" to prevent that.
+- Atom turns away an n8n key that can also read tags, a sign that it can do everything. It can't see every permission a key has.
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
 - While GPT searches the web, it can't use your connected accounts or your saved memories, but it does see the message and the recent chat.
 - Promises and decisions are found by common English wording, then checked by the AI on the Mac. It will miss some, and may list one you didn't mean. You can change or remove any of them.
@@ -114,6 +125,7 @@ uv run ruff check .
 | `atom/plan.py` | Plans by the AI on this Mac |
 | `atom/night.py` | The night shift |
 | `atom/links/` | Google, YouTube and n8n |
+| `atom/inbox.py` | Which email needs you, and how well Atom guesses |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
 | `atom/backup.py` | Backups |
 | `atom/tablet.py` | The door for a paired tablet |

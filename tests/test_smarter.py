@@ -292,6 +292,78 @@ def test_the_question_can_be_switched_off_and_stops_with_atom(atom, settings, st
     assert atom.questions.today(day(0)) is None
 
 
+# What would change your mind?
+def turned(*verdicts, things="same"):
+    """What the AI says: whether it happened, then for each that did, whether it is about the same thing."""
+    return [json.dumps({str(n): v for n, v in enumerate(verdicts, 1)}), *[json.dumps({"things": things}) for v in verdicts if v == "happened"]]
+
+
+@pytest.mark.parametrize(("text", "why", "flip"), [
+    ("I decided to edit in CapCut because it is faster. I'd change my mind if it starts crashing.", "it is faster", "it starts crashing"),
+    ("I decided to edit in CapCut. Because it is faster. I'd reconsider if the price doubles.", "it is faster", "the price doubles"),
+    ("I decided to edit in CapCut because it is faster, unless it starts crashing.", "it is faster", "it starts crashing"),
+    ("I decided to stay with CapCut until June.", "", "")])
+def test_what_would_change_their_mind_is_kept_in_their_words(atom, ai, text, why, flip):
+    notice(atom, ai, text, sort(n1=("decision", "")))
+    [entry] = atom.decisions.all()
+    assert (entry["why"], entry["flip"]) == (why, flip)
+    assert [m["kind"] for m in atom.memory.all()] == ["decision"]
+
+
+def test_a_decision_comes_up_once_when_its_turning_point_has_come(atom, ai):
+    entry = decide(atom, "I decided to edit in CapCut.")
+    atom.decisions.write(entry["id"], "flip", "it starts crashing")
+    for harmless in ("Is CapCut crashing for everyone?", "It might start crashing one day.", "I love football."):
+        notice(atom, ai, harmless)
+        assert not any("turning point" in json.dumps(r) for r in ai.requests)
+    notice(atom, ai, "My old phone keeps crashing.", *turned("happened", things="different"))
+    assert not any("still stand" in m["text"] for m in atom.store.messages())
+    notice(atom, ai, "CapCut crashed on me twice today.", *turned("happened"))
+    told = [m["text"] for m in atom.store.messages() if "still stand" in m["text"]]
+    assert len(told) == 1 and "it starts crashing" in told[0]
+    notice(atom, ai, "It crashed again.", *turned("happened"))
+    assert sum("still stand" in m["text"] for m in atom.store.messages()) == 1
+    atom.decisions.write(entry["id"], "flip", "it crashes every day")  # a new turning point counts afresh
+    assert atom.decisions.touched("It crashed again.")
+
+
+def test_a_private_decision_is_reopened_privately(atom, ai):
+    entry = decide(atom, "I decided to edit in CapCut.")
+    atom.decisions.write(entry["id"], "flip", "it starts crashing")
+    atom.memory.db.execute("UPDATE memories SET private=1")
+    notice(atom, ai, "CapCut crashed on me twice today.", *turned("happened"))
+    assert next(m for m in atom.store.messages() if "still stand" in m["text"])["private"]
+
+
+def test_the_question_what_would_change_your_mind_comes_once_after_the_reason(atom):
+    entry = decide(atom, "I decided to post on Sundays.")
+    atom.decisions.write(entry["id"], "why", "more people are at home")
+    q = atom.questions.today(day(0))
+    assert q["kind"] == "flip" and "What would change your mind?" in q["text"]
+    assert "settled" in atom.questions.answer(q["key"], "Nothing really", day(0))
+    assert atom.decisions.all()[0]["flip"] == "" and atom.questions.today(day(1))["kind"] != "flip"
+    other = decide(atom, "I decided to drop the podcast.")
+    atom.decisions.write(other["id"], "why", "no time")
+    q = atom.questions.today(day(5))  # the one from before has had its three days
+    atom.questions.answer(q["key"], "someone offers to edit it", day(5))
+    entry = next(d for d in atom.decisions.all() if d["id"] == other["id"])
+    assert entry["flip"] == "someone offers to edit it" and "Worth another look if: someone offers to edit it" in atom.decisions.line(entry)
+
+
+def test_an_older_diary_gets_the_new_columns(tmp_path):
+    import sqlite3
+
+    from atom.store import Store
+
+    db = sqlite3.connect(tmp_path / "old.db")
+    db.execute("CREATE TABLE decisions (memory INTEGER PRIMARY KEY, why TEXT NOT NULL DEFAULT '', check_at REAL, asked INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL DEFAULT '', outcome_at REAL)")
+    db.execute("INSERT INTO decisions (memory, why) VALUES (1, 'old')")
+    db.commit()
+    db.close()
+    [row] = Store(tmp_path / "old.db")._rows("SELECT * FROM decisions")
+    assert (row["why"], row["flip"], row["raised"]) == ("old", "", None)
+
+
 # Where was I?
 def talk(atom, *pairs, ago=86_400):
     for n, (mine, reply) in enumerate(pairs):
@@ -362,7 +434,7 @@ def test_the_window_can_answer_change_and_remove(atom):
         client.headers["origin"] = "http://127.0.0.1:8765"
         q = client.get("/api/day").json()["question"]
         assert client.post("/api/question", json={"key": "x", "text": "hi"}).status_code == 400
-        assert "remember" in client.post("/api/question", json={"key": q["key"], "text": "At night"}).json()["text"]
+        assert "bring this decision up" in client.post("/api/question", json={"key": q["key"], "text": "It gets slow"}).json()["text"]
         assert client.get("/api/day").json()["question"] is None
         client.post("/api/memory", json={"what": "reword", "id": item, "text": "Call Sana"})
         assert listed(atom) == ["Call Sana"]
