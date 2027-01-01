@@ -145,11 +145,11 @@ class NightSpending(Spending):
     def used_tonight(self) -> float:
         return self.db.execute("SELECT COALESCE(SUM(usd), 0) FROM spending WHERE night=1 AND at>=?", (self.tonight(),)).fetchone()[0]
 
-    def reserve(self, model: str, input_tokens: int, max_output: int) -> int:
-        most = self._cost(model, {"input": 1.25 * input_tokens, "output": max_output})
+    def reserve(self, model: str, input_tokens: int, max_output: int, searches: int = 0) -> int:
+        most = self._cost(model, {"input": 1.25 * input_tokens, "output": max_output, "searches": searches})
         if self.used_tonight() + most > self.settings["night"]["usd"]:
             raise LimitReached(f"Tonight's limit for paid AI, ${self.settings['night']['usd']:.2f}, was reached.")
-        reservation = super().reserve(model, input_tokens, max_output)
+        reservation = super().reserve(model, input_tokens, max_output, **({"searches": searches} if searches else {}))
         self.db.execute("UPDATE spending SET night=1 WHERE id=?", (reservation,))
         return reservation
 
@@ -417,7 +417,7 @@ class Night:
                 session.request[limit] = min(session.request[limit], 6_000)
             try:
                 async for piece in session.step():
-                    out += "" if isinstance(piece, Turn) else piece
+                    out = "" if piece == START_AGAIN else out if isinstance(piece, Turn) else out + piece
             finally:
                 await session.close()
         except (BrainError, LimitReached) as e:
