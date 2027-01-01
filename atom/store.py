@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS spending (
   id INTEGER PRIMARY KEY, at REAL NOT NULL, month TEXT NOT NULL, model TEXT NOT NULL,
-  usd REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0, tokens_in INTEGER, tokens_out INTEGER);
+  usd REAL NOT NULL, settled INTEGER NOT NULL DEFAULT 0, tokens_in INTEGER, tokens_out INTEGER, night INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS memories (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
   source TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER);
@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS items (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, text TEXT NOT NULL, due REAL, source TEXT NOT NULL,
   private INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open', reminded INTEGER NOT NULL DEFAULT 0,
   done_at REAL);
+CREATE TABLE IF NOT EXISTS night (
+  id TEXT PRIMARY KEY, at REAL NOT NULL, goal TEXT NOT NULL, private INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
+  plan TEXT NOT NULL DEFAULT '{}', now INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', started REAL, finished REAL, told TEXT);
+CREATE TABLE IF NOT EXISTS decisions (
+  memory INTEGER PRIMARY KEY, why TEXT NOT NULL DEFAULT '', check_at REAL, asked INTEGER NOT NULL DEFAULT 0,
+  outcome TEXT NOT NULL DEFAULT '', outcome_at REAL);
 """
 
 
@@ -64,6 +70,8 @@ class Store:
         if not has("spending", "tokens_in"):
             self.db.execute("ALTER TABLE spending ADD COLUMN tokens_in INTEGER")
             self.db.execute("ALTER TABLE spending ADD COLUMN tokens_out INTEGER")
+        if not has("spending", "night"):
+            self.db.execute("ALTER TABLE spending ADD COLUMN night INTEGER NOT NULL DEFAULT 0")
         if has("spending", "cost"):
             self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("ALTER TABLE spending RENAME COLUMN cost TO usd")

@@ -57,6 +57,7 @@ def _neat(text: str) -> str:
 class Learn:
     def __init__(self, store, memory: Memory, gate, local):
         self.store, self.memory, self.gate, self.local, self.reading = store, memory, gate, local, False
+        self.notice = None  # reads each message first for promises and decisions, once attached
 
     def _unread(self) -> list[dict]:
         """The first time, this goes back through what was said before Atom could do this."""
@@ -74,7 +75,8 @@ class Learn:
                 if message["role"] == "user":
                     if busy():
                         return
-                    kept += await self._read(message, before, busy)
+                    done = await self.notice.read(message, before, busy) if self.notice else set()
+                    kept += await self._read(message, before, busy, done)
                 if message["role"] == "atom":
                     before = message
                 self.store.note("learned", str(message["id"]))
@@ -104,13 +106,13 @@ class Learn:
                 lines.append((line, bool(asked or PLAINLY.fullmatch(line.rstrip(" .!")))))
         return lines[:12]
 
-    async def _read(self, message: dict, before: dict | None, busy) -> list[int]:
+    async def _read(self, message: dict, before: dict | None, busy, done: set[str] = frozenset()) -> list[int]:
         reply = [m for m in self.store.messages_after(message["id"])[:6] if m["role"] == "atom" and m["task"] and m["task"] == message["task"]]
         if any(re.search(r"\bremember\b[^;]*: ", m["record"] or "") for m in reply):
             return []  # saved at the time. If it is gone now, the owner wanted it gone
         asked = re.findall(r"[^.!?\n]+\?", before["text"][-300:]) if before and message["at"] - before["at"] < 900 else []
         question = asked[-1].strip() if asked and before["text"].rstrip().endswith("?") and len(message["text"].split()) <= 12 else ""
-        lines = self._lines(message["text"], question)
+        lines = [(line, must) for line, must in self._lines(message["text"], question) if not any(d.endswith(line) for d in done)]
         if not lines:
             return []
         known = [r for r in self.memory.all() if stems(r["text"]) & stems(message["text"])][:8]

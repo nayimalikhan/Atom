@@ -136,9 +136,12 @@ function reportsSection(reports) {
   const box = section("Reports", reports.morning || reports.evening, [reports.morning && "Morning", reports.evening && reports.evening].filter(Boolean).join(" and ") || "Off");
   const label = el("label", "", "check"), morning = el("input");
   Object.assign(morning, { type: "checkbox", checked: reports.morning });
+  const asks = el("label", "", "check"), question = el("input");
+  Object.assign(question, { type: "checkbox", checked: reports.question });
+  asks.append(question, "One question a day on the home screen");
   label.append(morning, "Morning report, when I first use Atom");
   const evening = field("Evening summary at (empty for none)", { type: "time", value: reports.evening });
-  return rows(box, label, evening.box, act("Save", "plain", () => change("reports", { morning: morning.checked, evening: evening.input.value })));
+  return rows(box, label, asks, evening.box, act("Save", "plain", () => change("reports", { morning: morning.checked, evening: evening.input.value, question: question.checked })));
 }
 
 function drawLinks() {
@@ -151,43 +154,43 @@ function drawLinks() {
 $("show-settings").addEventListener("click", () => { recoveryKey = linkError.textContent = ""; if (state) drawLinks(); });
 $("settings").addEventListener("close", () => { recoveryKey = ""; });
 
-// Memory and the open list
+// Memory
 async function edit(given) {
   $("memory-error").textContent = "";
-  try { await post("/api/memory", given); await refresh(false); await lookAtMap(); drawMemory(); return true; }
+  try { await post("/api/memory", given); await refresh(false); await lookAtMap(); return true; }
   catch (error) { $("memory-error").textContent = error.message; }
 }
 
 function memoryRow(m) {
   const row = el("li"), tools = el("div", "", "actions");
-  row.append(el("span", m.text), el("small", `${m.kind === "habit" ? "How I behave · " : ""}${m.source} · ${new Date(m.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}${m.private ? " · stays on this Mac" : ""}`), tools);
+  row.append(el("span", m.text));
+  if (m.why && !m.text.includes(m.why)) row.append(el("small", `Why: ${m.why}`));
+  if (m.outcome) row.append(el("small", `How it turned out: ${m.outcome}`));
+  row.append(el("small", `${m.kind === "habit" ? "How I behave · " : m.kind === "decision" ? "Decision · " : ""}${m.source} · ${new Date(m.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}${m.private ? " · stays on this Mac" : ""}`), tools);
+  const page = (name, what, label) => act(name, "small", () => {
+    const { box, input } = field(label, { value: m[what], maxLength: 500 });
+    const save = act("Save", "small", () => edit({ what, id: m.id, text: input.value }));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+    row.replaceChildren(box, save, act("Cancel", "small", drawTopic));
+    input.focus();
+  });
+  if (m.kind === "decision") tools.append(page("Reason", "why", "Why you decided this"), page("Outcome", "outcome", "How it turned out"));
   tools.append(
     act("Correct", "small", () => {
       const { box, input } = field("Correct this memory", { value: m.text, maxLength: 500 });
       const save = act("Save", "small", () => edit({ what: "correct", id: m.id, text: input.value }));
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
-      row.replaceChildren(box, save, act("Cancel", "small", drawMemory));
+      row.replaceChildren(box, save, act("Cancel", "small", drawTopic));
       input.focus();
     }),
     act("Forget", "small bad", () => {
-      tools.replaceChildren(el("small", "Forget this for good?"), act("Yes, forget it", "small bad", () => edit({ what: "forget", id: m.id })), act("Keep", "small", drawMemory));
+      tools.replaceChildren(el("small", "Forget this for good?"), act("Yes, forget it", "small bad", () => edit({ what: "forget", id: m.id })), act("Keep", "small", drawTopic));
     }),
   );
   return row;
 }
 
-function drawMemory() {
-  $("items").replaceChildren(...state.items.map((i) => {
-    const row = el("li"), done = el("div", "", "actions");
-    done.append(act("Done", "small", () => edit({ what: "finish", id: i.id })));
-    row.append(el("span", i.text), el("small", i.due ? new Date(i.due * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "No date"), done);
-    return row;
-  }));
-  if (!state.items.length) $("items").append(el("li", "Nothing is open.", "empty"));
-  $("memories").replaceChildren(...state.memories.map(memoryRow));
-  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Tell Atom something about you and it appears here.", "empty"));
-}
-$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { $("memory").showModal(); openMap(); drawMemory(); } });
+$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { $("memory").showModal(); openMap(); } });
 $("memory-close").addEventListener("click", () => $("memory").close());
 
 // The Mac app says whether macOS lets Atom show notifications.

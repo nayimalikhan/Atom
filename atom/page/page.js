@@ -26,8 +26,10 @@ const mood = (name) => { document.body.dataset.state = name; };
 // The right side is the day until a reply needs the space.
 function show(view) {
   const chat = view === "chat";
-  $("home").hidden = chat;
-  main.hidden = $("back").hidden = !chat;
+  $("home").hidden = view !== "home";
+  $("shift").hidden = view !== "shift";
+  $("back").hidden = view === "home";
+  main.hidden = !chat;
   $("show-chat").hidden = chat;
   if (chat) main.scrollTop = main.scrollHeight;
   waitingFor = "";
@@ -73,7 +75,7 @@ const VERBS = {
   read_email: "Read an email", draft_email: "Draft an email", send_draft: "Send an email", archive_newsletter: "Archive a newsletter",
   see_calendar: "Look at the calendar", add_event: "Add an event", change_event: "Change an event", cancel_event: "Cancel an event",
   answer_invite: "Answer an invitation", see_channels: "Look at YouTube", see_workflows: "Look at n8n", see_failure: "Look at a failed run",
-  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up",
+  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up", night_shift: "Night shift:",
 };
 const OUTCOMES = { done: "done", waiting: "waiting for you", refused: "not allowed", failed: "failed", unknown: "cut off, please check", started: "started", approved: "approved by you", rejected: "rejected by you" };
 
@@ -130,8 +132,12 @@ function taskCard(t) {
 }
 
 // Atom is always the one speaking. A quiet line under each reply says who helped.
-const WORKERS = { claude: "Atom, with Claude’s help", local: "Atom, on this Mac", atom: "Atom" };
-const doneBy = (brain) => WORKERS[brain] || WORKERS.atom;
+const CLOUD = { claude: "Claude", gpt: "GPT" };
+function doneBy(brain) {
+  const [worker, checker] = (brain || "").split("+"); // "gpt+claude": GPT did it and Claude checked it
+  if (!CLOUD[worker]) return worker === "local" ? "Atom, on this Mac" : "Atom";
+  return `Atom, with ${CLOUD[worker]}’s help${CLOUD[checker] ? `, checked by ${CLOUD[checker]}` : ""}`;
+}
 
 const choice = () => ($("mac-only").checked ? "local" : "auto");
 
@@ -195,7 +201,9 @@ async function run(path, body) {
   try {
     await read(path, body, (e) => {
       if (e.type === "ack") waitingText.textContent = e.text;
-      else if (e.type === "brain") { by = e.name; waitingText.textContent = by === "claude" ? "I’m on it, with Claude’s help…" : "Thinking on this Mac…"; }
+      else if (e.type === "brain") { by = e.name; waitingText.textContent = CLOUD[by] ? `I’m on it, with ${CLOUD[by]}’s help…` : "Thinking on this Mac…"; }
+      else if (e.type === "checking") waitingText.textContent = `${CLOUD[e.name]} is checking it…`, speakAlong(text, true);
+      else if (e.type === "checked") by += `+${e.name}`;
       else if (e.type === "text") {
         if (!box) { box = add(el("div", "", "message")); boxes.push(box); text = ""; speaker.done = 0; }
         text += e.text;
@@ -209,7 +217,7 @@ async function run(path, body) {
           plan.append("The plan:", steps);
           add(plan);
         } else if (e.type === "action") showAction(e);
-        else if (e.type === "redo") { boxes.splice(0).forEach((b) => b.remove()); startSpeaking(); }
+        else if (e.type === "redo") { boxes.splice(0).forEach((b) => b.remove()); if (e.better) speaker.room = 0; else startSpeaking(); } // a better version isn’t read out again
         else if (e.type === "note") add(el("p", e.text, "line"));
         else if (e.type === "error" || e.type === "stopped") { add(el("p", e.text, "line bad")); if (call) say(e.text); }
         if (e.type === "approval") needsYes = true;
@@ -246,9 +254,9 @@ async function refresh(redraw = true) {
     main.scrollTop = main.scrollHeight;
   }
   shown = newest;
-  const claude = state.claude.key && state.spending.stop > 0, local = state.local || state.local_asleep;
-  $("status").textContent = claude && local ? "" : claude ? "No AI on this Mac yet, so private things must wait"
-    : state.claude.key ? "Claude needs a monthly limit in Settings" : local ? "" : "No AI is ready yet. Open Settings to add one.";
+  const key = state.claude.key || state.gpt.key, cloud = key && state.spending.stop > 0, local = state.local || state.local_asleep;
+  $("status").textContent = cloud && local ? "" : cloud ? "No AI on this Mac yet, so private things must wait"
+    : key ? "Claude and GPT need a monthly limit in Settings" : local ? "" : "No AI is ready yet. Open Settings to add one.";
   const hour = new Date().getHours(), part = hour < 5 ? "evening" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   $("hello").textContent = `Good ${part}${state.name ? `, ${state.name}` : ""}.`;
   $("banner").hidden = !state.stopped && !state.spending.warning;
@@ -290,7 +298,7 @@ $("ask").addEventListener("submit", (event) => {
   showMessage({ role: "user", text });
   $("text").value = "";
   show("chat");
-  if (wantsPace(text)) return;
+  if (wantsPace(text) || wantsShift(text)) return;
   main.scrollTop = main.scrollHeight;
   run("/api/chat", { text, choice: choice() });
   $("mac-only").checked = false;
@@ -502,8 +510,9 @@ $("show-settings").addEventListener("click", () => {
   $("name").value = state.name;
   $("warn").value = state.spending.warn;
   $("limit").value = state.spending.stop;
-  $("key").value = $("settings-error").textContent = "";
-  $("claude-state").textContent = state.claude.key ? "A key is saved. Leave the box empty to keep it." : "No key yet. Atom uses only the local AI.";
+  $("key").value = $("gpt-key").value = $("settings-error").textContent = "";
+  $("claude-state").textContent = state.claude.key ? "A Claude key is saved. Leave the box empty to keep it." : "No Claude key yet.";
+  $("gpt-state").textContent = state.gpt.key ? "A GPT key is saved. Leave the box empty to keep it." : "No GPT key yet.";
   $("spent").value = state.spending.stop ? Math.min(1, state.spending.month / state.spending.stop) : 0;
   $("spent-text").textContent = `$${state.spending.month.toFixed(2)} spent this month, before tax.`;
   $("voice").replaceChildren(...voices().map((v) => new Option(`${v.name} (${v.lang})`, v.voiceURI, false, v === bestVoice())));
@@ -514,6 +523,7 @@ $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = { name: $("name").value.trim(), monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) } };
   if ($("key").value.trim()) body.key = $("key").value.trim();
+  if ($("gpt-key").value.trim()) body.gpt_key = $("gpt-key").value.trim();
   try { await post("/api/settings", body); if ($("voice").value) localStorage.setItem("voice", $("voice").value); localStorage.setItem("pace", $("pace").value); $("settings").close(); refresh(); }
   catch (error) { $("settings-error").textContent = error.message; }
 });

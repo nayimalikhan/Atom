@@ -6,6 +6,7 @@ import getpass
 import hmac
 import html
 import json
+import re
 import secrets
 import socket
 import sys
@@ -34,7 +35,7 @@ from .backup import BackupError, restore
 from .coordinator import Coordinator
 from .day import Day
 from .ears import LONGEST, RATE, Ears, EarsError
-from .keys import Keychain
+from .keys import GPT, Keychain
 from .links import Links
 from .mac import InstallError, install
 from .privacy import hide_secrets
@@ -48,7 +49,7 @@ PORT = 8765
 PAGE = Path(__file__).parent / "page"
 FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/home.js": "home.js",
          "/atom.js": "atom.js",
-         "/tablet.js": "tablet.js", "/words.js": "words.js", "/call.js": "call.js", "/listen.js": "listen.js", "/map.js": "map.js"}
+         "/tablet.js": "tablet.js", "/words.js": "words.js", "/call.js": "call.js", "/listen.js": "listen.js", "/map.js": "map.js", "/night.js": "night.js"}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -127,15 +128,16 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return FileResponse(PAGE / FILES[request.url.path])
 
     async def state(request: Request):
+        pages = {d["id"]: {k: d[k] for k in ("why", "outcome")} for d in atom.decisions.all()}
         return JSONResponse({
             "name": settings["name"], "stopped": store.stopped, "busy": bool(running),
             "messages": store.messages(), "approvals": store.pending_approvals(), "shares": list(atom.shares.values()),
             "tasks": [t for t in store.unfinished_tasks() if t["status"] == "interrupted"],
             "activity": store.activity(),
-            "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
+            **{b.name: {"key": b.ready, "model": settings[b.name]["model"]} for b in (atom.claude, atom.gpt)},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
-            "memories": atom.memory.all(), "items": atom.memory.items(),
+            "memories": [{**m, **pages.get(m["id"], {})} for m in atom.memory.all()], "items": atom.memory.items(),
             "links": {} if request.scope.get("tablet") else links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
@@ -153,11 +155,12 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def whole_map(request: Request):
         """Looking at the map is also a reason to finish it."""
-        if atom.map.waiting() and not store.stopped and not atom.jobs:
-            filing = asyncio.create_task(atom.map.catch_up(lambda: bool(atom.jobs)))
+        summary = atom.portrait.look()
+        if (atom.map.waiting() or summary["stale"]) and not store.stopped and not atom.jobs:
+            filing = asyncio.create_task(atom.sort_memories())
             greeting.add(filing)
             filing.add_done_callback(greeting.discard)
-        return JSONResponse(atom.map.look())
+        return JSONResponse({**atom.map.look(), "summary": summary})
 
     async def earlier(request: Request):
         before = request.query_params.get("before", "")
@@ -258,6 +261,13 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("Atom was updated and now counts in dollars. Reload this window first.")
         try:
             settings.update(changes)
+            if data.get("gpt_key"):
+                new = str(data["gpt_key"]).strip()
+                if not re.fullmatch(r"sk-(?!ant-|admin-)[A-Za-z0-9_-]{16,}", new):
+                    raise Refused("That doesn't look like an OpenAI API key. It starts with sk-proj- or sk-.")
+                if await atom.gpt.refuses(new):
+                    raise Refused("OpenAI didn't accept that GPT key, so I haven't saved it. Copy it again, or make a new one.")
+                atom.keys.set(new, GPT)
             if data.get("key"):
                 key = str(data["key"]).strip()
                 if not key.isascii() or not key.startswith("sk-ant-") or " " in key:
@@ -316,6 +326,14 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             atom.memory.add(str(data.get("text", "")), old["kind"], "Corrected by you", number)
         elif what == "finish":
             atom.memory.finish(number)
+        elif what == "drop-item":
+            atom.memory.drop_item(number)
+        elif what == "reword":
+            atom.memory.reword(number, str(data.get("text", "")))
+        elif what in ("why", "outcome"):
+            if atom.memory.one(number)["kind"] != "decision":
+                raise Refused("That isn't a decision.")
+            atom.decisions.write(number, what, str(data.get("text", "")))
         elif what == "later":
             atom.memory.later(number, time.time() + 600)
         elif what == "rename":
@@ -326,6 +344,48 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("Atom doesn't know that change.")
         return JSONResponse({"ok": True})
 
+    async def night(request: Request):
+        """The Night Shift screen, or what one job has written."""
+        if "id" in request.query_params:
+            return JSONResponse({"parts": atom.night.parts(request.query_params["id"])})
+        return JSONResponse({"jobs": atom.night.look(), "earlier": atom.night.look(earlier=True), **settings["night"], "night": atom.night.is_night,
+                             "most": settings["monthly_usd"]["stop"], "helpers": list(atom.night.helpers())})
+
+    async def change_night(request: Request):
+        data = await body(request)
+        what, job, text, shift = data.get("what"), str(data.get("id", "")), data.get("text"), atom.night
+        simple = {"now": shift.begin_now, "pause": shift.pause, "carry-on": shift.carry_on, "cancel": shift.cancel, "forget": shift.forget}
+        if what == "add":
+            if not isinstance(text, str) or len(text.split()) < 3:
+                raise Refused("Tell me a little more about the job.")
+            if len(text) > 8_000:
+                raise Refused("That is too long. Save it as a file in the Atom folder and name the file here.")
+            if store.stopped:
+                raise Refused("The stop switch is on. Turn it off first.")
+            shift.add(text, data.get("private") is True)
+        elif what == "plan":
+            shift.edit(job, data.get("steps"))
+        elif what == "change":
+            shift.ask_for_change(job, data.get("step"), str(text or ""))
+        elif what == "hours":
+            if request.scope.get("tablet"):
+                raise Refused("That can only be changed on your Mac.")
+            shift.set_hours(data.get("hours"), data.get("usd"))
+        elif what not in simple or not simple[what](job):
+            raise Refused("That job is no longer open.")
+        return JSONResponse({"ok": True})
+
+    async def question(request: Request):
+        """An answer to the question of the day, or a skip."""
+        data = await body(request)
+        key, text = str(data.get("key", "")), data.get("text")
+        if data.get("skip") is True:
+            atom.questions.skip(key, links.watch.day)
+            return JSONResponse({"text": ""})
+        if not isinstance(text, str) or len(text) > 400:
+            raise Refused("Keep that answer under 400 letters, or tell me in the chat.")
+        return JSONResponse({"text": atom.questions.answer(key, text, links.watch.day)})
+
     async def refused(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, 400)
 
@@ -333,11 +393,11 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         routes=[
             *[Route(path, page) for path in FILES],
             Route("/api/state", state), Route("/api/usage", usage), Route("/api/day", day), Route("/api/earlier", earlier),
-            Route("/api/map", whole_map), Route("/google/done", google_done),
+            Route("/api/map", whole_map), Route("/api/night", night), Route("/api/night", change_night, methods=["POST"]), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
-                "hello": hello, "connect": connect, "memory": memory, "hear": hear, "listen": listen, "get-speech": get_speech,
+                "hello": hello, "connect": connect, "memory": memory, "question": question, "hear": hear, "listen": listen, "get-speech": get_speech,
             }.items()],
         ],
         exception_handlers={Refused: refused, EarsError: refused, ToolError: refused, SettingsError: refused},
@@ -427,7 +487,7 @@ def main() -> None:
         ))
         job = asyncio.create_task(server.serve())
         extra = [asyncio.create_task(links.phone.run()), asyncio.create_task(links.watch.run()),
-                 asyncio.create_task(links.tablets.run(window, token, PORT))]
+                 asyncio.create_task(links.tablets.run(window, token, PORT)), asyncio.create_task(atom.night.run())]
         while not server.started and not job.done():
             await asyncio.sleep(0.05)
         if server.started and chosen.serve:

@@ -28,6 +28,7 @@ class Links:
         self.phone = atom.phone = Phone(atom, ears)
         self.tablets = Tablets(self.settings, atom.store, self.keys)
         self.watch = Watch(atom, self.phone, self.mail, self.diary, self.channels, self.flows)
+        atom.night.tell, atom.night.keep = self.watch.alert, self.watch.hold
         self.phone.first_contact = self.watch.first_contact
 
     def state(self) -> dict:
@@ -86,7 +87,8 @@ class Links:
         elif what == "backup-off":
             self.settings.update({"backup": {"folder": ""}})
         elif what == "reports":
-            self.settings.update({"reports": {"morning": given.get("morning") is True, "evening": text("evening")}})
+            self.settings.update({"reports": {"morning": given.get("morning") is True, "evening": text("evening"),
+                                              "question": given.get("question") is not False}})
         else:
             raise ToolError("Atom doesn't know that connection.")
         return {}

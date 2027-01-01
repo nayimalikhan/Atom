@@ -36,6 +36,7 @@ function timeRow(r, now) {
   const li = el("li", "", r.kind), title = el("div", r.title);
   if (r.note) title.append(el("small", r.note));
   li.append(el("time", r.whole ? "All day" : r.kind === "late" && r.note.startsWith("late since") ? "" : clock(r.at)), el("i"), title);
+  if (r.item) title.append(" ", act("Change", "small", () => changeItem(li, { id: r.item, text: r.title })));
   if (r.item) li.append(act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: r.item }).catch(() => {}); refresh(false); lookAtDay(); }));
   if (r.kind === "done" || (r.kind === "event" && !r.whole && r.at < now)) li.classList.add("gone");
   return li;
@@ -59,8 +60,78 @@ function inShort(text) {
   return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
 }
 
+// Putting a line on the list right, or taking it off without doing it.
+let changing = false;
+function changeItem(li, item) {
+  const input = el("input"), row = el("div", "", "row"), error = el("small", "", "error"), before = [...li.childNodes];
+  Object.assign(input, { value: item.text, maxLength: 500 });
+  input.setAttribute("aria-label", "Change this");
+  const close = () => { changing = false; li.classList.remove("changing"); li.replaceChildren(...before); };
+  const send = async (given) => {
+    try { await post("/api/memory", { id: item.id, ...given }); changing = false; await refresh(false); lookAtDay(); }
+    catch (problem) { error.textContent = problem.message; }
+  };
+  const save = act("Save", "small", () => send({ what: "reword", text: input.value }));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); if (e.key === "Escape") close(); });
+  row.append(save, act("Take it off my list", "small bad", () => send({ what: "drop-item" })), act("Cancel", "small", async () => close()));
+  changing = true;
+  li.classList.add("changing");
+  li.replaceChildren(input, row, error);
+  input.focus();
+}
+
+// One question a day. What is being typed stays until it is saved or skipped.
+let asking = "";
+function drawQuestion() {
+  const q = day.question;
+  if (!q) { if (!$("question-note").textContent) $("question").hidden = true; return; }
+  $("question").hidden = false;
+  if (q.key === asking) return;
+  asking = q.key;
+  $("question-text").textContent = q.text;
+  $("question-answer").value = $("question-note").textContent = "";
+  $("question").querySelector("form").hidden = false;
+}
+async function settle(given) {
+  const buttons = $("question").querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const { text } = await (await post("/api/question", { key: asking, ...given })).json();
+    asking = "";
+    $("question").querySelector("form").hidden = true;
+    $("question-note").className = "note";
+    $("question-note").textContent = text;
+    $("question").hidden = !text;
+    refresh(false);
+  } catch (problem) { $("question-note").className = "note error"; $("question-note").textContent = problem.message; }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+$("question").querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); if ($("question-answer").value.trim()) settle({ text: $("question-answer").value }); });
+$("question-skip").addEventListener("click", () => settle({ skip: true }));
+
+// The rest of the open list: what has no date yet, or is for another day.
+let allListed = false;
+function drawList() {
+  const shown = new Set(day.rows.map((r) => r.item)), items = (state?.items || []).filter((i) => !shown.has(i.id)), some = allListed ? items : items.slice(0, 5);
+  $("listed").hidden = !items.length;
+  $("items").replaceChildren(...some.map((i) => {
+    const row = el("li"), words = el("span", i.text);
+    if (i.due) words.append(el("small", new Date(i.due * 1000).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })));
+    if (i.source === "You said you would") words.append(el("small", "You said you would"));
+    row.append(words, act("Change", "small", () => changeItem(row, i)), act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: i.id }).catch(() => {}); await refresh(false); lookAtDay(); }));
+    return row;
+  }));
+  if (items.length > some.length) {
+    const more = el("li");
+    more.append(act(`Show all ${items.length}`, "small", () => { allListed = true; drawList(); }));
+    $("items").append(more);
+  }
+}
+
 function drawDay() {
   if (!passing && !recorder && !call) tell();
+  drawQuestion();
+  if (changing) return; // a line is being put right
   $("date").textContent = new Date(day.now * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   const rows = day.rows.map((r) => timeRow(r, day.now));
   if (rows.length) {
@@ -74,9 +145,10 @@ function drawDay() {
   else if (day.trouble) notes.push(day.trouble);
   else if (day.reading && !rows.length) notes.push("Reading your calendar…");
   else if (!rows.length) notes.push("Nothing is planned.");
-  if (day.undated) notes.push(`${day.undated} more on your list without a date.`);
   $("day-note").replaceChildren(notes.join(" "));
   if (!day.calendar && !TABLET) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
+
+  drawList();
 
   const jobs = day.doing.map((d) => {
     const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon(d.state === "ok" ? "check" : "close"));
@@ -128,11 +200,11 @@ async function lookAtUsage() {
   } catch { return; }
   const known = u.atom_gb !== undefined, memory = known ? u.atom_gb + u.local_gb : 0, work = known ? u.atom_cpu + u.local_cpu : 0;
   const part = (number, words) => { const span = el("span"); span.append(el("b", number), ` ${words}`); return span; };
-  $("usage").replaceChildren(...(known ? [part(memory.toFixed(1), "GB memory"), part(`${Math.round(work)}%`, "processor")] : []), part(money(u.claude.month), "this month"));
+  $("usage").replaceChildren(...(known ? [part(memory.toFixed(1), "GB memory"), part(`${Math.round(work)}%`, "processor")] : []), part(money(u.cloud.month), "this month"));
   if ($("using").hidden) return;
   const line = (name, value, big) => { const row = el("div", "", big ? "big" : ""); row.append(el("span", name), el("b", value)); return row; };
   const bar = (value, max) => { const node = el("progress"); node.max = max || 1; node.value = Math.min(value, max || 1); return node; };
-  const stop = state?.spending.stop || 0, c = u.claude;
+  const stop = state?.spending.stop || 0, c = u.cloud;
   $("using").replaceChildren(el("h3", "What Atom is using"),
     ...(known ? [
       ...(u.free_gb === undefined ? [line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb)]
@@ -142,10 +214,10 @@ async function lookAtUsage() {
       ...restOfMac(u, line),
       line("Processor", `${Math.round(work)}%`, true), bar(work, 100),
       el("p", "The AI on this Mac mostly uses the graphics chip, which isn’t counted here.", "note")] : [el("p", "I couldn’t measure memory and processor.", "note")]),
-    line("Claude this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),
+    line("Claude and GPT this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),
+    line("Claude", money(c.each.claude)), line("GPT", state?.gpt.key || c.each.gpt ? money(c.each.gpt) : "No key yet"),
     line("Tokens read", whole(c.read)), line("Tokens written", whole(c.written)),
     line("Today", `${money(c.today)}, ${c.requests} request${c.requests === 1 ? "" : "s"}`),
-    line("GPT", "Not added yet", true),
     el("p", `Dollars are before tax.${c.uncounted ? ` Tokens leave out ${c.uncounted} request${c.uncounted === 1 ? "" : "s"} from before I counted them.` : ""}`, "note"));
 }
 

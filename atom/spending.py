@@ -19,8 +19,8 @@ class Spending:
         if not price:
             raise LimitReached(f"Atom has no price for {model}, so it won't use it.")
         read, write = tokens.get("cache_read", 0), tokens.get("cache_write", 0)
-        usd = (tokens["input"] + 0.1 * read + 1.25 * write) * price["input"] + tokens["output"] * price["output"]
-        return usd / 1_000_000
+        usd = (tokens["input"] + 1.25 * write) * price["input"] + read * price.get("cached", 0.1 * price["input"]) + tokens["output"] * price["output"]
+        return usd / 1_000_000 + tokens.get("searches", 0) * self.settings["prices"]["search"]
 
     def month_total(self) -> float:
         month = time.strftime("%Y-%m")
@@ -33,19 +33,21 @@ class Spending:
             "SELECT COALESCE(SUM(usd), 0) AS month, COALESCE(SUM(tokens_in), 0) AS read, COALESCE(SUM(tokens_out), 0) AS written, "
             "SUM(tokens_in IS NULL AND usd > 0) AS uncounted, COALESCE(SUM(CASE WHEN at >= ? THEN usd END), 0) AS today, "
             "SUM(at >= ? AND usd > 0) AS requests FROM spending WHERE month=?", (today, today, time.strftime("%Y-%m"))).fetchone()
-        return {name: value or 0 for name, value in dict(row).items()}
+        each = {name: self.db.execute("SELECT COALESCE(SUM(usd), 0) FROM spending WHERE month=? AND model LIKE ?",
+                                      (time.strftime("%Y-%m"), f"{name}%")).fetchone()[0] for name in ("claude", "gpt")}
+        return {name: value or 0 for name, value in dict(row).items()} | {"each": each}
 
     def warning(self) -> bool:
         warn = self.settings["monthly_usd"]["warn"]
         return warn > 0 and self.month_total() >= warn
 
-    def reserve(self, model: str, input_tokens: int, max_output: int) -> int:
+    def reserve(self, model: str, input_tokens: int, max_output: int, searches: int = 0) -> int:
         stop = self.settings["monthly_usd"]["stop"]
         if stop <= 0:
-            raise LimitReached("Claude is off until you choose a monthly spending limit in Settings.")
-        most = self._cost(model, {"input": 1.25 * input_tokens, "output": max_output})
+            raise LimitReached("Claude and GPT are off until you choose a monthly spending limit in Settings.")
+        most = self._cost(model, {"input": 1.25 * input_tokens, "output": max_output, "searches": searches})
         if self.month_total() + most > stop:
-            raise LimitReached(f"This could take the month past your ${stop:,.2f} limit, so I haven't used Claude.")
+            raise LimitReached(f"This could take the month past your ${stop:,.2f} limit, so I haven't used a paid AI.")
         return self.db.execute(
             "INSERT INTO spending (at, month, model, usd) VALUES (?,?,?,?)",
             (time.time(), time.strftime("%Y-%m"), model, most),

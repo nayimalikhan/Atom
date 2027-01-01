@@ -1,4 +1,4 @@
-"""A stand-in for the AI services: a real local web server that speaks both wire formats.
+"""A stand-in for the AI services: a real local web server that speaks all three wire formats.
 
 Each request takes the next scripted reply. A reply is text, a list of (tool, args) calls,
 an HTTP status number to fail with, or "slow" to start answering and then hang.
@@ -22,6 +22,8 @@ class FakeAI:
             Route("/v1/models", self._models),
             Route("/v1/chat/completions", self._local, methods=["POST"]),
             Route("/v1/messages", self._claude, methods=["POST"]),
+            Route("/v1/responses", self._gpt, methods=["POST"]),
+            Route("/v1/models/{model}", self._key),
         ])
         self._server = uvicorn.Server(uvicorn.Config(app, port=0, log_level="error"))
         threading.Thread(target=self._server.run, daemon=True).start()
@@ -64,6 +66,44 @@ class FakeAI:
                         yield chunk({"tool_calls": [{"index": n, "function": {"arguments": text[i:i + 7]}}]})
                 yield chunk({}, "tool_calls")
             yield "data: [DONE]\n\n"
+        return StreamingResponse(body(), media_type="text/event-stream")
+
+    async def _key(self, request):
+        return JSONResponse({}, 401 if "wrong" in request.headers["authorization"] else 200)
+
+    async def _gpt(self, request):
+        """A reply can also be a dict: an error with a status, or a whole response with its own output."""
+        reply = await self._next(request, "gpt")
+        if isinstance(reply, int):
+            reply = {"status": reply, "error": {"code": "no", "message": "no"}}
+        if isinstance(reply, dict) and "error" in reply:
+            return JSONResponse({"error": reply["error"]}, reply["status"])
+        sent = self.requests[-1][1]
+        whole = {"id": "resp_1", "model": f"{sent['model']}-2026-12-01", "status": "completed",
+                 "usage": {"input_tokens": 1000, "output_tokens": 100, "input_tokens_details": {"cached_tokens": 600, "cache_write_tokens": 200}}}
+        if isinstance(reply, dict):
+            whole |= reply
+        elif isinstance(reply, str):
+            whole["output"] = [{"type": "reasoning", "id": "rs_1", "encrypted_content": "locked", "summary": []},
+                               {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": reply, "annotations": []}]}]
+        else:
+            whole["output"] = [{"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{len(self.requests)}_{n}", "name": name, "arguments": json.dumps(args)}
+                               for n, (name, args) in enumerate(reply)]
+        if not sent["stream"]:
+            return JSONResponse(whole)
+
+        async def body():
+            def event(kind, **data):
+                return f"event: {kind}\ndata: {json.dumps({'type': kind, **data})}\n\n"
+            yield event("response.created", response={"id": "resp_1"})
+            for item in whole["output"]:
+                yield event("response.output_item.added", item={"type": item["type"]})
+                for part in item.get("content") or []:
+                    if part["type"] == "output_text":
+                        yield event("response.output_text.delta", delta=part["text"])
+            if reply == "slow":
+                await asyncio.sleep(30)
+            yield event(f"response.{whole['status']}", response=whole)
         return StreamingResponse(body(), media_type="text/event-stream")
 
     async def _claude(self, request):

@@ -1,0 +1,143 @@
+"""One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
+
+Code picks it, in this order: how an earlier decision turned out, why the owner decided something, then a gap in what
+Atom knows. A question that was answered or skipped doesn't come back.
+"""
+
+import json
+import re
+from datetime import datetime
+
+from .decisions import Decisions
+from .memory import Memory
+from .privacy import hide_secrets, looks_private
+from .tools import ToolError
+
+KEEP = 3  # days an unanswered question stays before another takes its place
+# The question, how its answer is filed, and words that show Atom already knows. Nothing here touches money, health or a job.
+BANK = {
+    "focus": ("When in the day do you think best?", "When I think best", r"think best|best work|most productive|focus(?:ed)? (?:best|in the)"),
+    "proud": ("What are you most proud of making so far?", "What I’m most proud of making", r"proud"),
+    "goal": ("What do you most want to have finished three months from now?", "What I most want finished in three months", r"my (?:main )?goal|this year i want"),
+    "drain": ("Which regular job would you happily never do again?", "A job I’d happily never do again", r"hate doing|never do again"),
+    "people": ("Who do you turn to when you’re stuck?", "Who I turn to when I’m stuck", r"when i(?:['’]m| am) stuck|mentor"),
+    "unwind": ("What helps you switch off after a long day?", "What helps me switch off", r"switch off|unwind|relax"),
+    "learn": ("What would you like to get much better at?", "What I want to get better at", r"better at|want to learn|learning to"),
+    "music": ("What do you listen to while you work?", "What I listen to while I work", r"listen to|playlist|music"),
+    "food": ("What’s your favourite thing to eat?", "My favourite thing to eat", r"favou?rite (?:food|dish|meal|thing to eat)"),
+    "place": ("Which place would you go back to tomorrow if you could?", "A place I’d go back to tomorrow", r"favou?rite (?:place|city|country)|go back to"),
+    "admire": ("Whose work do you look up to?", "Whose work I look up to", r"look up to|admire|inspir"),
+    "weekend": ("What does a really good weekend look like for you?", "A really good weekend for me", r"weekend"),
+    "style": ("When you choose between good and fast, which usually wins?", "Between good and fast, what usually wins for me", r"good enough|perfectionis|rather be fast"),
+    "stuck": ("What usually stops you from finishing something?", "What usually stops me from finishing", r"stops me|procrastinat"),
+    "start": ("What’s the first thing you do when you sit down to work?", "The first thing I do when I sit down to work", r"first thing i do"),
+    "watch": ("What have you watched or read lately that stayed with you?", "Something I watched or read that stayed with me", r"stayed with me|favou?rite (?:film|movie|book|show)"),
+    "small": ("What small thing always makes your day better?", "A small thing that makes my day better", r"makes my day"),
+    "dream": ("If you had one free month, what would you build?", "What I’d build in a free month", r"free month|dream project"),
+}
+# About something on the memory map that only one note speaks of.
+ABOUT = {
+    "person": ("How do you know {}, and what should I remember about them?", "About {}"),
+    "project": ("What’s the next big step for {}?", "The next big step for {}"),
+    "channel": ("Who is {} made for?", "Who {} is made for"),
+    "app": ("What do you mostly use {} for?", "What I mostly use {} for"),
+    "place": ("What is {} to you?", "What {} is to me"),
+    "like": ("What got you into {}?", "What got me into {}"),
+}
+
+
+class Questions:
+    def __init__(self, store, memory: Memory, diary: Decisions, settings):
+        self.store, self.memory, self.diary, self.settings = store, memory, diary, settings
+
+    def _past(self) -> list[str]:
+        return json.loads(self.store.note("questions-past") or "[]")
+
+    def _done(self, key: str) -> None:
+        self.store.note("questions-past", json.dumps([*self._past(), key][-500:]))
+
+    def _now(self) -> dict:
+        return json.loads(self.store.note("question") or "{}")
+
+    def today(self, day: str) -> dict | None:
+        """The one question for this day, or nothing once it has been dealt with."""
+        if not self.settings["reports"]["question"] or self.store.stopped:
+            return None
+        now = self._now()
+        if now.get("dealt") == day:
+            return None
+        old = now.get("key") and (datetime.fromisoformat(day) - datetime.fromisoformat(now["since"])).days >= KEEP
+        if old:
+            self._set_aside(now)
+        if old or not now.get("key") or not self._stands(now):
+            picked = self._pick(day)
+            now = {**picked, "since": day} if picked else {"dealt": day}
+            self.store.note("question", json.dumps(now))
+        return {k: now[k] for k in ("key", "kind", "text")} if now.get("key") else None
+
+    def _stands(self, now: dict) -> bool:
+        """The note it is about may have been forgotten, or the answer given in a chat meanwhile."""
+        if now["kind"] in ("why", "outcome"):
+            entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
+            return bool(entry and not entry[now["kind"]])
+        if now["kind"] == "about":
+            return any(f"thing-{t['id']}" == now["key"] and len(t["notes"]) == 1 for t in self.memory.map.things())
+        return not self._known(now["key"])
+
+    def _known(self, key: str) -> bool:
+        return any(re.search(BANK[key][2], m["text"], re.IGNORECASE) for m in self.memory.all())
+
+    def _pick(self, day: str) -> dict | None:
+        if entry := self.diary.due():
+            at = datetime.fromtimestamp(entry["at"])
+            return {"key": f"outcome-{entry['id']}", "kind": "outcome", "memory": entry["id"],
+                    "text": f"On {at.day} {at:%B} you told me: “{entry['text'].rstrip('.')}”. How did it turn out?"}
+        if entry := self.diary.without_why():
+            return {"key": f"why-{entry['id']}", "kind": "why", "memory": entry["id"],
+                    "text": f"You told me: “{entry['text'].rstrip('.')}”. What was the main reason?"}
+        past = set(self._past())
+        private = {m["id"] for m in self.memory.all() if m["private"]}
+        things = [t for t in self.memory.map.things() if t["kind"] in ABOUT and len(t["notes"]) == 1 and f"thing-{t['id']}" not in past
+                  and not private & set(t["notes"]) and not looks_private(t["name"])]
+        general = [k for k in BANK if k not in past and not self._known(k)]
+        # Turn by turn, so the map grows both deeper and wider.
+        if things and (not general or datetime.fromisoformat(day).toordinal() % 2):
+            thing = max(things, key=lambda t: (t["kind"] in ("person", "project", "channel"), t["id"]))
+            ask, about = ABOUT[thing["kind"]]
+            return {"key": f"thing-{thing['id']}", "kind": "about", "text": ask.format(thing["name"]), "about": about.format(thing["name"])}
+        if general:
+            return {"key": general[0], "kind": "general", "text": BANK[general[0]][0], "about": BANK[general[0]][1]}
+        return None
+
+    def _set_aside(self, now: dict) -> None:
+        if now["kind"] in ("why", "outcome"):
+            self.diary.not_now(now["memory"])
+        else:
+            self._done(now["key"])
+
+    def _current(self, key: str) -> dict:
+        now = self._now()
+        if not key or now.get("key") != key:
+            raise ToolError("That question is no longer open.")
+        return now
+
+    def skip(self, key: str, day: str) -> None:
+        self._set_aside(self._current(key))
+        self.store.note("question", json.dumps({"dealt": day}))
+
+    def answer(self, key: str, text: str, day: str) -> str:
+        """Saves the answer as it was given, and says so."""
+        now, text = self._current(key), hide_secrets(" ".join(text.split()))
+        if not text:
+            raise ToolError("There was no answer.")
+        if now["kind"] in ("why", "outcome"):
+            self.diary.write(now["memory"], now["kind"], text)
+            self.store.log("remember", "done", {})
+            told = "It’s in your decision diary. I’ll bring it up when you face something like it."
+        else:
+            self.memory.add(f"{now['about']}: {text.rstrip('.')}.", "fact", "You answered my question")
+            self.store.log("remember", "done", {})
+            self._done(now["key"])
+            told = "Thank you. I’ll remember that."
+        self.store.note("question", json.dumps({"dealt": day}))
+        return told

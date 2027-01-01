@@ -180,3 +180,13 @@ def test_connections_are_changed_only_from_the_page(page):
     page.post("/api/connect", json={"what": "reports", "morning": False, "evening": "20:00"})
     assert page.get("/api/state").json()["links"]["reports"]["evening"] == "20:00"
     assert page.post("/api/connect", json={"what": "reports", "evening": "soon"}).status_code >= 400
+
+
+def test_the_gpt_key_is_tried_then_stored_and_never_shown_again(page, keys):
+    for bad in ("sk-ant-test-12345678901234567", "sk-admin-12345678901234567", "hello", "sk-proj-wrong-1234567890123"):
+        assert page.post("/api/settings", json={"gpt_key": bad}).status_code == 400
+    assert keys.get("openai-api-key") is None
+    assert page.post("/api/settings", json={"gpt_key": " sk-proj-test_1234567890123 "}).status_code == 200
+    assert keys.get("openai-api-key") == "sk-proj-test_1234567890123"
+    state = page.get("/api/state")
+    assert "1234567890" not in state.text and state.json()["gpt"]["key"] is True and state.json()["claude"]["key"] is False

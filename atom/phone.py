@@ -232,7 +232,7 @@ class Phone:
             elif kind == "redo":
                 said = ""
             elif kind == "held":
-                extra.append("Part of this is private, so I kept it on your Mac. Open Atom there if you want to share it with Claude.")
+                extra.append("Part of this is private, so I kept it on your Mac. Open Atom there if you want to share it with " + event["to"].split(",")[0] + ".")
             elif kind == "approval":
                 cards.append(event)
             elif kind in ("error", "note") or kind == "action" and event["text"]:

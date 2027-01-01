@@ -79,7 +79,7 @@ class Day:
         reading = self._calendar(midnight, again)
         rows, undated = self._rows(now, midnight)
         return {"brief": brief(needs, rows, now.timestamp()), "now": now.timestamp(), "rows": rows, "undated": undated,
-                "calendar": self.links.diary.ready, "reading": reading, "trouble": self._trouble, "doing": self._doing(now, running)}
+                "calendar": self.links.diary.ready, "reading": reading, "trouble": self._trouble, "question": self.links.atom.questions.today(self.links.watch.day), "doing": self._doing(now, running)}
 
     def _rows(self, now: datetime, midnight: datetime) -> tuple[list[dict], int]:
         begin, end = midnight.timestamp(), (midnight + timedelta(days=1)).timestamp()
@@ -113,6 +113,8 @@ class Day:
 
         if running and (task := self.store.working_task()):
             line(task["goal"][:200], "Working on it now.", "working")
+        if night := links.atom.night.doing():
+            line(*night, "working")
         if self.store.stopped:
             line("Everything is stopped", "Nothing runs until you turn Atom back on.", "trouble")
             return out

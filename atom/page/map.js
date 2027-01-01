@@ -3,7 +3,7 @@
 
 let map = null, chosen = 0, again = 0;
 const shut = new Set(); // the branches the owner has closed
-let sorted = false;
+let sorted = false, tries = 0;
 
 const pen = document.createElement("canvas").getContext("2d");
 function wide(text, size, weight) { pen.font = `${weight} ${size}px -apple-system, system-ui, sans-serif`; return pen.measureText(text).width; }
@@ -33,7 +33,7 @@ function related() {
   const pairs = new Map(), key = (a, b) => `${Math.min(a, b)}-${Math.max(a, b)}`;
   for (const t of map.ties) if (!pairs.has(key(t.one, t.two))) pairs.set(key(t.one, t.two), { one: t.one, two: t.two, word: t.word });
   for (const a of map.things) for (const b of map.things) {
-    if (a.id < b.id && !pairs.has(key(a.id, b.id)) && a.notes.some((n) => b.notes.includes(n))) pairs.set(key(a.id, b.id), { one: a.id, two: b.id, word: "" });
+    if (a.id < b.id && !pairs.has(key(a.id, b.id)) && a.notes.some((n) => b.notes.includes(n) && !a.past?.includes(n) && !b.past?.includes(n))) pairs.set(key(a.id, b.id), { one: a.id, two: b.id, word: "" });
   }
   return [...pairs.values()];
 }
@@ -42,7 +42,7 @@ const ROW = 42, GAP = 16, TALL = 32;
 function drawMap() {
   const holder = $("map"), had = holder.contains(document.activeElement) ? document.activeElement.dataset.id : "";
   $("map-note").textContent = map.waiting ? `I’m still sorting ${map.waiting} ${map.waiting === 1 ? "memory" : "memories"} onto the map…`
-    : map.things.length ? `${TABLET ? "Tap" : "Click"} a branch to open or close it, or a topic to see what I know and ask about it.` : "";
+    : map.things.length ? `${TABLET ? "Tap" : "Click"} a branch to open or close it, or a topic to see what I remember about it.` : "";
   if (!map.things.length) { holder.replaceChildren(el("p", map.waiting ? "" : "Your map starts here. Tell me about your people, projects and plans, and they grow around you.", "empty")); return; }
   const me = state.name || "You", half = wide(me, 17, 600) / 2 + 26, ties = related(), near = new Set();
   for (const t of ties) if (chosen && (t.one === chosen || t.two === chosen)) { near.add(t.one); near.add(t.two); }
@@ -114,19 +114,28 @@ function drawMap() {
   if (had) nodes.find((g) => g.dataset.id === had)?.focus();
 }
 
-function choose(id) { chosen = id; drawMap(); drawTopic(); }
+function choose(id) {
+  const before = chosen;
+  chosen = id;
+  drawMap();
+  drawTopic();
+  if (id) $("topic").focus({ preventScroll: true });
+  else if (before) $("map").querySelector(`[data-id="thing-${before}"]`)?.focus({ preventScroll: true });
+}
 
-// Beside the map: one topic, what Atom knows about it, and a way to ask.
+// On the map, next to the topic: what Atom remembers about it, and ways to put it right.
 function drawTopic() {
-  const thing = map?.things.find((t) => t.id === chosen);
-  $("topic").hidden = !thing;
-  $("all-notes").hidden = Boolean(thing);
-  if (!thing) { chosen = 0; return; }
+  const thing = map?.things.find((t) => t.id === chosen), box = $("topic");
+  box.hidden = !thing;
+  if (!thing) { chosen = 0; box.replaceChildren(); return; }
   const top = el("div", "", "about"), tools = el("div", "", "row"), name = el("h3", thing.name);
   const ask = (text) => { $("memory").close(); $("text").value = text; $("ask").requestSubmit(); };
-  const back = act("All memories", "small back", () => choose(0));
-  back.prepend(icon("back"));
-  top.append(name, el("small", map.kinds[thing.kind]));
+  const close = button("", "icon", () => choose(0));
+  close.append(icon("close"));
+  close.setAttribute("aria-label", "Close");
+  const title = el("div");
+  title.append(name, el("small", thing.id === LOOSE ? "Not on a topic yet" : map.kinds[thing.kind]));
+  top.append(title, close);
   const question = `Tell me what you know about ${thing.name}, and what belongs with it.`;
   tools.append(button("Ask about this", "yes", () => ask(question)),
     act("Rename", "small", () => {
@@ -147,8 +156,46 @@ function drawTopic() {
   });
   const notes = el("ul", "", "list");
   notes.append(...state.memories.filter((m) => thing.notes.includes(m.id)).map(memoryRow));
-  $("topic").replaceChildren(back, top, tools, ...(others.length ? [el("h4", "Belongs with"), Object.assign(el("div", "", "others"))] : []), el("h4", "What I remember"), notes);
-  $("topic").querySelector(".others")?.append(...others);
+  const links = el("div", "", "others");
+  links.append(...others);
+  box.setAttribute("aria-label", thing.name);
+  box.tabIndex = -1;
+  box.replaceChildren(top, notes, ...(others.length ? [el("h4", "Belongs with"), links] : []), ...(thing.id === LOOSE ? [] : [tools]));
+  placeTopic();
+}
+
+// Beside the topic if there is room, otherwise wherever it fits without hiding it.
+function placeTopic() {
+  const box = $("topic"), pill = $("map").querySelector(`[data-id="thing-${chosen}"]`), area = box.parentElement.getBoundingClientRect();
+  if (box.hidden || !pill) return;
+  const at = pill.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, edge = 12;
+  const within = (n, most) => Math.max(edge, Math.min(n, most - edge));
+  let x = at.right - area.left + edge, y = at.top - area.top + at.height / 2 - h / 2;
+  if (x + w > area.width - edge) x = at.left - area.left - w - edge;
+  if (x < edge) { x = at.left - area.left; y = at.bottom - area.top + edge; if (y + h > area.height - edge && at.top - area.top > area.height / 2) y = at.top - area.top - h - edge; }
+  box.style.left = `${within(x, area.width - w)}px`;
+  box.style.top = `${within(y, area.height - h)}px`;
+}
+
+// Beside the map: who the owner is, as far as Atom knows.
+function drawSummary() {
+  const { paragraphs, at, facts, stale } = map.summary, writing = stale && !state.stopped;
+  $("summary-title").textContent = state.name ? `About ${state.name}` : "About you";
+  $("summary").replaceChildren(...paragraphs.map((p) => el("p", p)));
+  $("summary").setAttribute("aria-busy", String(writing));
+  $("summary-note").textContent = !facts ? "I don’t know you yet. Tell me about your people, your work and what you like, and this grows with every chat."
+    : writing ? (paragraphs.length ? "I’m bringing this up to date…" : "I’m writing this…")
+    : paragraphs.length ? `From what you told me. Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
+    : "I know too little for a summary yet. What I remember is on the map.";
+}
+
+// Notes that are on no topic still have a place on the map, so every one can be reached.
+const LOOSE = -1;
+function gatherLoose() {
+  const placed = new Set(map.things.flatMap((t) => t.notes)), loose = state.memories.filter((m) => !placed.has(m.id)).map((m) => m.id);
+  if (!loose.length) return;
+  map.kinds = { ...map.kinds, loose: "More" };
+  map.things.push({ id: LOOSE, name: "Other notes", kind: "loose", notes: loose });
 }
 
 async function lookAtMap() {
@@ -157,14 +204,19 @@ async function lookAtMap() {
     const response = await fetch("/api/map");
     if (!response.ok) return;
     map = await response.json();
+    gatherLoose();
   } catch { return; }
   if (!sorted && map.things.length > 30) { sorted = true; for (const kind of Object.keys(map.kinds)) shut.add(kind); } // a big map opens tidy
   if (!$("memory").open) return;
   drawMap();
-  drawTopic();
-  if (map.waiting) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
+  drawSummary();
+  if (!$("topic").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTopic();
+  if (map.waiting || map.summary.stale && !state.stopped && tries++ < 40) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
 }
 
-function openMap() { chosen = 0; $("topic").hidden = true; $("all-notes").hidden = false; $("map").replaceChildren(); return lookAtMap(); }
+function openMap() { chosen = tries = 0; $("topic").hidden = true; $("map").replaceChildren(); return lookAtMap(); }
+$("memory").addEventListener("cancel", (e) => { if (chosen) { e.preventDefault(); choose(0); } }); // Esc closes the topic first
+$("map").addEventListener("click", (e) => { if (chosen && !e.target.closest("[role=button]")) choose(0); });
+$("map").addEventListener("scroll", placeTopic);
 $("memory").addEventListener("close", () => clearTimeout(again));
-window.addEventListener("resize", () => { if (map && $("memory").open) drawMap(); });
+window.addEventListener("resize", () => { if (map && $("memory").open) { drawMap(); placeTopic(); } });

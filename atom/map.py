@@ -10,6 +10,7 @@ import re
 
 from .brains import START_AGAIN, BrainError
 from .memory import Memory, stems
+from .portrait import OVER
 from .tools import ToolError
 
 KINDS = {"person": "People", "project": "Projects", "work": "Work", "channel": "Channels", "app": "Apps and tools", "place": "Places",
@@ -67,8 +68,21 @@ class Map:
 
     def look(self) -> dict:
         """What the owner's own page draws."""
-        things = self.things()
-        return {"things": things, "ties": self._rows("SELECT * FROM ties"), "kinds": KINDS, "waiting": len(self.waiting())}
+        things, ties = self.things(), self._rows("SELECT * FROM ties")
+        past = set()  # what a newer note ended still has its notes, but is no longer drawn as belonging together
+        if self.memory.portrait:
+            past = {(n, t["id"]) for n, t in self.memory.portrait.ended([(n, t) for t in things for n in t["notes"]])}
+        things = [{**t, "past": [n for n in t["notes"] if (n, t["id"]) in past]} for t in things]
+        ties = [t for t in ties if not {(t["memory"], t["one"]), (t["memory"], t["two"])} & past]
+        texts = {m["id"]: m["text"] for m in self.memory.all()}
+        ties = [{**t, "word": "" if self._misleads(t["word"], texts.get(t["memory"], "")) else t["word"]} for t in ties]
+        return {"things": things, "ties": ties, "kinds": KINDS, "waiting": len(self.waiting())}
+
+    @staticmethod
+    def _misleads(word: str, note: str) -> bool:
+        """Where a note says that something ended, or the AI made it past, "lived in" may be said of the wrong half."""
+        past = re.match(r"(?:\w+ed|was|were|had)\b", word, re.IGNORECASE)
+        return bool(OVER.search(note) or past and not re.search(rf"\b{re.escape(past[0])}\b", note, re.IGNORECASE))
 
     def waiting(self) -> list[dict]:
         return self.memory._rows("SELECT * FROM memories WHERE replaced_by IS NULL AND id NOT IN (SELECT memory FROM mapped) ORDER BY id")

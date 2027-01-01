@@ -99,8 +99,15 @@ class Settings:
                 raise SettingsError("Quiet hours must be two whole hours, such as 1 and 8.")
             if at and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
                 raise SettingsError("The evening summary needs a time such as 21:30.")
+            first, last = values["night"]["hours"]
+            if not (type(first) is int and type(last) is int and 0 <= first <= 23 and 0 <= last <= 23 and first != last):
+                raise SettingsError("The night shift needs two different whole hours, such as 23 and 8.")
+            if not _amount(values["night"]["usd"]):
+                raise SettingsError("The nightly limit must be a number, zero or more.")
             if type(values["telegram"]["owner"]) is not int or not isinstance(values["google"]["accounts"], list):
                 raise SettingsError("The settings are not in a form Atom understands.")
+            if type(values["reports"]["question"]) is not bool:
+                raise SettingsError("The daily question must be on or off.")
             if type(values["tablet"]["on"]) is not bool:
                 raise SettingsError("Tablet access must be on or off.")
             url = values["local"]["url"]

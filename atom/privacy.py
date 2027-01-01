@@ -14,6 +14,7 @@ _PRIVATE = re.compile(
     \b[A-Z]{5}\d{4}[A-Z]\b                                   # PAN
     | \b(?:aadhaar|aadhar|passport|driving\ licen[cs]e|voter\ id|pan\ card|social\ security)\b
     | \b(?:diagnos(?:is|ed)|prescription|medical|blood\ (?:test|report)|biopsy|lab\ report)\b
+    | \b(?:therap(?:y|ist)|depress(?:ed|ion)|suicid\w+|self-harm|pregnan\w+|miscarriage|medications?|antidepressants?|hiv|divorce)\b
     | \b(?:tax\ (?:return|filing|notice)|income\ tax|form\ 16|itr)\b
     | \b(?:bank\ (?:statement|account)|account\ number|ifsc|salary\ slip|payslip|cvv)\b
     | \b(?:credit\ card|debit\ card|card\ (?:number|details)|net\ ?banking|upi\ (?:id|pin)|iban|cibil|credit\ score)\b

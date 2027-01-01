@@ -184,3 +184,20 @@ def test_the_app_is_told_in_one_line(capsys):
     tell_the_app("Reminder: call\nhome", 4)
     line = capsys.readouterr().out
     assert line.count("\n") == 1 and json.loads(line) == {"notify": "Reminder: call\nhome", "item": 4}
+
+
+def test_a_report_leaves_without_its_private_lines(links, atom, store, monkeypatch):
+    sent, shown = [], []
+
+    async def send(text, *_):
+        sent.append(text)
+
+    monkeypatch.setattr(links.atom.phone, "send", send)
+    monkeypatch.setattr(links.watch, "notify", lambda text, item: shown.append(text))
+    atom.memory.add_item("Talk to Sana about the move", None, "test", private=True)
+    atom.memory.add_item("Send parcel", None, "test")
+    links.clock = links.clock.replace(hour=21, minute=35)
+    asyncio.run(links.watch.tick())
+    assert "Sana" not in sent[0] + shown[0] and "Send parcel" in sent[0] and "1 private thing is in Atom on your Mac." in sent[0]
+    last = store.messages()[-1]
+    assert "Talk to Sana about the move" in last["text"] and last["private"] and "\u2063" not in last["text"]
