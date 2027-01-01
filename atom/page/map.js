@@ -181,7 +181,7 @@ function placeTopic() {
 function drawSummary() {
   const { paragraphs, at, facts, stale } = map.summary, writing = stale && !state.stopped;
   $("summary-title").textContent = state.name ? `About ${state.name}` : "About you";
-  $("summary").replaceChildren(...paragraphs.map((p) => el("p", p.map((s) => s.text).join(" "))));
+  $("summary").replaceChildren(...paragraphs.map((p) => el("p", p)));
   $("summary").setAttribute("aria-busy", String(writing));
   $("summary-note").textContent = !facts ? "I don’t know you yet. Tell me about your people, your work and what you like, and this grows with every chat."
     : writing ? (paragraphs.length ? "I’m bringing this up to date…" : "I’m writing this…")

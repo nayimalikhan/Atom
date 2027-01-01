@@ -146,7 +146,7 @@ class Coordinator:
         self.local = LocalBrain(settings)
         self.tidy = Tidy(self.local)
         self.map = Map(self.memory, self.local)
-        self.portrait = Portrait(store, self.memory, self.local)
+        self.portrait = Portrait(store, self.memory, self.local, settings)
         self.learn = Learn(store, self.memory, self.gate, self.local)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.jobs: set[asyncio.Task] = set()
