@@ -55,7 +55,7 @@ function spinning() {
 }
 
 function inShort(text) {
-  const plain = text.replace(/[*`#]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
+  const plain = text.replace(/^\s*(?:\*\*[^*\n]+\*\*|#+ .*)\s*$/gm, "").replace(/[*`#]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
   return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
 }
 
