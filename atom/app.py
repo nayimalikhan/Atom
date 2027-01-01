@@ -153,11 +153,12 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def whole_map(request: Request):
         """Looking at the map is also a reason to finish it."""
-        if atom.map.waiting() and not store.stopped and not atom.jobs:
-            filing = asyncio.create_task(atom.map.catch_up(lambda: bool(atom.jobs)))
+        summary = atom.portrait.look()
+        if (atom.map.waiting() or summary["stale"]) and not store.stopped and not atom.jobs:
+            filing = asyncio.create_task(atom.sort_memories())
             greeting.add(filing)
             filing.add_done_callback(greeting.discard)
-        return JSONResponse(atom.map.look())
+        return JSONResponse({**atom.map.look(), "summary": summary})
 
     async def earlier(request: Request):
         before = request.query_params.get("before", "")

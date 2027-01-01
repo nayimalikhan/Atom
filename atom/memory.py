@@ -44,6 +44,7 @@ def stems(text: str) -> set[str]:
 
 class Memory:
     map = None  # how the notes belong together, once attached
+    portrait = None  # the summary of the owner, once attached
 
     def __init__(self, store: Store):
         self.db = store.db
@@ -86,6 +87,8 @@ class Memory:
             current = ids.pop()
             ids += [r["id"] for r in self._rows("SELECT id FROM memories WHERE replaced_by=?", current)]
             self.db.execute("DELETE FROM memories WHERE id=?", (current,))
+        if self.portrait:
+            self.portrait.prune()
 
     def relevant(self, asked: str, room: int, cloud: bool) -> list[dict]:
         """Everything if it fits. Otherwise habits first, then what the question is about, then the newest."""

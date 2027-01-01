@@ -14,6 +14,7 @@ from .gate import Gate, Result
 from .learn import Learn
 from .map import Map
 from .memory import Memory, memory_tools
+from .portrait import Portrait
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .settings import Settings
 from .spending import LimitReached, Spending
@@ -145,6 +146,7 @@ class Coordinator:
         self.local = LocalBrain(settings)
         self.tidy = Tidy(self.local)
         self.map = Map(self.memory, self.local)
+        self.portrait = Portrait(store, self.memory, self.local)
         self.learn = Learn(store, self.memory, self.gate, self.local)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.jobs: set[asyncio.Task] = set()
@@ -162,6 +164,13 @@ class Coordinator:
     async def free(self) -> None:
         while self.jobs:
             await asyncio.wait(set(self.jobs))
+
+    async def sort_memories(self) -> None:
+        """Puts new notes on the map, then writes the summary of the owner again if it changed. The owner always goes first."""
+        def busy():
+            return bool(self.jobs) or self.store.stopped
+        await self.map.catch_up(busy)
+        await self.portrait.catch_up(busy)
 
     def stop(self) -> None:
         self.store.set_stopped(True)

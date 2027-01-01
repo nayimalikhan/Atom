@@ -110,8 +110,8 @@ class Watch:
 
     async def file_memories(self) -> None:
         """New notes go on the map soon after a chat, while the AI on this Mac is still loaded. It is never woken just for this."""
-        if time.time() - self.atom.local.used < 300 and not self.atom.jobs and self.atom.map.waiting():
-            await self.atom.map.catch_up(lambda: bool(self.atom.jobs))
+        if time.time() - self.atom.local.used < 300 and not self.atom.jobs:
+            await self.atom.sort_memories()
 
     async def look_at_flows(self) -> None:
         if not self.flows.ready:

@@ -59,6 +59,24 @@ function inShort(text) {
   return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
 }
 
+// The rest of the open list: what has no date yet, or is for another day.
+let allListed = false;
+function drawList() {
+  const shown = new Set(day.rows.map((r) => r.item)), items = (state?.items || []).filter((i) => !shown.has(i.id)), some = allListed ? items : items.slice(0, 5);
+  $("listed").hidden = !items.length;
+  $("items").replaceChildren(...some.map((i) => {
+    const row = el("li"), words = el("span", i.text);
+    if (i.due) words.append(el("small", new Date(i.due * 1000).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })));
+    row.append(words, act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: i.id }).catch(() => {}); await refresh(false); lookAtDay(); }));
+    return row;
+  }));
+  if (items.length > some.length) {
+    const more = el("li");
+    more.append(act(`Show all ${items.length}`, "small", () => { allListed = true; drawList(); }));
+    $("items").append(more);
+  }
+}
+
 function drawDay() {
   if (!passing && !recorder && !call) tell();
   $("date").textContent = new Date(day.now * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
@@ -74,9 +92,10 @@ function drawDay() {
   else if (day.trouble) notes.push(day.trouble);
   else if (day.reading && !rows.length) notes.push("Reading your calendar…");
   else if (!rows.length) notes.push("Nothing is planned.");
-  if (day.undated) notes.push(`${day.undated} more on your list without a date.`);
   $("day-note").replaceChildren(notes.join(" "));
   if (!day.calendar && !TABLET) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
+
+  drawList();
 
   const jobs = day.doing.map((d) => {
     const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon(d.state === "ok" ? "check" : "close"));

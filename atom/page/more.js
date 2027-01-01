@@ -151,10 +151,10 @@ function drawLinks() {
 $("show-settings").addEventListener("click", () => { recoveryKey = linkError.textContent = ""; if (state) drawLinks(); });
 $("settings").addEventListener("close", () => { recoveryKey = ""; });
 
-// Memory and the open list
+// Memory
 async function edit(given) {
   $("memory-error").textContent = "";
-  try { await post("/api/memory", given); await refresh(false); await lookAtMap(); drawMemory(); return true; }
+  try { await post("/api/memory", given); await refresh(false); await lookAtMap(); return true; }
   catch (error) { $("memory-error").textContent = error.message; }
 }
 
@@ -166,28 +166,17 @@ function memoryRow(m) {
       const { box, input } = field("Correct this memory", { value: m.text, maxLength: 500 });
       const save = act("Save", "small", () => edit({ what: "correct", id: m.id, text: input.value }));
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
-      row.replaceChildren(box, save, act("Cancel", "small", drawMemory));
+      row.replaceChildren(box, save, act("Cancel", "small", drawTopic));
       input.focus();
     }),
     act("Forget", "small bad", () => {
-      tools.replaceChildren(el("small", "Forget this for good?"), act("Yes, forget it", "small bad", () => edit({ what: "forget", id: m.id })), act("Keep", "small", drawMemory));
+      tools.replaceChildren(el("small", "Forget this for good?"), act("Yes, forget it", "small bad", () => edit({ what: "forget", id: m.id })), act("Keep", "small", drawTopic));
     }),
   );
   return row;
 }
 
-function drawMemory() {
-  $("items").replaceChildren(...state.items.map((i) => {
-    const row = el("li"), done = el("div", "", "actions");
-    done.append(act("Done", "small", () => edit({ what: "finish", id: i.id })));
-    row.append(el("span", i.text), el("small", i.due ? new Date(i.due * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "No date"), done);
-    return row;
-  }));
-  if (!state.items.length) $("items").append(el("li", "Nothing is open.", "empty"));
-  $("memories").replaceChildren(...state.memories.map(memoryRow));
-  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Tell Atom something about you and it appears here.", "empty"));
-}
-$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { $("memory").showModal(); openMap(); drawMemory(); } });
+$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { $("memory").showModal(); openMap(); } });
 $("memory-close").addEventListener("click", () => $("memory").close());
 
 // The Mac app says whether macOS lets Atom show notifications.
