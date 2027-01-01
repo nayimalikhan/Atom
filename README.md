@@ -2,4 +2,124 @@
 
 A personal AI assistant that runs on your own Mac. You give it an objective. It plans, acts within rules you set, and checks the result before it says "done".
 
-**Status: early.** The design is still being finished while the core is built alongside it.
+**Status: early.** The design is still being finished while the core is built alongside it. Today Atom is a Mac app that you type or talk to. It makes short plans, works with text files in one folder, remembers what you tell it and keeps your open list. Gmail, Google Calendar, YouTube, n8n and Telegram are built and tested against stand-in services, but have not run with real accounts yet. The core has had a short trial on one Mac, not everyday use.
+
+## How it works
+
+- **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. A small line under each reply shows which AI did the work.
+- **Three ways in.** Type, call or record. On a call you just talk: Atom notices when you stop, answers out loud and listens again. Recording puts your words in the box, to check before you send them.
+- **Memory is a map.** The AI on your Mac sorts what you tell it into people, projects and other topics around you, and links what belongs together. Every topic and link comes from a note you can read, correct or delete.
+- **It keeps your place.** Ask "Where was I?", or "Where was I with the garden plan?". Code answers from Atom's own record: where you left off, what is undecided and what is open. The AI on the Mac only adds a small next step.
+- **It keeps your promises.** Say "I'll send the files tomorrow" in passing and it goes on your list. Atom asks about it once, in time.
+- **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It reminds you of that when you face something similar.
+- **One question a day.** On the home screen, never as an interruption, about something Atom doesn't know yet. Skip it, or switch it off in Settings.
+- **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
+- **More than one brain.** A free model on the Mac handles small and private things. Two paid ones are optional. Claude works outwards: building, coding and getting things done. GPT works inwards: your own life, creative direction and research on the web. Ask for either by name, and if one can't answer, the other takes over.
+- **They check each other.** On bigger work, the other AI gets only your request and the result, and gives at most four points. The one that did the work changes just those passages. If they still disagree, Atom asks you. Short answers, calls and private work skip this.
+- **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
+- **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude or GPT needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
+- **No AI sees a password.** Passwords, keys and card numbers are blanked out before any AI, local or not, reads a file or an email.
+- **Checked results.** After every change, Atom looks at the real file. If an AI claims work it didn't do, Atom sends it back, then says so.
+- **A monthly spending limit.** The most a request could cost is set aside before it is sent. One limit covers Claude and GPT, and both stay off until you choose it.
+- **It speaks up, but not often.** Reminders, a morning report, an evening summary and failure alerts are written by code, not AI. Alerts stop at ten a day and wait at night, unless it is an emergency.
+- **A night shift.** Give Atom a big writing or thinking job before bed. A cloud AI plans it, the free AI on your Mac does most of the steps, and the cloud AI helps with the hard ones and gives feedback at the end. In the morning there is one new file and a list of what to check. The moon button opens Night Shift, its own screen: give it jobs, change the plan, start, pause or cancel, read the result, and ask for a change to any part. It hasn't had a full night with the real AI on a Mac yet.
+- **Backups that are tried out.** Each night an encrypted copy goes to a drive you choose, and Atom opens it again to check it.
+- **One stop switch.** It halts all work, and stays on after a restart until you turn it off.
+
+| Action | Starting rule |
+| --- | --- |
+| Read files in the Atom folder | Goes ahead |
+| Save a new file | Goes ahead, then tells you |
+| Replace a file | Asks first |
+| Delete a file | Asks first, and needs the words "Yes, I confirm". A copy is kept. |
+| Remember a fact, add to your list | Goes ahead, then tells you |
+| Read email, calendar, YouTube and n8n | Goes ahead |
+| Send an email, invite, move or answer an event | Asks first |
+| Email someone new, cancel an event | Asks first, and needs "Yes, I confirm" |
+| Payments, banking, passwords, security settings | Never |
+
+## Try it on a Mac
+
+1. Have a local AI running: [Ollama](https://ollama.com) with a model, or [LM Studio](https://lmstudio.ai) (Atom starts its server when needed).
+2. Install [uv](https://docs.astral.sh/uv/), then run these in Terminal:
+
+   ```
+   uv tool install https://github.com/nayimalikhan/Atom/archive/refs/heads/main.zip
+   atom --install-app
+   ```
+
+This puts Atom in the Applications folder inside your home folder. It needs Apple's free command line tools. Without them, run `atom` to use it in your browser. Either way, only that Mac can reach it until you pair a tablet. Control-Option-Space shows and hides the app.
+
+To use Claude as well, open Settings and add a [Claude API key](https://platform.claude.com) and a monthly limit in US dollars. Claude API use is billed by Anthropic, separately from a Claude subscription.
+
+For GPT, add an [OpenAI API key](https://platform.openai.com) in the same place. It is billed by OpenAI, separately from a ChatGPT plan. Both keys are kept in the Mac's Keychain.
+
+Connections, memory, reports and backups are in Settings and behind the bookmark button. To bring back a backup, quit Atom and run `atom --restore` with the file.
+
+To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom`, and the conversation and settings in `~/Library/Application Support/Atom`.
+
+## Use it on an Android tablet
+
+The app in `android/` shows Atom's own window from the Mac, over your own Wi-Fi. The Mac does all the work and has to be awake. It needs Android 10 or later.
+
+1. On the Mac, open Settings, then Tablet, and press "Turn on and pair". If macOS asks, allow incoming connections.
+2. Open Atom on the tablet and type the code. It works once, for five minutes.
+
+Tablet access is off until you do this, and "Turn off" closes it again. The link is encrypted, and the tablet accepts only your Mac's certificate. A paired tablet can talk, approve and stop things under the same rules. It can't see or change keys, connections or settings. Remove a tablet in the same place if you lose it.
+
+To build it, install the Android SDK and run `./gradlew assembleRelease` in `android/`, then sign the file with your own key. It uses no libraries, so it is about 50 KB.
+
+## Known limits
+
+- The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
+- Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
+- While GPT searches the web, it can't use your connected accounts or your saved memories, but it does see the message and the recent chat.
+- Promises and decisions are found by common English wording, then checked by the AI on the Mac. It will miss some, and may list one you didn't mean. You can change or remove any of them.
+- The check for claimed work looks for common English phrases, so it can miss some.
+- Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
+- The tablet app shows nothing while it is closed. Alerts come through Telegram.
+- The night shift works from your files and what you told it. It can't browse. It runs only while the Mac is plugged in with the lid open, and steps aside when you use Atom.
+- Talk understands English only and needs a one-time 480 MB download.
+- Telegram messages pass through Telegram's servers. Atom sends only a "look on your Mac" for anything that looks private.
+- Conversations are stored on the Mac unencrypted, readable by your user account. Turn on FileVault.
+
+## For developers
+
+```
+uv sync
+uv run pytest
+uv run ruff check .
+```
+
+| File | What it holds |
+| --- | --- |
+| `atom/gate.py` | The permission gate |
+| `atom/tools.py` | What Atom can do, and how each result is checked |
+| `atom/coordinator.py` | One request from start to finish, and Atom's personality |
+| `atom/brains.py` | The local AI, Claude and GPT |
+| `atom/review.py` | How Claude and GPT check each other |
+| `atom/truth.py` | Compares what an AI says with what really happened |
+| `atom/memory.py` | Memories and the open list |
+| `atom/map.py` | How memories belong together |
+| `atom/recall.py` | "Where was I?" |
+| `atom/notice.py`, `atom/promises.py`, `atom/decisions.py` | Promises and decisions made in passing |
+| `atom/question.py` | The question of the day |
+| `atom/times.py` | Reads "tomorrow" or "by Friday at 5" |
+| `atom/plan.py` | Plans by the AI on this Mac |
+| `atom/night.py` | The night shift |
+| `atom/links/` | Google, YouTube and n8n |
+| `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
+| `atom/backup.py` | Backups |
+| `atom/tablet.py` | The door for a paired tablet |
+| `android/` | The tablet app |
+| `atom/mac/` | The Mac app |
+| `atom/ears.py` | Speech to text |
+| `atom/tidy.py` | Cleans up spoken words, on the Mac |
+| `atom/privacy.py`, `atom/spending.py` | What stays on the Mac, and the monthly limit |
+| `atom/store.py` | The SQLite file |
+| `atom/app.py`, `atom/page/` | The private window |
+| `atom/defaults.toml` | Starting rules, models and prices |
+
+## Credits
+
+Speech to text uses NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (CC BY 4.0), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).

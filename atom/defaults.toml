@@ -1,0 +1,99 @@
+# Atom's starting settings. Personal choices are kept on the Mac in settings.json, never here.
+
+name = ""            # what Atom calls you
+
+[files]
+folder = "~/Atom"    # the only folder Atom can touch
+
+[rules]
+# go      = Atom goes ahead
+# tell    = Atom goes ahead, then tells you
+# ask     = Atom asks first
+# confirm = Atom asks first and needs the phrase "Yes, I confirm"
+# never   = Atom never does it
+"files.read" = "go"
+"files.save" = "tell"
+"files.replace" = "ask"
+"files.delete" = "confirm"
+"memory.facts" = "tell"
+"memory.habits" = "ask"      # changing how Atom behaves
+"memory.forget" = "ask"
+"list.change" = "tell"
+"mail.read" = "go"
+"mail.draft" = "go"
+"mail.archive" = "tell"      # newsletters only
+"mail.send" = "ask"
+"mail.send_new" = "confirm"  # the first message to someone new
+"calendar.read" = "go"
+"calendar.add" = "tell"      # with no other guests
+"calendar.invite" = "ask"
+"calendar.move" = "ask"
+"calendar.answer" = "ask"
+"calendar.cancel" = "confirm"
+"channels.read" = "go"
+"flows.read" = "go"
+"flows.instruct" = "ask"
+
+[google]
+accounts = []
+
+[telegram]
+owner = 0            # the one Telegram account Atom answers
+bot = ""
+
+[tablet]
+on = false           # lets your paired tablet reach Atom over your own Wi-Fi
+
+[reports]
+morning = true       # when you first use Atom each day
+evening = "21:30"    # end-of-day summary, or "" for none
+question = true      # one question a day on the home screen, which never interrupts
+interruptions = 10   # at most this many alerts a day, not counting reports or reminders you set
+quiet = [1, 8]       # no alerts from 1am to 8am, except emergencies
+
+[night]
+hours = [23, 8]      # when Atom may work on big jobs by itself, once you have stopped using it
+usd = 0.25           # the most paid AI may cost in one night, inside the monthly limit
+
+[backup]
+folder = ""          # your backup drive
+
+[n8n]
+url = ""
+
+[monthly_usd]
+# Monthly limits for paid AI, in US dollars before tax. 0 means paid AI stays off until you choose a limit.
+warn = 0
+stop = 0
+
+[claude]
+model = "claude-sonnet-5-6"
+effort = "low"
+max_tokens = 16000
+
+[gpt]
+model = "gpt-6.2-sol"
+effort = "low"
+max_tokens = 16000
+research_effort = "medium"   # for research on the web
+research_tokens = 25000
+searches = 8                 # at most this many web searches in one step
+
+[local]
+# Any local AI app with an OpenAI-style address works. Empty means: look for Ollama, then LM Studio.
+url = ""
+model = ""
+
+[prices]
+# US dollars per million tokens, checked December 2026. A model without a price is never used.
+search = 0.01        # one web search by GPT
+
+[prices.models]
+"gpt-6.2-sol" = { input = 2.0, cached = 0.1, output = 10.0 }
+"gpt-6.1-terra" = { input = 1.0, cached = 0.05, output = 5.0 }
+"claude-sonnet-5-6" = { input = 2.0, output = 10.0 }
+"claude-sonnet-5-5" = { input = 2.0, output = 10.0 }
+"claude-sonnet-5" = { input = 2.0, output = 10.0 }
+"claude-opus-5-6" = { input = 4.0, output = 20.0 }
+"claude-opus-5-5" = { input = 4.0, output = 20.0 }
+"claude-haiku-5-5" = { input = 0.5, output = 2.5 }
