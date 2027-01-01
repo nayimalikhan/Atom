@@ -20,10 +20,13 @@ For each line give kind:
 - neither: talk about this chat, a wish, a guess, a feeling, a story about the past, somebody else's job, or a job for the assistant
 Also give named: the same words again, but with "it", "them", "that" or "the second one" replaced by what it stands for in the earlier lines. Change nothing else."""
 TURNED = """A person, called the owner, once decided something and said what would change their mind. Now they said something new. Reply with JSON only.
-For each numbered decision, say if that turning point has really happened:
-- happened: the new message plainly says that it is true now
-- not: it is about something else, or says it has not happened, or it is only a plan, a wish, a worry, a question or a maybe
-If you are not sure, say not."""
+In a turning point, "it" stands for the thing that was decided on. For each numbered decision give:
+- meant: the thing the turning point is about, by its name. about: the thing the new message is about, by its name. same: "yes" only if these two are the same thing
+- state: has that turning point really happened?
+  happened: the new message plainly says that it is true now
+  not: it is about something else, or says it has not happened, or it is only a plan, a wish, a worry, a question or a maybe
+If you are not sure, say not.
+Example: "Decided: I will keep the red bike. Would change their mind if: it breaks. The owner now says: The washing machine broke." gives {"1": {"meant": "the red bike", "about": "the washing machine", "same": "no", "state": "not"}}"""
 MAYBE = re.compile(r"\b(?:if|unless|whether|might|maybe|perhaps|would|could|hope|hopefully|wish|imagine|suppose)\b", re.IGNORECASE)
 LAST = 2 * 86_400  # what was said longer ago is no longer followed up
 
@@ -100,11 +103,12 @@ class Notice:
             return []
         if not await self.local.find():
             raise BrainError("The AI on this Mac isn't running.")
-        row = {"type": "string", "enum": ["happened", "not"]}
+        row = {"type": "object", "additionalProperties": False, "required": ["meant", "about", "same", "state"], "properties": {
+            "meant": {"type": "string"}, "about": {"type": "string"}, "same": {"type": "string", "enum": ["yes", "no"]}, "state": {"type": "string", "enum": ["happened", "not"]}}}
         shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in near], "properties": {str(n): row for n in near}}
         asked = "\n".join(f"{n}. Decided: {d['text']} Would change their mind if: {d['flip']}" for n, d in near.items()) + f"\n\nThe owner now says: {plain}"
-        said = await answer(self.local, TURNED, asked, shape, 20 + 15 * len(near), busy)
-        return [d for n, d in near.items() if said.get(str(n)) == "happened"]
+        said = await answer(self.local, TURNED, asked, shape, 30 + 70 * len(near), busy)
+        return [d for n, d in near.items() if isinstance(a := said.get(str(n)), dict) and a.get("same") == "yes" and a.get("state") == "happened"]
 
     async def _ask(self, earlier: str, whole: str, lines: dict[int, str], busy) -> dict[int, tuple[str, str]]:
         if not await self.local.find():

@@ -28,6 +28,10 @@ LINES = [
     ("We're going with the small camera.", "the price of the big one drops below 500 dollars", "The big camera's price is still 700 dollars.", False),
     ("I decided to do the editing myself.", "it takes more than five hours a week", "Editing took me nine hours this week.", True),
     ("I decided to do the editing myself.", "it takes more than five hours a week", "Editing only took two hours this week.", False),
+    ("I decided to stay with Notion.", "it gets slow", "The train was really slow today.", False),
+    ("I decided to stay with Notion.", "it gets slow", "Notion has become really slow this week.", True),
+    ("I decided to visit Lisbon in spring.", "the flights get too expensive", "The flights to Tokyo have become too expensive.", False),
+    ("I decided to visit Lisbon in spring.", "the flights get too expensive", "The Lisbon flights have become far too expensive.", True),
 ]
 
 async def main():

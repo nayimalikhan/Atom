@@ -293,8 +293,8 @@ def test_the_question_can_be_switched_off_and_stops_with_atom(atom, settings, st
 
 
 # What would change your mind?
-def turned(*verdicts):
-    return json.dumps({str(n): v for n, v in enumerate(verdicts, 1)})
+def turned(*verdicts, same="yes"):
+    return json.dumps({str(n): {"meant": "CapCut", "about": "CapCut", "same": same, "state": v} for n, v in enumerate(verdicts, 1)})
 
 
 @pytest.mark.parametrize(("text", "why", "flip"), [
@@ -315,7 +315,7 @@ def test_a_decision_comes_up_once_when_its_turning_point_has_come(atom, ai):
     for harmless in ("Is CapCut crashing for everyone?", "It might start crashing one day.", "I love football."):
         notice(atom, ai, harmless)
         assert not any("turning point" in json.dumps(r) for r in ai.requests)
-    notice(atom, ai, "My old phone keeps crashing.", turned("not"))
+    notice(atom, ai, "My old phone keeps crashing.", turned("happened", same="no"))
     assert not any("still stand" in m["text"] for m in atom.store.messages())
     notice(atom, ai, "CapCut crashed on me twice today.", turned("happened"))
     told = [m["text"] for m in atom.store.messages() if "still stand" in m["text"]]
