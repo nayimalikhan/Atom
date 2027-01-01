@@ -11,7 +11,7 @@ import re
 import time
 
 from .brains import START_AGAIN, BrainError
-from .learn import DENIES, FILLER, GLUE, _words
+from .learn_words import DENIES, FILLER, GLUE, _words
 from .memory import Memory
 
 PARTS = {"you": "who they are, where they live, health, what they can't have", "people": "family, friends, pets, other people and their news",

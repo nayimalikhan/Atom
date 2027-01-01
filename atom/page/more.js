@@ -166,7 +166,7 @@ function memoryRow(m) {
   row.append(el("span", m.text));
   if (m.why && !m.text.includes(m.why)) row.append(el("small", `Why: ${m.why}`));
   if (m.outcome) row.append(el("small", `How it turned out: ${m.outcome}`));
-  row.append(el("small", `${m.kind === "habit" ? "How I behave · " : m.kind === "decision" ? "Decision · " : ""}${m.source} · ${new Date(m.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}${m.private ? " · stays on this Mac" : ""}`), tools);
+  row.append(el("small", `${m.kind === "habit" ? "How I behave · " : m.kind === "decision" ? "Decision · " : ""}${m.source} · ${new Date(m.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}${m.days > 1 ? ` · said on ${m.days} days` : ""}${m.until ? ` · until ${new Date(m.until * 1000 - 1).toLocaleDateString([], { dateStyle: "medium" })}` : ""}${m.private ? " · stays on this Mac" : ""}`), tools);
   const page = (name, what, label) => act(name, "small", () => {
     const { box, input } = field(label, { value: m[what], maxLength: 500 });
     const save = act("Save", "small", () => edit({ what, id: m.id, text: input.value }));

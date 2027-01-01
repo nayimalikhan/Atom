@@ -10,12 +10,12 @@ import re
 import time
 from datetime import datetime
 
+from .asking import answer
 from .brains import BrainError
 from .decisions import ABOUT_THE_CHAT, CHOOSING, WHY, Decisions
 from .decisions import spot as decided
 from .learn import PASTED
 from .memory import stems
-from .notice import answer
 from .portrait import to_you
 from .privacy import REMOVED, hide_secrets, looks_private
 from .tools import ToolError

@@ -25,7 +25,7 @@ def test_a_fact_is_remembered_and_used_in_a_new_chat(atom, ai, store):
     assert next(e for e in events if e["type"] == "action")["status"] == "done"
     store.new_chat()
     ask(atom, "Which seat should I book?")
-    assert "Prefers window seats" in ai.requests[-1][1]["messages"][0]["content"]
+    assert "I actually like window seats" in ai.requests[-1][1]["messages"][0]["content"]
 
 
 def test_saying_noted_without_remembering_is_caught(atom, ai, memory):

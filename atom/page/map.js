@@ -77,7 +77,7 @@ function drawMap() {
         const ty = y + i * ROW + ROW / 2, name = t.name.length > 30 ? `${t.name.slice(0, 29)}…` : t.name, many = t.notes.length > 1;
         const w = wide(name, 14, 400) + 28 + (many ? 20 : 0), tx = way * (start + across + 40), at = way > 0 ? tx : tx - w;
         lines.push(draw("path", { d: curve(way > 0 ? from + size : from, middle, tx, ty), class: "branch" }));
-        const pill = draw("g", { class: `thing${t.id === chosen ? " chosen" : near.has(t.id) ? " near" : chosen ? " far" : ""}` },
+        const pill = draw("g", { class: `thing${t.maybe ? " maybe" : ""}${t.id === chosen ? " chosen" : near.has(t.id) ? " near" : chosen ? " far" : ""}` },
           draw("rect", { x: at, y: ty - TALL / 2, width: w, height: TALL, rx: TALL / 2 }), draw("text", { x: at + 14, y: ty + 5 }, name));
         if (many) pill.append(draw("text", { x: at + w - 12, y: ty + 4, class: "count", "text-anchor": "end" }, String(t.notes.length)));
         press(pill, `thing-${t.id}`, t.name, () => choose(t.id === chosen ? 0 : t.id));
@@ -136,6 +136,15 @@ function drawTopic() {
   const title = el("div");
   title.append(name, el("small", thing.id === LOOSE ? "Not on a topic yet" : map.kinds[thing.kind]));
   top.append(title, close);
+  if (thing.maybe) {
+    const settle = (what) => async () => { if (await edit({ what, id: thing.maybe.id })) choose(0); };
+    tools.append(act("Yes, that’s so", "small", settle("maybe-yes")), act("No", "small bad", settle("maybe-no")));
+    box.setAttribute("aria-label", thing.name);
+    box.tabIndex = -1;
+    box.replaceChildren(top, el("p", `You said this on ${new Date(thing.maybe.at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, and I’m not sure it’s lasting. I don’t use it until you say yes.`, "note"), tools);
+    placeTopic();
+    return;
+  }
   const question = `Tell me what you know about ${thing.name}, and what belongs with it.`;
   tools.append(button("Ask about this", "yes", () => ask(question)),
     act("Rename", "small", () => {
@@ -239,6 +248,13 @@ function drawTraits() {
     guesses.length ? list(guesses.map((t) => traitRow(t, true))) : el("p", "None right now. I need three choices that point the same way.", "note"));
 }
 
+// What Atom may have understood but isn't sure of. It is on the map, faint, and used for nothing until the owner says yes.
+function gatherMaybes() {
+  if (!map.maybes.length) return;
+  map.kinds = { ...map.kinds, maybe: "Not sure yet" };
+  map.things.push(...map.maybes.map((m) => ({ id: -100 - m.id, name: m.text.replace(/\.$/, ""), kind: "maybe", notes: [], maybe: m })));
+}
+
 // Notes that are on no topic still have a place on the map, so every one can be reached.
 const LOOSE = -1;
 function gatherLoose() {
@@ -255,6 +271,7 @@ async function lookAtMap() {
     if (!response.ok) return;
     map = await response.json();
     gatherLoose();
+    gatherMaybes();
   } catch { return; }
   if (!sorted && map.things.length > 30) { sorted = true; for (const kind of Object.keys(map.kinds)) shut.add(kind); } // a big map opens tidy
   if (!$("memory").open) return;

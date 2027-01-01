@@ -1,7 +1,7 @@
 """One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
 
-Code picks it, in this order: how an earlier decision turned out, why the owner decided something, whether a guess about
-how they choose is right, then a gap in what Atom knows. A question that was answered or skipped doesn't come back.
+Code picks it, in this order: how an earlier decision turned out, why the owner decided something, whether something
+Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what Atom knows. A question that was answered or skipped doesn't come back.
 """
 
 import json
@@ -12,6 +12,7 @@ from .decisions import Decisions
 from .memory import Memory
 from .privacy import hide_secrets, looks_private
 from .tools import ToolError
+from .traits import NO, YES
 
 KEEP = 3  # days an unanswered question stays before another takes its place
 # The question, how its answer is filed, and words that show Atom already knows. Nothing here touches money, health or a job.
@@ -80,6 +81,8 @@ class Questions:
         if now["kind"] in ("why", "outcome"):
             entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
             return bool(entry and not entry[now["kind"]])
+        if now["kind"] == "maybe":
+            return any(m["id"] == now["maybe"] for m in self.memory.sure.maybes())
         if now["kind"] == "trait":
             return any(g["key"] == now["trait"] for g in self.traits.guesses())
         if now["kind"] == "about":
@@ -98,6 +101,8 @@ class Questions:
             return {"key": f"why-{entry['id']}", "kind": "why", "memory": entry["id"],
                     "text": f"You told me: “{entry['text'].rstrip('.')}”. What was the main reason?"}
         past = set(self._past())
+        if self.memory.sure and (maybe := self.memory.sure.to_ask(past)):
+            return maybe
         if self.traits and (guess := self.traits.to_ask(past)):
             return guess
         private = {m["id"] for m in self.memory.all() if m["private"]}
@@ -138,6 +143,15 @@ class Questions:
             self.diary.write(now["memory"], now["kind"], text)
             self.store.log("remember", "done", {})
             told = "It’s in your decision diary. I’ll bring it up when you face something like it."
+        elif now["kind"] == "maybe":
+            if yes := YES.match(text):
+                self.memory.sure.yes(now["maybe"], text[yes.end():].strip(" ."))
+            elif NO.match(text):
+                self.memory.sure.no(now["maybe"])
+            else:
+                raise ToolError("Start with yes or no, and add anything you like after it.")
+            self._done(now["key"])
+            told = "Thank you. I’ll remember that." if yes else "Thank you. I’ve let that go."
         elif now["kind"] == "trait":
             told = self.traits.answered(now["trait"], text)
             self._done(now["key"])

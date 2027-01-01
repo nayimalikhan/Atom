@@ -6,8 +6,12 @@ Code does the rest: a note may only use words the owner really said, never a sec
 
 import json
 import re
+import time
 
+from . import sure
+from .asking import answer
 from .brains import START_AGAIN, BrainError
+from .learn_words import DENIES, FILLER, _words
 from .memory import Memory, stems
 from .privacy import REMOVED
 from .tools import ToolError
@@ -20,6 +24,15 @@ fixed dates, pets, belongings, routines, projects, the tools they use, plans and
 - line: the number of the line the fact is in. If a line holds two facts, give two notes with the same line, and leave nothing out.
 - note: one short complete sentence using only the owner's own words, with "I" and "my" kept as they are. Use the person's name instead of he or she if another line gives it.
 - corrects: the number of an already known note that this line says is no longer true, or null."""
+CHECK = """You are a careful second reader. For each numbered line that a person, called the owner, said to their assistant, answer with the one word that fits. Reply with JSON only.
+- lasting: it plainly says something about the owner, their people, things, habits or plans that will still be true in a month
+- passing: a mood, or only true now
+- unsure: a guess, a wish, an idea, or something they may do
+- joking: a joke, an exaggeration or make-believe
+- others: what somebody else says or thinks, or about somebody the owner has no tie to
+- talk: a remark, request or question about this chat, the assistant or its answer
+If two fit, never choose lasting."""
+VERDICTS = ["lasting", "passing", "unsure", "joking", "others", "talk"]
 ANSWER = {"type": "json_schema", "json_schema": {"name": "facts", "strict": True, "schema": {
     "type": "object", "additionalProperties": False, "required": ["facts"], "properties": {"facts": {"type": "array", "maxItems": 6, "items": {
         "type": "object", "additionalProperties": False, "required": ["line", "note", "corrects"], "properties": {
@@ -38,15 +51,7 @@ LIKELY = re.compile(r"\b(?:i|i['’]m|my|we|our)\b.*\b(?:like|love|hate|enjoy|pr
                     r"mother|father|wife|husband|son|daughter|friend|called|named)\b|\b(?:can['’]?t|cannot|don['’]?t) (?:stand|eat|drink|have|like)\b", re.IGNORECASE)
 PLAINLY = re.compile(r"i (?:(?:really|also|absolutely|just|do|always) )*(?:love|like|enjoy|prefer|hate|dislike|adore|can['’]?t stand|(?:am|['’]m) allergic to) "
                      r"(?!it\b|this\b|that\b|these\b|those\b|them\b|how\b|what\b|when\b|the\b|your\b|you\b|both\b|one\b)[^,;]{3,80}", re.IGNORECASE)
-FILLER = {"hones", "actua", "reall", "just", "also", "anywa", "basic", "think", "gues", "know", "well", "so", "very", "much", "then", "now", "too"}
 CORRECTS = re.compile(r"\b(?:actually|instead|no longer|any ?more|not|now|changed|moved|wrong|correction|used to|stopped)\b|n['’]t\b", re.IGNORECASE)
-DENIES = re.compile(r"\b(?:no|not|never|none|stopped|quit|used to|hate|dislike|except|unless|only|without|former|ex)\b|n['’]t\b", re.IGNORECASE)
-GLUE = frozenset(re.findall(r"\S+", "i me my mine we our us a an the and or but is are am was were be been has have had do does of to in on at for with by from as it its this that who "
-           "which he she they his her their him them s ali ali's named called name"))
-
-
-def _words(text: str) -> set[str]:
-    return {w if len(w) < 4 else w[:5].rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower().replace("’", "'")) if w not in GLUE}
 
 
 def _neat(text: str) -> str:
@@ -57,6 +62,8 @@ def _neat(text: str) -> str:
 class Learn:
     def __init__(self, store, memory: Memory, gate, local):
         self.store, self.memory, self.gate, self.local, self.reading = store, memory, gate, local, False
+        self.sure = sure.Sure(memory)
+        memory.sure = self.sure
         self.notice = None  # reads each message first for promises and decisions, once attached
 
     def _unread(self) -> list[dict]:
@@ -123,11 +130,35 @@ class Learn:
         missed = {n: line for n, (line, must) in enumerate(lines, 1) if n not in picked and not must and LIKELY.search(line) and not ABOUT_ATOM.search(line)}
         if missed:
             picked |= await self._ask(context, missed, busy)
+        # A second reading, asked another way, can only hold something back. Two yeses from one AI are no proof.
+        grades = {n: self._grade(line, must, question) for n, (line, must) in enumerate(lines, 1) if n in picked or must}
+        doubtful = {n: lines[n - 1][0] for n, g in grades.items() if g and not lines[n - 1][1]}
+        verdicts = await self._check(context, doubtful, busy) if doubtful else {}
         kept = []
         for n, (line, must) in enumerate(lines, 1):
-            if n in picked or must:
-                kept += self._keep(line, picked.get(n, []), message, question, {r["id"]: r for r in known})
+            grade = grades.get(n)
+            held = n in doubtful and (verdicts.get(n) in ("joking", "others", "talk") or verdicts.get(n) == "passing" and not sure.ends(line, message["at"]))
+            if not grade or held:  # "I'm in Goa this week" is passing, and worth knowing for a week
+                continue
+            if n in doubtful and verdicts.get(n) not in ("lasting", "passing"):  # no clear answer is no yes
+                grade = "maybe"
+            notes = picked.get(n, [])
+            if grade == "maybe" and (clear := sure.clear_part(line)):  # "My sister lives in Pune, and I might visit her"
+                line, grade, notes = clear, "fact", []
+            kept += self._keep(line, notes, message, question, {r["id"]: r for r in known}, grade)
         return kept
+
+    @staticmethod
+    def _grade(line: str, must: bool, question: str) -> str:
+        if must:
+            return "fact"
+        said = sure.grade(line)
+        return "fact" if said and question and not sure.UNSURE.search(line) else said  # a straight answer to a straight question
+
+    async def _check(self, context: str, lines: dict[int, str], busy) -> dict[int, str]:
+        shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in lines], "properties": {str(n): {"type": "string", "enum": VERDICTS} for n in lines}}
+        said = await answer(self.local, CHECK, context + "\n".join(f"{n}. {line}" for n, line in lines.items()), shape, 40 + 15 * len(lines), busy)
+        return {n: said.get(str(n)) for n in lines}
 
     async def _ask(self, context: str, lines: dict[int, str], busy) -> dict[int, list[dict]]:
         """What the AI would keep, by line."""
@@ -151,24 +182,48 @@ class Learn:
                 picked.setdefault(fact["line"], []).append(fact)
         return picked
 
-    def _keep(self, line: str, facts: list[dict], message: dict, question: str, known: dict[int, dict]) -> list[int]:
+    def _keep(self, line: str, facts: list[dict], message: dict, question: str, known: dict[int, dict], grade: str = "fact") -> list[int]:
         notes = [n for f in facts if isinstance(f.get("note"), str) and (n := _neat(f["note"]))]
         said, heard, together = _words(message["text"] + " " + question), _words(line), set().union(*map(_words, notes))
         # The owner's own sentence stands whenever the AI's notes add a word or leave one out.
-        if (not notes or not together <= said or not together & heard or heard - together - FILLER
+        if (not notes or sure.CONDITION.search(line) or sure.UNSURE.search(line) or not together <= said or not together & heard or heard - together - FILLER
                 or sum(len(DENIES.findall(n)) for n in notes) != len(DENIES.findall(line))):
             if len(line.split()) < 3:
                 return []
             notes = [_neat(line)]
         wrong = next((f["corrects"] for f in facts if isinstance(f.get("corrects"), int) and f["corrects"] in known), None)
-        kept = [self._save(note, known.get(wrong), message) for note in notes]
+        until = sure.ends(line, message["at"])
+        kept = [self._save(note, known.get(wrong), message, grade, until) for note in notes]
         return [n for n in kept if n]
 
-    def _save(self, note: str, old: dict | None, message: dict) -> int | None:
+    def in_their_words(self, text: str) -> str:
+        """What an AI wants to remember during a chat, backed by what the owner really said. Their own sentence takes the place of a looser one."""
+        said = [m["text"] for m in self.store.messages()[-16:] if m["role"] == "user"][::-1]
+        lines = [(OPENING.sub("", p.strip(" -*•\t")), m) for m in said for p in re.split(r"(?<=[.!?])\s+|\n+", m) if p.strip()]
+        wanted = _words(text)
+        best = max(lines, key=lambda pair: len(wanted & _words(pair[0])), default=("", ""))
+        if not wanted or len(wanted & _words(best[0])) < min(2, len(wanted)):
+            raise ToolError("The owner didn't say that, so it isn't saved. Only save what they really told you.")
+        asked = REMEMBER.match(best[0])
+        line = TAG.sub("", best[0][asked.end():] if asked else best[0])
+        if not asked and sure.grade(line) != "fact" and not CORRECTS.search(line) and not re.search(r"\bremember\b", best[1], re.IGNORECASE):
+            raise ToolError("The owner didn't say that plainly enough to save it as a fact. Atom keeps an eye on it, so don't say it is saved.")
+        exact = wanted <= _words(line) and len(DENIES.findall(text)) == len(DENIES.findall(line)) and not sure.CONDITION.search(line) and not sure.UNSURE.search(line)
+        return text if exact else _neat(line)
+
+    def _save(self, note: str, old: dict | None, message: dict, grade: str = "fact", until: float | None = None) -> int | None:
         if ABOUT_ATOM.search(note) or not _words(note):
             return None  # how Atom should behave needs the owner's yes
-        if any(_words(note) <= _words(r["text"]) and len(DENIES.findall(note)) == len(DENIES.findall(r["text"])) for r in self.memory.all()):
+        if until and until <= time.time():
             return None
+        if twin := next((r for r in self.memory.all() if _words(note) <= _words(r["text"]) and len(DENIES.findall(note)) == len(DENIES.findall(r["text"]))), None):
+            self.sure.heard_again(twin["id"], message["at"])
+            return None
+        # It goes against an older note without saying that something changed, so the owner is asked which one is right.
+        unclear = old and old["kind"] == "fact" and not CORRECTS.search(message["text"]) and len(_words(note) & _words(old["text"])) >= 2
+        plain = old and not unclear and CORRECTS.search(message["text"]) and not sure.UNSURE.search(note)
+        if grade == "maybe" and not plain or unclear:
+            return self.sure.maybe(note, message["at"], bool(message["private"]), old["id"] if unclear else None, until)
         # An older note goes only if the new one says all that it said. Otherwise both stay, and the newer one counts.
         if old and not (old["kind"] == "fact" and CORRECTS.search(message["text"]) and _words(old["text"]) <= _words(note)
                         and any(r["id"] == old["id"] for r in self.memory.all())):
@@ -177,5 +232,7 @@ class Learn:
             new = self.memory.add(note, "fact", "You said it in chat", old["id"] if old else None, bool(message["private"]))
         except ToolError:
             return None
+        self.sure.fact(new, message["at"], until)
+        self.sure.settled(note)
         self.store.log("remember", "done", {})
         return new

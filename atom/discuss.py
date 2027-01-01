@@ -11,9 +11,9 @@ import copy
 import json
 import re
 
+from .asking import answer as small_answer
 from .brains import START_AGAIN, BrainError, Turn
 from .memory import stems
-from .notice import answer as small_answer
 from .spending import LimitReached, Spending
 
 ROUNDS = 2  # the most exchanges after the first views, unless the owner steps in

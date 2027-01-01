@@ -9,7 +9,7 @@ from tests.test_coordinator import ask
 
 
 def learn(atom, ai, *replies):
-    ai.replies, ai.requests = [json.dumps({"facts": [{"line": n, "note": t, "corrects": c} for n, t, c in r]}) if isinstance(r, list) else r for r in replies], []
+    ai.replies, ai.requests = [json.dumps({"facts": [{"line": n, "note": t, "corrects": c} for n, t, c in r]}) if isinstance(r, list) else r for r in replies] + [json.dumps({str(n): "lasting" for n in range(1, 9)})], []
     asyncio.run(atom.learn.catch_up())
     return [m["text"] for m in reversed(atom.memory.all())]
 
@@ -113,13 +113,13 @@ def test_a_correction_never_takes_other_facts_with_it(atom, ai):
 def test_two_facts_in_one_line_part_only_when_nothing_is_lost(atom, ai):
     say(atom, "My sister Sara lives in Pune and she is vegetarian.")
     assert learn(atom, ai, [(1, "My sister Sara lives in Pune.", None), (1, "Sara is vegetarian.", None)]) == ["My sister Sara lives in Pune.", "Sara is vegetarian."]
-    say(atom, "My cat Miso is scared of thunder.")
-    assert learn(atom, ai, [(1, "My cat is Miso.", None)])[2:] == ["My cat Miso is scared of thunder."]
+    say(atom, "My cat Miso hates thunder.")
+    assert learn(atom, ai, [(1, "My cat is Miso.", None)])[2:] == ["My cat Miso hates thunder."]
 
 
 def test_a_likely_fact_gets_a_second_look(atom, ai):
     say(atom, "We always eat late on Fridays. It's raining here.")
-    assert learn(atom, ai, [], [(1, "We always eat late on Fridays.", None)]) == ["We always eat late on Fridays."] and len(ai.requests) == 2
+    assert learn(atom, ai, [], [(1, "We always eat late on Fridays.", None)]) == ["We always eat late on Fridays."] and len(ai.requests) == 3  # the last is the second reading
     assert "raining" not in ai.requests[1][1]["messages"][-1]["content"]
 
 

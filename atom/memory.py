@@ -45,6 +45,7 @@ def stems(text: str) -> set[str]:
 class Memory:
     map = None  # how the notes belong together, once attached
     portrait = None  # the summary of the owner, once attached
+    sure = None  # how sure Atom is of each note, and what it isn't sure of yet, once attached
     diary = None  # why the owner decided things and how it went, once attached
 
     def __init__(self, store: Store):
@@ -90,6 +91,8 @@ class Memory:
             ids += [r["id"] for r in self._rows("SELECT id FROM memories WHERE replaced_by=?", current)]
             self.db.execute("DELETE FROM memories WHERE id=?", (current,))
             self.db.execute("DELETE FROM decisions WHERE memory=?", (current,))
+            if self.sure:
+                self.db.execute("DELETE FROM known WHERE memory=?", (current,))
         if self.portrait:
             self.portrait.prune()
 

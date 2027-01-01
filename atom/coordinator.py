@@ -208,6 +208,7 @@ class Coordinator:
         """Puts new notes on the map, writes the summary of the owner again if it changed, then reads new choices. The owner always goes first."""
         def busy():
             return bool(self.jobs) or self.store.stopped
+        self.learn.sure.tidy_up()
         await self.map.catch_up(busy)
         await self.portrait.catch_up(busy)
         await self.traits.catch_up(busy)
@@ -899,9 +900,15 @@ class Coordinator:
             self.store.set_task(run.task, plan=steps)
             return {"type": "plan", "steps": steps}, "The owner can see the plan. Start on step 1.", False, False
         tool = self.tools.get(call.name)
-        result = await asyncio.to_thread(self.gate.request, call.name, call.args, run.task, run.outside)
+        result, args = None, call.args
+        if call.name == "remember" and call.id != "own" and tool and tool.accepts(args) and not args["kind"].strip().lower().startswith("habit"):
+            try:  # an AI can't add a fact that the owner never said
+                args = {**args, "text": self.learn.in_their_words(args["text"])}
+            except ToolError as e:
+                result = None if run.outside else Result("failed", str(e))  # from a page or an email, the owner decides on a card
+        result = result or await asyncio.to_thread(self.gate.request, call.name, args, run.task, run.outside)
         run.outside = run.outside or bool(tool and tool.outside and result.status == "done")
-        event = self._action(call.name, call.args, result)
+        event = self._action(call.name, args, result)
         run.did.append((event["tool"], event["target"], result.status + (", checked" if result.checked else "")))
         if result.approval_id:
             card = self.store.approval(result.approval_id)

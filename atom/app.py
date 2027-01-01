@@ -128,6 +128,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return FileResponse(PAGE / FILES[request.url.path])
 
     async def state(request: Request):
+        sure = atom.memory.sure.pages()
         pages = {d["id"]: {k: d[k] for k in ("why", "outcome")} for d in atom.decisions.all()}
         return JSONResponse({
             "name": settings["name"], "stopped": store.stopped, "busy": bool(running),
@@ -137,7 +138,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             **{b.name: {"key": b.ready, "model": settings[b.name]["model"]} for b in (atom.claude, atom.gpt)},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
-            "memories": [{**m, **pages.get(m["id"], {})} for m in atom.memory.all()], "items": atom.memory.items(),
+            "memories": [{**m, **sure.get(m["id"], {}), **pages.get(m["id"], {})} for m in atom.memory.all()], "items": atom.memory.items(),
             "links": {} if request.scope.get("tablet") else links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
@@ -160,7 +161,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             filing = asyncio.create_task(atom.sort_memories())
             greeting.add(filing)
             filing.add_done_callback(greeting.discard)
-        return JSONResponse({**atom.map.look(), "summary": summary, "traits": atom.traits.look()})
+        return JSONResponse({**atom.map.look(), "summary": summary, "traits": atom.traits.look(), "maybes": [{k: m[k] for k in ("id", "text", "at")} for m in atom.memory.sure.maybes()[:20]]})
 
     async def earlier(request: Request):
         before = request.query_params.get("before", "")
@@ -359,6 +360,10 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             atom.memory.later(number, time.time() + 600)
         elif what == "rename":
             atom.map.rename(number, str(data.get("text", "")))
+        elif what == "maybe-yes":
+            atom.memory.sure.yes(number)
+        elif what == "maybe-no":
+            atom.memory.sure.no(number)
         elif what == "not-a-choice":
             atom.traits.not_a_choice(number)
         elif what == "drop":

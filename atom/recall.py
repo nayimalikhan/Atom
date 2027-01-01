@@ -10,10 +10,10 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 
 from . import decisions, promises
+from .asking import answer
 from .brains import BrainError
-from .learn import GLUE, _words
+from .learn_words import GLUE, _words
 from .memory import Memory, stems, told
-from .notice import answer
 from .privacy import looks_private
 
 ASKED = re.compile(

@@ -4,13 +4,14 @@ Code finds the lines that could be one, so most messages cost nothing. The AI on
 what "it" or "them" stands for. Its words count only if the owner or Atom really used them.
 """
 
-import json
 import re
 import time
 
 from . import decisions, promises
-from .brains import START_AGAIN, BrainError
-from .learn import DENIES, FILLER, PASTED, _words
+from .asking import answer
+from .brains import BrainError
+from .learn import PASTED
+from .learn_words import DENIES, FILLER, _words
 from .privacy import REMOVED
 
 SYSTEM = """You sort lines a person, called the owner, just said to their assistant. Reply with JSON only.
@@ -87,20 +88,3 @@ class Notice:
         asked = (f"Earlier:\n{earlier}\n\n" if earlier else "") + f"The owner's whole message: {whole}\n\nLines to sort:\n" + "\n".join(f"{n}. {line}" for n, line in lines.items())
         said = await answer(self.local, SYSTEM, asked, shape, 60 + 90 * len(lines), busy)
         return {n: (r.get("kind"), r.get("named") or "") for n in lines if isinstance(r := said.get(str(n)), dict)}
-
-
-async def answer(local, system: str, text: str, shape: dict, longest: int, busy=lambda: False) -> dict:
-    """One small JSON answer from the AI on this Mac, or nothing if it makes no sense."""
-    session, out = await local.start(system, [{"role": "user", "content": text}], []), ""
-    session.longest = longest
-    session.extras = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, **session.extras}
-    async for piece in session.step():
-        if busy():
-            raise InterruptedError
-        out = "" if piece == START_AGAIN else out + piece if isinstance(piece, str) else out
-    found = re.search(r"\{.*\}", out, re.DOTALL)
-    try:
-        said = json.loads(found[0]) if found else {}
-    except ValueError:
-        said = {}
-    return said if isinstance(said, dict) else {}

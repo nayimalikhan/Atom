@@ -9,6 +9,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. A small line under each reply shows which AI did the work.
 - **Three ways in.** Type, call or record. On a call you just talk: Atom notices when you stop, answers out loud and listens again. Recording puts your words in the box, to check before you send them.
 - **Memory is a map.** The AI on your Mac sorts what you tell it into people, projects and other topics around you, and links what belongs together. Every topic and link comes from a note you can read, correct or delete.
+- **It keeps only what it is sure of.** What you say outright becomes a memory, with its conditions ("when mine is in repair"). Anything less clear is a maybe: faint on the map, never used in an answer, and gone after 60 days. It becomes a memory when you say it again on another day, or say yes. Jokes, moods and other people's words are left out, and "until Friday" ends on Friday. Code decides this, not the AI's own confidence.
 - **It keeps your place.** Ask "Where was I?", or "Where was I with the garden plan?". Code answers from Atom's own record: where you left off, what is undecided and what is open. The AI on the Mac only adds a small next step.
 - **It keeps your promises.** Say "I'll send the files tomorrow" in passing and it goes on your list. Atom asks about it once, in time.
 - **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It reminds you of that when you face something similar.
@@ -103,6 +104,7 @@ uv run ruff check .
 | `atom/review.py` | How Claude and GPT check each other |
 | `atom/truth.py` | Compares what an AI says with what really happened |
 | `atom/memory.py` | Memories and the open list |
+| `atom/learn.py`, `atom/sure.py` | Learning from what you say, and how sure Atom is |
 | `atom/map.py` | How memories belong together |
 | `atom/recall.py` | "Where was I?" |
 | `atom/notice.py`, `atom/promises.py`, `atom/decisions.py` | Promises and decisions made in passing |
