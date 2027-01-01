@@ -486,14 +486,16 @@ class Coordinator:
                  for r in self.memory.items(brain.cloud)[:25]]
         known = [r["text"] for r in self.memory.relevant("plan", 1_000, brain.cloud)][:8]
         look = "Look at the calendar first. " if any(t.name == "see_calendar" for t in self._offered()) else ""
-        shape = ("in a few spoken sentences that name the day or time of each thing" if call else
-                 "then a Markdown table with the columns Day, Time and What, one row for each thing")
+        shape = ("then two to five short spoken sentences, each giving one thing on the list its day and time, such as \"On Sunday at ten, ...\"" if call else
+                 "then a Markdown table with the columns Day, Time and What, one row for each thing, in date order")
+        extra = ("Mark anything you add yourself as a guess." if brain.cloud else
+                 "Plan only what is on the open list, in the calendar or in the message. What the owner told you only helps to choose when.")
         return (f"\n\n(For this plan. The plan covers exactly: {when}. On the owner's open list: {'; '.join(items) or 'nothing yet'}. "
                 f"The owner told you: {' '.join(known) or 'nothing that matters here'}\n{look}Write the plan now, in your reply: one short warm "
-                f"line first, {shape}. Give each real thing one day and one time, never twice and "
-                "never overlapping. Put all empty days in one last line under it, such as \"Sunday to Thursday: free\". Add no filler. Mark guesses "
-                "as guesses, and never say the owner mentioned something that isn't here. A habit you remember says when to do a job, and isn't a job itself. Don't ask for more first or "
-                "say what is missing. At most one question, on the last line.)")
+                f"line first, {shape}. Cover everything on the open list. Give each thing one day and one time, never twice and never overlapping. "
+                "Leave out empty days and say nothing about them. Nothing here is done yet, so never say it is. Don't say where a thing comes from, and give no numbers from the list. "
+                f"{extra} Never say the owner mentioned something that isn't here. A habit you remember says when to do a job, and isn't a job itself. "
+                "Don't ask for more first or say what is missing. At most one question, on the last line.)")
 
     @staticmethod
     def _no_plan(run: "_Run") -> bool:
