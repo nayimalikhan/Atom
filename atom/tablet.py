@@ -37,7 +37,7 @@ MINUTES, TRIES, ROUNDS = 5, 5, 600_000
 MAY_GET = {"/", "/page.css", "/page.js", "/more.js", "/atom.js", "/tablet.js", "/home.js", "/words.js", "/call.js", "/listen.js",
            "/map.js", "/night.js", "/api/night", "/api/map", "/api/state", "/api/usage", "/api/day", "/api/earlier"}
 MAY_POST = {f"/api/{name}" for name in (
-    "chat", "approve", "reject", "keep", "dismiss", "stop", "new-chat", "hello", "memory", "hear", "listen", "night")}
+    "chat", "approve", "reject", "keep", "dismiss", "stop", "new-chat", "hello", "memory", "question", "hear", "listen", "night")}
 
 
 def fingerprint(token: str) -> str:

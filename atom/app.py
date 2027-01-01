@@ -127,6 +127,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return FileResponse(PAGE / FILES[request.url.path])
 
     async def state(request: Request):
+        pages = {d["id"]: {k: d[k] for k in ("why", "outcome")} for d in atom.decisions.all()}
         return JSONResponse({
             "name": settings["name"], "stopped": store.stopped, "busy": bool(running),
             "messages": store.messages(), "approvals": store.pending_approvals(), "shares": list(atom.shares.values()),
@@ -135,7 +136,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
-            "memories": atom.memory.all(), "items": atom.memory.items(),
+            "memories": [{**m, **pages.get(m["id"], {})} for m in atom.memory.all()], "items": atom.memory.items(),
             "links": {} if request.scope.get("tablet") else links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
@@ -317,6 +318,14 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             atom.memory.add(str(data.get("text", "")), old["kind"], "Corrected by you", number)
         elif what == "finish":
             atom.memory.finish(number)
+        elif what == "drop-item":
+            atom.memory.drop_item(number)
+        elif what == "reword":
+            atom.memory.reword(number, str(data.get("text", "")))
+        elif what in ("why", "outcome"):
+            if atom.memory.one(number)["kind"] != "decision":
+                raise Refused("That isn't a decision.")
+            atom.decisions.write(number, what, str(data.get("text", "")))
         elif what == "later":
             atom.memory.later(number, time.time() + 600)
         elif what == "rename":
@@ -349,6 +358,17 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("That job is no longer open.")
         return JSONResponse({"ok": True})
 
+    async def question(request: Request):
+        """An answer to the question of the day, or a skip."""
+        data = await body(request)
+        key, text = str(data.get("key", "")), data.get("text")
+        if data.get("skip") is True:
+            atom.questions.skip(key, links.watch.day)
+            return JSONResponse({"text": ""})
+        if not isinstance(text, str) or len(text) > 400:
+            raise Refused("Keep that answer under 400 letters, or tell me in the chat.")
+        return JSONResponse({"text": atom.questions.answer(key, text, links.watch.day)})
+
     async def refused(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, 400)
 
@@ -360,7 +380,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
-                "hello": hello, "connect": connect, "memory": memory, "hear": hear, "listen": listen, "get-speech": get_speech,
+                "hello": hello, "connect": connect, "memory": memory, "question": question, "hear": hear, "listen": listen, "get-speech": get_speech,
             }.items()],
         ],
         exception_handlers={Refused: refused, EarsError: refused, ToolError: refused, SettingsError: refused},

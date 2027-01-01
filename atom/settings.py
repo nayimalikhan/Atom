@@ -106,6 +106,8 @@ class Settings:
                 raise SettingsError("The nightly limit must be a number, zero or more.")
             if type(values["telegram"]["owner"]) is not int or not isinstance(values["google"]["accounts"], list):
                 raise SettingsError("The settings are not in a form Atom understands.")
+            if type(values["reports"]["question"]) is not bool:
+                raise SettingsError("The daily question must be on or off.")
             if type(values["tablet"]["on"]) is not bool:
                 raise SettingsError("Tablet access must be on or off.")
             url = values["local"]["url"]

@@ -57,6 +57,7 @@ def _neat(text: str) -> str:
 class Learn:
     def __init__(self, store, memory: Memory, gate, local):
         self.store, self.memory, self.gate, self.local, self.reading = store, memory, gate, local, False
+        self.notice = None  # reads each message first for promises and decisions, once attached
 
     def _unread(self) -> list[dict]:
         """The first time, this goes back through what was said before Atom could do this."""
@@ -74,6 +75,8 @@ class Learn:
                 if message["role"] == "user":
                     if busy():
                         return
+                    if self.notice:
+                        await self.notice.read(message, before, busy)
                     kept += await self._read(message, before, busy)
                 if message["role"] == "atom":
                     before = message

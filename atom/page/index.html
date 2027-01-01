@@ -69,6 +69,10 @@
   <main id="home">
     <section id="needs"><h3>Needs you <small id="needs-count"></small></h3><div id="open" class="needs"></div></section>
     <section><h3>Today <small id="date"></small></h3><ul id="times"></ul><p id="day-note" class="note"></p></section>
+    <section id="question" hidden><h3>One question</h3>
+      <form><label id="question-text" for="question-answer"></label>
+        <div><input id="question-answer" autocomplete="off" maxlength="400"><button type="submit" class="yes">Save</button><button type="button" id="question-skip" class="plain">Skip</button></div></form>
+      <p id="question-note" class="note" role="status"></p></section>
     <section id="listed" hidden><h3>Your list</h3><ul id="items" class="list"></ul></section>
     <section id="tonight"><h3>Night shift</h3>
       <div id="night-jobs" class="needs" hidden></div>

@@ -19,8 +19,10 @@ from . import backup
 from .memory import told
 from .phone import ON_THE_MAC
 from .privacy import looks_private
+from .promises import waiting
 from .tools import ToolError
 
+OWN = "\u2063"  # ends a line that stays on this Mac. It can't be seen
 DAY_BEGINS = 4  # a late night still belongs to the day before
 
 
@@ -30,6 +32,10 @@ def notify(text: str, item: int | None = None) -> None:
         script = 'on run argv\ndisplay notification (item 1 of argv) with title "Atom"\nend run'
         with suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["osascript", "-e", script, text[:200]], capture_output=True, timeout=10, check=False)
+
+
+def _own(row: dict, line: str) -> str:
+    return line + OWN if row["private"] else line
 
 
 class Watch:
@@ -77,11 +83,16 @@ class Watch:
 
     # Speaking up
     async def tell(self, text: str, private: bool = False, item: int | None = None) -> None:
-        private = private or looks_private(text)
-        self.store.add_message("notice", text, private)
-        await asyncio.to_thread(self.notify, "Something private is waiting in Atom." if private else text, None if private else item)
+        lines = text.split("\n")
+        open_ = [line for line in lines if not line.endswith(OWN)]
+        hidden, text, outside = len(lines) - len(open_), text.replace(OWN, ""), "\n".join(open_)
+        if hidden:  # a report goes out without its private lines. The window has them all
+            outside += f"\n\n{hidden} private thing{'s are' if hidden > 1 else ' is'} in Atom on your Mac."
+        private = private or looks_private(outside)
+        self.store.add_message("notice", text, private or bool(hidden))
+        await asyncio.to_thread(self.notify, "Something private is waiting in Atom." if private else outside, None if private else item)
         with suppress(ToolError):  # it is in the window either way
-            await self.phone.send(ON_THE_MAC if private else text)
+            await self.phone.send(ON_THE_MAC if private else outside)
 
     async def alert(self, text: str, emergency: bool = False) -> None:
         """Interrupt the owner, or keep it for the next report at night and after too many in one day."""
@@ -103,9 +114,21 @@ class Watch:
     async def reminders(self) -> None:
         if self.quiet:
             return
-        for item in self.memory.due(self.now().timestamp()):
+        due = self.memory.due(self.now().timestamp())
+        reminders = [i for i in due if not waiting(i)]
+        for item in reminders:
             self.memory.reminded(item["id"])  # first, so a crash can't repeat it
             await self.tell(f"Reminder: {item['text']}", bool(item["private"]), item["id"])
+            self.atom.promises.asked([item] if len(reminders) == 1 else [])
+        # The owner didn't ask for these, so they count as an interruption and wait for tomorrow after too many.
+        count = int(self.store.note(f"alerts:{self.day}") or 0)
+        promised = [i for i in due if waiting(i)]
+        if promised and count < self.settings["reports"]["interruptions"]:
+            self.store.note(f"alerts:{self.day}", str(count + 1))
+            for item in promised:
+                self.memory.reminded(item["id"])
+            await self.tell(self.atom.promises.ask(promised), any(i["private"] for i in promised), promised[0]["id"] if len(promised) == 1 else None)
+            self.atom.promises.asked(promised)
 
     async def keep_what_was_said(self) -> None:
         """Right after a chat, or after a restart if Atom was quit too soon."""
@@ -252,16 +275,16 @@ class Watch:
 
     def _done(self, morning: bool) -> str:
         midnight = self.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        rows = [f"Finished: {i['text']}" for i in self.memory.finished_since(midnight)]
-        rows += [f"New in my memory: {m['text']}" for m in self.memory.all() if m["at"] >= midnight]
+        rows = [_own(i, f"Finished: {i['text']}") for i in self.memory.finished_since(midnight)]
+        rows += [_own(m, f"New in my memory: {m['text']}") for m in self.memory.all() if m["at"] >= midnight]
         return self._block("Done", rows)
 
     def _list(self, morning: bool) -> str:
         soon = (self.now().replace(hour=23, minute=59) + timedelta(days=0 if morning else 1)).timestamp()
         items = self.memory.items()
-        due = [f"{i['text']} ({told(i['due'])})" for i in items if i["due"] and i["due"] <= soon]
+        due = [_own(i, f"{i['text']} ({told(i['due'])})") for i in items if i["due"] and i["due"] <= soon]
         later = sum(bool(i["due"]) for i in items) - len(due)
-        undated = [i["text"] for i in items if not i["due"]]
+        undated = [_own(i, i["text"]) for i in items if not i["due"]]
         due += undated[:5] + ([f"And {len(undated) - 5} more without a date."] if len(undated) > 5 else [])
         return self._block("Your open list", due + ([f"{later} more for later."] if later else []))
 
