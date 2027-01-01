@@ -13,6 +13,8 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **It keeps your place.** Ask "Where was I?", or "Where was I with the garden plan?". Code answers from Atom's own record: where you left off, what is undecided and what is open. The AI on the Mac only adds a small next step.
 - **It keeps your promises.** Say "I'll send the files tomorrow" in passing and it goes on your list. Atom asks about it once, in time.
 - **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It also asks what would change your mind, and brings the decision up again once you say that has happened. It reminds you of that when you face something similar.
+- **It learns how you like work done.** Ask for the same change, such as "shorter", in two pieces of work on different days, and Atom asks whether to do it from now on. The AI on the Mac also sees one version you turned down and one you liked from similar work.
+- **It points out a pattern, rarely.** At most once a week, on the home screen, with the evidence: a doubt you came back to on three days, or something you called most important that has waited for weeks. Never about health, family or money.
 - **It learns how you choose.** From what you decide, pick and turn down, the AI on your Mac works out things like "you pick the simple way". Code counts: a guess needs three choices that agree, and fades when you choose differently. Memory shows each guess apart from what you told Atom, with the choices behind it. Atom uses it only after you say it's right, and still tells you when that habit would hurt your goal. It never guesses about health, family, money, faith or politics, and skips private messages.
 - **One question a day.** On the home screen, never as an interruption, about something Atom doesn't know yet. Skip it, or switch it off in Settings.
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
@@ -120,6 +122,7 @@ uv run ruff check .
 | `atom/map.py` | How memories belong together |
 | `atom/recall.py` | "Where was I?" |
 | `atom/notice.py`, `atom/promises.py`, `atom/decisions.py` | Promises and decisions made in passing |
+| `atom/ways.py` | How you like work done, and a pattern now and then |
 | `atom/traits.py` | How you choose, as guesses with the choices behind them |
 | `atom/question.py` | The question of the day |
 | `atom/times.py` | Reads "tomorrow" or "by Friday at 5" |

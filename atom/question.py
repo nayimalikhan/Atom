@@ -1,7 +1,8 @@
 """One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
 
 Code picks it, in this order: how an earlier decision turned out, why the owner decided something and what would change
-their mind, whether something Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what
+their mind, a pattern
+(once a week at most) or a liking in how work is done, whether something Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what
 Atom knows. A question that was answered or skipped doesn't come back.
 """
 
@@ -49,8 +50,8 @@ ABOUT = {
 
 
 class Questions:
-    def __init__(self, store, memory: Memory, diary: Decisions, settings, traits=None):
-        self.store, self.memory, self.diary, self.settings, self.traits = store, memory, diary, settings, traits
+    def __init__(self, store, memory: Memory, diary: Decisions, settings, traits=None, ways=None):
+        self.store, self.memory, self.diary, self.settings, self.traits, self.ways = store, memory, diary, settings, traits, ways
 
     def _past(self) -> list[str]:
         return json.loads(self.store.note("questions-past") or "[]")
@@ -82,6 +83,10 @@ class Questions:
         if now["kind"] in ("why", "outcome", "flip"):
             entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
             return bool(entry and not entry[now["kind"]])
+        if now["kind"] == "way":
+            return any(p["kind"] == now["way"] for p in self.ways.proposals())
+        if now["kind"] == "pattern":
+            return True  # it was true when it was shown, and it goes after three days
         if now["kind"] == "maybe":
             return any(m["id"] == now["maybe"] for m in self.memory.sure.maybes())
         if now["kind"] == "trait":
@@ -101,7 +106,12 @@ class Questions:
         if entry := self.diary.without_why():
             return {"key": f"why-{entry['id']}", "kind": "why", "memory": entry["id"],
                     "text": f"You told me: “{entry['text'].rstrip('.')}”. What was the main reason?"}
+        if self.ways and (pattern := self.ways.pattern(day)):
+            self.ways.shown(pattern["key"], day)
+            return pattern
         past = set(self._past())
+        if self.ways and (way := self.ways.to_ask(past)):
+            return way
         if entry := self.diary.without_flip(past):
             return {"key": f"flip-{entry['id']}", "kind": "flip", "memory": entry["id"],
                     "text": f"You told me: “{entry['text'].rstrip('.')}”. What would change your mind?"}
@@ -147,15 +157,18 @@ class Questions:
             self.diary.write(now["memory"], now["kind"], text)
             self.store.log("remember", "done", {})
             told = "It’s in your decision diary. I’ll bring it up when you face something like it."
-        elif now["kind"] == "maybe":
-            if yes := YES.match(text):
-                self.memory.sure.yes(now["maybe"], text[yes.end():].strip(" ."))
-            elif NO.match(text):
-                self.memory.sure.no(now["maybe"])
-            else:
+        elif now["kind"] in ("maybe", "way"):
+            yes = YES.match(text)
+            if not yes and not NO.match(text):
                 raise ToolError("Start with yes or no, and add anything you like after it.")
+            added = text[yes.end():].strip(" .") if yes else ""
+            if now["kind"] == "way":
+                self.ways.answered(now["way"], bool(yes), added)
+                told = "I’ll do that from now on. You can change it in Memory." if yes else "Thank you. I’ll leave it as it is."
+            else:
+                self.memory.sure.yes(now["maybe"], added) if yes else self.memory.sure.no(now["maybe"])
+                told = "Thank you. I’ll remember that." if yes else "Thank you. I’ve let that go."
             self._done(now["key"])
-            told = "Thank you. I’ll remember that." if yes else "Thank you. I’ve let that go."
         elif now["kind"] == "flip":
             self.diary.write(now["memory"], "flip", text)
             self.store.log("remember", "done", {})

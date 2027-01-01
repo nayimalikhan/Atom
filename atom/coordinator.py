@@ -29,6 +29,7 @@ from .store import Store
 from .tidy import Tidy
 from .tools import BETWEEN, Tool, ToolError, build_tools
 from .truth import MEANS, Screen, Truth
+from .ways import Ways
 
 MAX_STEPS = 10
 
@@ -179,7 +180,8 @@ class Coordinator:
         self.promises = Promises(store, self.memory)
         self.decisions = self.memory.diary = Decisions(self.memory)
         self.traits = traits.Traits(store, self.decisions, self.gate, self.local)
-        self.questions = Questions(store, self.memory, self.decisions, settings, self.traits)
+        self.ways = Ways(store, self.memory, self.gate)
+        self.questions = Questions(store, self.memory, self.decisions, settings, self.traits, self.ways)
         self.recall = Recall(store, self.memory, self.decisions, self.local)
         self.learn = Learn(store, self.memory, self.gate, self.local)
         self.learn.notice = Notice(store, self.gate, self.local, self.promises, self.decisions)
@@ -698,6 +700,8 @@ class Coordinator:
                                        "that is given, and say so if what they gave as worth another look fits now. Never guess how it turned out. Otherwise leave it out. Don't mention this note. " + " ".join(f"[{e}]" for e in earlier) + ")")
         if not run.research:
             history[-1]["content"] += self.traits.beside(run.text, brain.cloud)
+            if not brain.cloud and not run.call and THINKING.search(run.text):
+                history[-1]["content"] += self.ways.example(run.text)
         if name := self._named_file(run.text):
             event, answer, _, sensitive = await self._use_tool(Call("own", "read_file", {"name": name}), run, brain)
             if event["status"] == "done":
