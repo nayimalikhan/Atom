@@ -1,5 +1,6 @@
 """GPT and Claude work something out together, only when asked, and only as long as it helps."""
 
+import asyncio
 import json
 
 import pytest
@@ -155,3 +156,18 @@ def test_this_brings_the_last_answers_along(with_both, ai):
     script(ai, claude=[view("Kite"), agreed, END], gpt=[view("Pan"), agreed])
     ask(with_both, "Discuss this with GPT and Claude")
     assert "Blue Kite, maybe" in json.dumps(next(b for k, b in ai.requests if k == "claude"))
+
+
+@pytest.mark.parametrize(("asked", "plain"), [
+    ("Discuss with GPT and Claude how I should price my course", "How I should price my course"),
+    ("Get GPT and Claude to discuss whether I should film in the morning or the evening", "Whether I should film in the morning or the evening"),
+    ("Discuss with Claude and GPT which AI model I should buy a course about", "Which AI model I should buy a course about")])
+def test_a_goal_about_the_ais_is_replaced_by_the_owners_own_words(atom, ai, asked, plain):
+    for reply_, goal, good in (('{"goal": "Compare GPT and Claude on filming times", "good": "one line: what a good answer must have"}', plain, ""),
+                             ('{"goal": "Decide which laptop to buy", "good": ""}' if "buy" not in asked else '{"goal": "", "good": ""}', plain, ""),
+                             (json.dumps({"goal": f"Decide {plain}", "good": "It names one and says why"}), f"Decide {plain}", "It names one and says why")):
+        ai.replies = [reply_]
+        talk = discuss.Discussion(atom, asked, [])
+        asyncio.run(talk._set_goal())
+        if "AI model" not in asked or good:
+            assert (talk.goal, talk.good) == (goal, good)

@@ -437,7 +437,7 @@ class Coordinator:
         history = [m for m in self._history(self.claude, run)[:-1] if not m["content"].startswith(RECORD)][-4:]
         problem = ""
         if missing := [b.label for b in (self.claude, self.gpt) if not b.ready]:
-            problem = f"A discussion needs both Claude and GPT, and {' and '.join(missing)} has no key yet. Add it in Settings."
+            problem = "A discussion needs both Claude and GPT, and " + ("neither has a key yet. Add them in Settings." if len(missing) == 2 else f"{missing[0]} has no key yet. Add it in Settings.")
         elif not discuss.has_topic(run.text) and not history:
             problem = "What should the three of us work out? Tell me the goal in a sentence and I'll start."
         if problem:
