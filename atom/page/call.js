@@ -3,6 +3,7 @@
 
 const GOODBYE = /^\W*(?:(?:ok(?:ay)?|alright|all right|great|thanks?|thank you|atom|please|you can|now)[\s,.!]+)*(?:hang up|(?:end|stop|finish) (?:the |this |our )?call|(?:good)?bye(?:[\s,-]*bye)?|talk (?:to you )?later|that['’]?s (?:all|it)(?: for (?:now|today))?)(?:[\s,.!]+(?:now|for now|thanks?|thank you|atom|please|bye|goodbye))*\W*$/i;
 const ONLY_A_SOUND = /^\W*(?:(?:u+h+|u+m+|h+m+|m+|mm-?hmm|ah+|oh)\W*)+$/i;
+const CUT_IN = `${TABLET ? "Tap" : "Click"} the atom to cut in.`;
 const SILENCE = 90; // seconds without a word before the call ends by itself
 
 async function startCall() {
@@ -45,9 +46,9 @@ function beat({ level, talking }) {
     call.hearing = free;
     call.ear.port.postMessage(free ? "hear" : "wait");
     if (free) { call.last = now; mood("listening"); }
-    tell(free ? "I’m listening. I’ll answer when you pause." : speaking() ? "Click the atom to cut in." : "One moment…");
+    tell(free ? "I’m listening. I’ll answer when you pause." : speaking() ? CUT_IN : "One moment…");
     drawCall();
-  } else if (!free && speaking() && passing !== "Click the atom to cut in.") tell("Click the atom to cut in.");
+  } else if (!free && speaking() && passing !== CUT_IN) tell(CUT_IN);
   document.documentElement.style.setProperty("--level", free ? Math.min(1, level * 9).toFixed(2) : 0);
   if (!free) return;
   if (talking) call.last = now;
@@ -103,6 +104,7 @@ function endCall(why = "") {
 }
 
 function drawCall() {
+  stayOn(Boolean(call));
   $("talk").lastChild.textContent = call ? "End call" : "Call Atom";
   $("talk").setAttribute("aria-pressed", String(Boolean(call)));
   document.body.classList.toggle("calling", Boolean(call));

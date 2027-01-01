@@ -2,6 +2,8 @@
 const $ = (id) => document.getElementById(id);
 const log = $("log"), open = $("open"), main = $("chat");
 let call = null; // the call that is on, if any. See call.js
+const TABLET = Boolean(window.AtomTablet); // Atom's tablet app, which shows this same page. See tablet.js
+const stayOn = (on) => window.AtomTablet?.awake?.(on); // the tablet's screen, while Atom listens
 let busy = false, state = null, shown = 0, waitingFor = "", oldest = 0;
 
 // Everything from Atom is placed on the page as text, never as HTML.
@@ -405,12 +407,14 @@ function showLevel(mic) {
 
 function recordButton(on) {
   mood(on ? "listening" : "idle");
-  tell(on ? "Listening. Press the microphone again when you’ve finished, or Esc to cancel." : "");
+  tell(on ? `Listening. Press the microphone again when you’ve finished${TABLET ? "" : ", or Esc to cancel"}.` : "");
+  stayOn(on);
   $("record").setAttribute("aria-pressed", String(on));
   $("record").firstChild.firstChild.setAttribute("href", on ? "#i-check" : "#i-mic");
 }
 
 async function setUpSpeech() {
+  if (TABLET) { tell("I can’t hear you yet. Press Call Atom on your Mac once, and it sets that up.", true); return; }
   show("chat");
   const card = add(el("div", "", "card"));
   card.append(el("p", `To hear you, I need a one-time ${state.speech.size_mb} MB download. After that, your speech is turned into text on this Mac and never leaves it.`));
@@ -443,7 +447,7 @@ async function hear(sound, path = "/api/hear") {
 
 async function microphone(wishes) {
   try { return await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...wishes } }); }
-  catch { tell("I can’t use the microphone. Allow it for Atom in System Settings, Privacy & Security, Microphone.", true); return null; }
+  catch { tell(`I can’t use the microphone. Allow it for Atom in ${TABLET ? "this tablet’s Settings, Apps, Atom, Permissions" : "System Settings, Privacy & Security, Microphone"}.`, true); return null; }
 }
 
 // Record: the words land in the box, for the owner to check, change and send.
@@ -470,7 +474,7 @@ async function record() {
     const { text, problem } = await samples(new Blob(parts, { type })).then((sound) => hear(sound), () => ({ text: "", problem: "I couldn’t read that recording. Please try again." }));
     setBusy(false);
     if (!text) { tell(problem || "I didn’t catch any words. Please try again.", true); return; }
-    tell("Check it, then press Enter to send.");
+    tell(`Check it, then press ${TABLET ? "the arrow" : "Enter"} to send.`);
     const box = $("text"), before = box.value.slice(0, box.selectionStart).trimEnd(), after = box.value.slice(box.selectionEnd).trimStart();
     box.value = [before, text, after].filter(Boolean).join(" ");
     box.focus();

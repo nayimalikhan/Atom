@@ -59,6 +59,7 @@ final class Voice {
             speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { tell.accept(id, "start"); }
                 @Override public void onDone(String id) { tell.accept(id, "end"); }
+                @Override public void onStop(String id, boolean cut) { tell.accept(id, "end"); }
                 @Override public void onError(String id) { tell.accept(id, "end"); }
             });
             ready = true;

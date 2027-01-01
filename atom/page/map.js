@@ -42,7 +42,7 @@ const ROW = 42, GAP = 16, TALL = 32;
 function drawMap() {
   const holder = $("map"), had = holder.contains(document.activeElement) ? document.activeElement.dataset.id : "";
   $("map-note").textContent = map.waiting ? `I’m still sorting ${map.waiting} ${map.waiting === 1 ? "memory" : "memories"} onto the map…`
-    : map.things.length ? "Click a branch to open or close it. Click a topic to see what I know and ask about it." : "";
+    : map.things.length ? `${TABLET ? "Tap" : "Click"} a branch to open or close it, or a topic to see what I know and ask about it.` : "";
   if (!map.things.length) { holder.replaceChildren(el("p", map.waiting ? "" : "Your map starts here. Tell me about your people, projects and plans, and they grow around you.", "empty")); return; }
   const me = state.name || "You", half = wide(me, 17, 600) / 2 + 26, ties = related(), near = new Set();
   for (const t of ties) if (chosen && (t.one === chosen || t.two === chosen)) { near.add(t.one); near.add(t.two); }

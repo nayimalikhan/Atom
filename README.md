@@ -67,7 +67,7 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
 - The check for claimed work looks for common English phrases, so it can miss some.
 - Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
-- The tablet app shows nothing while it is closed. Alerts come through Telegram.
+- The tablet rings for your reminders by itself, also while the app is closed or the Mac sleeps. It knows the ones from the last time the app was open, and forgets them if the tablet restarts. Other alerts come through Telegram.
 - Talk understands English only and needs a one-time 480 MB download.
 - Telegram messages pass through Telegram's servers. Atom sends only a "look on your Mac" for anything that looks private.
 - Conversations are stored on the Mac unencrypted, readable by your user account. Turn on FileVault.
