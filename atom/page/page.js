@@ -4,7 +4,7 @@ const log = $("log"), open = $("open"), main = $("chat");
 let call = null; // the call that is on, if any. See call.js
 const TABLET = Boolean(window.AtomTablet); // Atom's tablet app, which shows this same page. See tablet.js
 const stayOn = (on) => window.AtomTablet?.awake?.(on); // the tablet's screen, while Atom listens
-let busy = false, state = null, shown = 0, waitingFor = "", oldest = 0;
+let discussing = false, busy = false, state = null, shown = 0, waitingFor = "", oldest = 0;
 
 // Everything from Atom is placed on the page as text, never as HTML.
 function el(tag, text = "", className = "") {
@@ -75,7 +75,7 @@ const VERBS = {
   read_email: "Read an email", draft_email: "Draft an email", send_draft: "Send an email", archive_newsletter: "Archive a newsletter",
   see_calendar: "Look at the calendar", add_event: "Add an event", change_event: "Change an event", cancel_event: "Cancel an event",
   answer_invite: "Answer an invitation", see_channels: "Look at YouTube", see_workflows: "Look at n8n", see_failure: "Look at a failed run",
-  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up", night_shift: "Night shift:",
+  share: "Share", tell_admin_agent: "Tell the Admin agent", backup: "Back up", night_shift: "Night shift:", discussion: "Discussion between Claude and GPT",
 };
 const OUTCOMES = { done: "done", waiting: "waiting for you", refused: "not allowed", failed: "failed", unknown: "cut off, please check", started: "started", approved: "approved by you", rejected: "rejected by you" };
 
@@ -134,6 +134,7 @@ function taskCard(t) {
 // Atom is always the one speaking. A quiet line under each reply says who helped.
 const CLOUD = { claude: "Claude", gpt: "GPT" };
 function doneBy(brain) {
+  if (brain === "both") return "Atom, with Claude and GPT together";
   const [worker, checker] = (brain || "").split("+"); // "gpt+claude": GPT did it and Claude checked it
   if (!CLOUD[worker]) return worker === "local" ? "Atom, on this Mac" : "Atom";
   return `Atom, with ${CLOUD[worker]}’s help${CLOUD[checker] ? `, checked by ${CLOUD[checker]}` : ""}`;
@@ -185,6 +186,32 @@ function follow() {
   main.scrollTop = Math.min(main.scrollHeight, start);
 }
 
+// What each side of a discussion thinks, as it goes.
+function talkLine(e) {
+  const line = el("div", "", "line plan"), what = e.who === "goal" ? "The goal" : CLOUD[e.who] || "Where they are";
+  line.append(el("strong", what), el("p", e.text));
+  if (e.good) line.append(el("p", `A good answer: ${e.good}`));
+  if (e.facts?.length) line.append(el("p", `What I told them about you: ${e.facts.join(" ")}`));
+  return line;
+}
+
+// While GPT and Claude discuss something, the box stays open so the owner can steer them.
+function letIn(on) {
+  if (on === discussing) return;
+  discussing = on;
+  $("text").dataset.usual ??= $("text").placeholder;
+  $("text").placeholder = on ? "Add something, and I’ll pass it on" : $("text").dataset.usual;
+  const send = document.querySelector("#ask [type=submit]");
+  if (send) send.disabled = on ? false : busy;
+}
+
+async function stepIn(text) {
+  $("text").value = "";
+  add(el("p", `You added: ${text}`, "line"));
+  try { await post("/api/step-in", { text }); }
+  catch (error) { add(el("p", error.message, "line bad")); $("text").value = text; }
+}
+
 async function run(path, body) {
   if (busy) return;
   setBusy(true);
@@ -201,7 +228,7 @@ async function run(path, body) {
   try {
     await read(path, body, (e) => {
       if (e.type === "ack") waitingText.textContent = e.text;
-      else if (e.type === "brain") { by = e.name; waitingText.textContent = CLOUD[by] ? `I’m on it, with ${CLOUD[by]}’s help…` : "Thinking on this Mac…"; }
+      else if (e.type === "brain") { by = e.name; waitingText.textContent = by === "both" ? "Claude and GPT are working on it…" : CLOUD[by] ? `I’m on it, with ${CLOUD[by]}’s help…` : "Thinking on this Mac…"; }
       else if (e.type === "checking") waitingText.textContent = `${CLOUD[e.name]} is checking it…`, speakAlong(text, true);
       else if (e.type === "checked") by += `+${e.name}`;
       else if (e.type === "text") {
@@ -216,7 +243,9 @@ async function run(path, body) {
           e.steps.forEach((s) => steps.append(el("li", s)));
           plan.append("The plan:", steps);
           add(plan);
-        } else if (e.type === "action") showAction(e);
+        } else if (e.type === "talk") add(talkLine(e));
+        else if (e.type === "discussing") letIn(e.on);
+        else if (e.type === "action") showAction(e);
         else if (e.type === "redo") { boxes.splice(0).forEach((b) => b.remove()); if (e.better) speaker.room = 0; else startSpeaking(); } // a better version isn’t read out again
         else if (e.type === "note") add(el("p", e.text, "line"));
         else if (e.type === "error" || e.type === "stopped") { add(el("p", e.text, "line bad")); if (call) say(e.text); }
@@ -233,6 +262,7 @@ async function run(path, body) {
   speakAlong(text, true);
   if (needsYes && speaker.on()) say("I need your yes on the screen.");
   waiting.remove();
+  letIn(false);
   if (document.body.dataset.state === "thinking") mood("idle");
   setBusy(false);
   await refresh(false);
@@ -294,6 +324,7 @@ function wantsPace(text) {
 $("ask").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = $("text").value.trim();
+  if (text && discussing) { stepIn(text); return; }
   if (!text || busy) return;
   showMessage({ role: "user", text });
   $("text").value = "";

@@ -16,6 +16,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
 - **More than one brain.** A free model on the Mac handles small and private things. Two paid ones are optional. Claude works outwards: building, coding and getting things done. GPT works inwards: your own life, creative direction and research on the web. Ask for either by name, and if one can't answer, the other takes over.
 - **They check each other.** On bigger work, the other AI gets only your request and the result, and gives at most four points. The one that did the work changes just those passages. If they still disagree, Atom asks you. Short answers, calls and private work skip this.
+- **They work things out together when you ask.** Say "discuss this with GPT and Claude". Atom sets the goal, both give a short view, and they go on only about where they differ. You can step in while they do. It stops when they agree, nothing new comes up or its own limit of $0.25 is near, and you get one recommendation, a next step and the cost.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
 - **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude or GPT needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
 - **No AI sees a password.** Passwords, keys and card numbers are blanked out before any AI, local or not, reads a file or an email.
@@ -97,6 +98,7 @@ uv run ruff check .
 | `atom/tools.py` | What Atom can do, and how each result is checked |
 | `atom/coordinator.py` | One request from start to finish, and Atom's personality |
 | `atom/brains.py` | The local AI, Claude and GPT |
+| `atom/discuss.py` | How they work something out together |
 | `atom/review.py` | How Claude and GPT check each other |
 | `atom/truth.py` | Compares what an AI says with what really happened |
 | `atom/memory.py` | Memories and the open list |

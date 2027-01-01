@@ -51,6 +51,9 @@ question = true      # one question a day on the home screen, which never interr
 interruptions = 10   # at most this many alerts a day, not counting reports or reminders you set
 quiet = [1, 8]       # no alerts from 1am to 8am, except emergencies
 
+[discussion]
+usd = 0.25           # the most one discussion between Claude and GPT may cost, inside the monthly limit
+
 [night]
 hours = [23, 8]      # when Atom may work on big jobs by itself, once you have stopped using it
 usd = 0.25           # the most paid AI may cost in one night, inside the monthly limit
