@@ -42,6 +42,20 @@ def test_a_reply_that_makes_no_sense_costs_nothing(atom, ai, reply):
     assert atom.map.look()["things"] == [] and not atom.map.waiting() and len(atom.memory.all()) == 1
 
 
+def test_a_shorter_reply_still_counts(atom, ai):
+    atom.memory.add("n8n runs the uploads for the history channel.", "fact", "test")
+    ai.replies = [json.dumps({"things": ["n8n", 7], "ties": [["n8n", "uploads for", "history channel"]], "same_as": None})]
+    asyncio.run(atom.map.catch_up())
+    assert names(atom) == {"n8n": "topic", "history channel": "topic"} and len(atom.map.look()["ties"]) == 1
+
+
+def test_what_has_nothing_to_do_with_a_question_is_set_apart(atom, ai):
+    for text in ("I edit in DaVinci Resolve.", "I don't like aisle seats."):
+        atom.memory.add(text, "fact", "test")
+    close, other = atom.memory.as_context("Which laptop suits DaVinci Resolve?", cloud=False).split("Other things you remember")
+    assert "DaVinci" in close and "aisle" not in close and "aisle" in other
+
+
 def test_a_question_finds_what_is_one_step_away(atom, ai):
     note(atom, ai, "Meera designs Blue Kite.", [("Meera", "person"), ("Blue Kite", "project")], [["Meera", "designs", "Blue Kite"]])
     note(atom, ai, "Blue Kite launches in March.", [("Blue Kite", "project")])

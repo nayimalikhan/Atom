@@ -13,7 +13,8 @@ from atom.mac import HERE, InstallError, info, install
 
 def test_the_app_can_start_atom_and_atom_leaves_with_it(tmp_path):
     (tmp_path / "settings.json").write_text(json.dumps({"files": {"folder": str(tmp_path / "Atom")}}))
-    run = "import atom.app as a; a.PORT = 8791; a.main()"
+    run = ("import keyring; from keyring.backends.null import Keyring; keyring.set_keyring(Keyring()); "  # never the real Keychain
+           "import atom.app as a; a.PORT = 8791; a.main()")
     atom = subprocess.Popen([sys.executable, "-c", run, "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             env={"ATOM_DATA": str(tmp_path), "PATH": "/usr/bin:/bin"}, text=True)
     try:

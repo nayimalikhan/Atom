@@ -21,8 +21,14 @@ Reply with JSON only, in this shape:
 - things: one to four real things the note names, such as a person, project, channel, app, place or what the owner likes. Short names, copied \
 from the note. Never the owner. Use a known name if it is the same thing.
 - kind: one of {", ".join(KINDS)}.
-- ties: how two things in this note belong together, such as ["Meera", "designs", "Blue Kite"]. Leave it empty if the note doesn't say.
+- ties: how two things in this note belong together, such as ["Meera", "designs", "Blue Kite"]. Leave it empty if the note doesn't say. Every name in a tie is also in things.
 - same_as: the number of an older note that says the same thing, or null."""
+ANSWER = {"type": "json_schema", "json_schema": {"name": "filed", "strict": True, "schema": {
+    "type": "object", "additionalProperties": False, "required": ["things", "ties", "same_as"], "properties": {
+        "things": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["name", "kind"], "properties": {
+            "name": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)}}}},
+        "ties": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}},
+        "same_as": {"type": ["integer", "null"]}}}}}
 SHAPE = """
 CREATE TABLE IF NOT EXISTS things (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, kind TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS about (memory INTEGER NOT NULL, thing INTEGER NOT NULL, UNIQUE (memory, thing));
@@ -88,6 +94,7 @@ class Map:
                  + "".join(f"Older note {r['id']}: {r['text']}\n" for r in like) + f"\nThe note to file: {note['text']}")
         session = await self.local.start(SYSTEM, [{"role": "user", "content": asked}], [])
         session.longest, out = 400, ""
+        session.extras = {"response_format": ANSWER, **session.extras}  # the first to go when an AI app doesn't know it
         try:
             async for piece in session.step():
                 out = "" if piece == START_AGAIN else out + piece if isinstance(piece, str) else out
@@ -104,17 +111,19 @@ class Map:
     def keep(self, note: dict, said: dict, like: list[dict]) -> None:
         text, known = note["text"].lower(), {t["name"].lower(): t["id"] for t in self._rows("SELECT * FROM things")}
         ids: dict[str, int] = {}
-        for thing in (said.get("things") if isinstance(said.get("things"), list) else [])[:5]:
-            name, kind = (_plain(thing.get("name")), thing.get("kind")) if isinstance(thing, dict) else ("", "")
+        ties = [list(map(_plain, t)) for t in (said.get("ties") if isinstance(said.get("ties"), list) else [])[:6] if isinstance(t, list) and len(t) == 3]
+        things = [t if isinstance(t, dict) else {"name": t} for t in (said.get("things") if isinstance(said.get("things"), list) else [])[:5]]
+        things += [{"name": end} for one, _, two in ties for end in (one, two)]  # small AIs forget to list what they tie
+        for thing in things:
+            name, kind = _plain(thing.get("name")), thing.get("kind")
             # Only what the note names. "Window seats" may be filed as "window seat".
             if not 2 <= len(name) <= 40 or name.lower() in OWNER or not (name.lower() in text or stems(name) and stems(name) <= stems(text)):
                 continue
             if name.lower() not in known:
-                known[name.lower()] = self.db.execute("INSERT INTO things (name, kind) VALUES (?,?)", (name, kind if kind in KINDS else "topic")).lastrowid
+                known[name.lower()] = self.db.execute("INSERT INTO things (name, kind) VALUES (?,?)", (name, kind if isinstance(kind, str) and kind in KINDS else "topic")).lastrowid
             ids[name.lower()] = known[name.lower()]
             self.db.execute("INSERT OR IGNORE INTO about VALUES (?,?)", (note["id"], ids[name.lower()]))
-        for tie in (said.get("ties") if isinstance(said.get("ties"), list) else [])[:6]:
-            one, word, two = map(_plain, tie) if isinstance(tie, list) and len(tie) == 3 else ("", "", "")
+        for one, word, two in ties:
             a, b = ids.get(one.lower()), ids.get(two.lower())
             if a and b and a != b and 0 < len(word) <= 30:
                 self.db.execute("INSERT INTO ties VALUES (?,?,?,?)", (note["id"], a, word, b))

@@ -155,9 +155,14 @@ class Memory:
         known = self.relevant(asked, 8_000 if cloud else 2_500, cloud)
         items = self.items(cloud)[:25]
         parts = []
-        if known:
-            parts.append("What you remember about the owner, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools):\n" + "\n".join(
-                f"#{r['id']} {'Habit the owner agreed to: ' if r['kind'] == 'habit' else ''}{r['text']}" for r in known))
+        direct, beside = self.map.near(asked) if self.map else (set(), set())
+        close = [r for r in known if r["kind"] == "habit" or r["id"] in direct | beside or stems(asked) & stems(r["text"])]
+        for title, rows in (
+            ("What you remember about the owner that may bear on this, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools):", close),
+            (("Other things you remember. Most have nothing to do with this message. Use one only if the answer would be wrong or worse without it, "
+             "and never mention one just because you know it:"), [r for r in known if r not in close])):
+            if rows:
+                parts.append(title + "\n" + "\n".join(f"#{r['id']} {'Habit the owner agreed to: ' if r['kind'] == 'habit' else ''}{r['text']}" for r in rows))
         if items:
             parts.append("The owner's open list:\n" + "\n".join(
                 f"#{r['id']} {r['text']}" + (f" (due {told(r['due'])})" if r["due"] else "") for r in items))
