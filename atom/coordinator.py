@@ -14,6 +14,7 @@ from .gate import Gate, Result
 from .learn import Learn
 from .map import Map
 from .memory import Memory, memory_tools
+from .night import Night, wanted
 from .portrait import Portrait
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .settings import Settings
@@ -150,6 +151,7 @@ class Coordinator:
         self.learn = Learn(store, self.memory, self.gate, self.local)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.jobs: set[asyncio.Task] = set()
+        self.night = Night(self)
         self.shares: dict[str, dict] = {}  # sharing cards, kept only until Atom quits
 
     def refresh_tools(self) -> None:
@@ -176,6 +178,7 @@ class Coordinator:
         self.store.set_stopped(True)
         for job in list(self.jobs):
             job.cancel()
+        self.night.halt()
 
     def recover(self) -> None:
         """After a restart: nothing is running, and nothing is repeated on its own."""
@@ -281,6 +284,10 @@ class Coordinator:
             async for event in self._without_ai(run, call):
                 yield event
             return
+        if message_id and (goal := wanted(text)):
+            async for event in self._for_tonight(run, goal):
+                yield event
+            return
         cloud_allowed = not private or text in given
         brains = []
         run.named = choice == "auto" and bool(message_id) and bool(WANTS_CLAUDE.search(text))
@@ -324,6 +331,21 @@ class Coordinator:
                                        _record(run.did))
             if run.note:
                 self.store.add_message("note", run.note, run.private, task=task)
+
+    async def _for_tonight(self, run: "_Run", goal: str) -> AsyncIterator[dict]:
+        """A big job for the night shift. It is planned while the owner is still here to see the plan."""
+        yield {"type": "note", "text": "That’s one for the night shift. I’m planning it now."}
+        number = self.night.add(goal, run.private)
+        try:
+            job = await self.night.plan(number)
+        except BaseException:
+            self.night.cancel(number)
+            self.store.set_task(run.task, "cancelled")
+            raise
+        said = self.night.told(job)
+        yield {"type": "text", "text": said}
+        self.store.set_task(run.task, "done")
+        self.store.add_message("atom", said, run.private or looks_private(said), job["plan"].get("by") or "local", run.task)
 
     def _needs_claude(self, text: str) -> bool:
         """Is this more than the AI on the Mac does well?"""

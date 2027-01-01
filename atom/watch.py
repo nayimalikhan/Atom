@@ -87,10 +87,14 @@ class Watch:
         """Interrupt the owner, or keep it for the next report at night and after too many in one day."""
         count = int(self.store.note(f"alerts:{self.day}") or 0)
         if not emergency and (self.quiet or count >= self.settings["reports"]["interruptions"]):
-            self.store.note("held", json.dumps([*self._held(), text][-30:]))
+            self.hold(text)
             return
         self.store.note(f"alerts:{self.day}", str(count + 1))
         await self.tell(text)
+
+    def hold(self, text: str) -> None:
+        """Keep it for the next report."""
+        self.store.note("held", json.dumps([*self._held(), text][-30:]))
 
     def _held(self) -> list[str]:
         return json.loads(self.store.note("held") or "[]")

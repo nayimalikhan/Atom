@@ -12,6 +12,7 @@
 <script src="/more.js" defer></script>
 <script src="/map.js" defer></script>
 <script src="/home.js" defer></script>
+<script src="/night.js" defer></script>
 <script src="/atom.js" defer></script>
 </head>
 <body data-state="idle">
@@ -69,6 +70,16 @@
     <section id="needs"><h3>Needs you <small id="needs-count"></small></h3><div id="open" class="needs"></div></section>
     <section><h3>Today <small id="date"></small></h3><ul id="times"></ul><p id="day-note" class="note"></p></section>
     <section id="listed" hidden><h3>Your list</h3><ul id="items" class="list"></ul></section>
+    <section id="tonight"><h3>Night shift</h3>
+      <div id="night-jobs" class="needs" hidden></div>
+      <form id="night-form">
+        <label class="hidden" for="night-goal">A big job for the night</label>
+        <textarea id="night-goal" rows="2" maxlength="8000" placeholder="Give me a big job for tonight, such as: turn ideas.md into ten video scripts"></textarea>
+        <div class="row"><button type="submit" class="yes">Plan it</button><label class="check"><input id="night-private" type="checkbox">Keep it on this Mac</label></div>
+      </form>
+      <p id="night-error" class="error" role="alert"></p>
+      <p id="night-note" class="note"></p>
+    </section>
     <section><h3 id="doing-title">Atom is on it</h3><div id="doing"></div><div id="ideas"></div></section>
   </main>
   <main id="chat" hidden>
@@ -117,6 +128,10 @@
       <p id="summary-note" class="note"></p>
     </section>
   </div>
+</dialog>
+<dialog id="night">
+  <div class="top"><h2 id="night-title"></h2><button type="button" id="night-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div id="night-text"></div>
 </dialog>
 <dialog id="activity">
   <div class="top"><h2>Activity</h2><button type="button" id="activity-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

@@ -113,6 +113,8 @@ class Day:
 
         if running and (task := self.store.working_task()):
             line(task["goal"][:200], "Working on it now.", "working")
+        if night := links.atom.night.doing():
+            line(*night, "working")
         if self.store.stopped:
             line("Everything is stopped", "Nothing runs until you turn Atom back on.", "trouble")
             return out

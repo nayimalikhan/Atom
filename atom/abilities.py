@@ -46,6 +46,7 @@ def answer(claude: bool, connections) -> str:
                 "- **Remind** you on time, and keep your list\n"
                 "- **Find, read, write and tidy** files in your Atom folder\n"
                 "- **Talk** with you on a call, or write down what you say\n"
+                "- **Work the night shift**: give me a big job with the word “overnight” and read the result in the morning\n"
                 "- **Keep private things private**, so they never leave this Mac")
     rows = [f"| {n} | I can {OPENS[n]} | Connected |" for n in ready if n in OPENS]
     rows += [f"| {n} | I’ll {OPENS[n]} | Waiting for your sign-in |" for n in waiting if n in OPENS]
