@@ -493,7 +493,7 @@ def test_asking_for_claude_by_name_really_uses_claude(with_claude, ai, asked):
 
 def test_when_claude_cannot_take_it_the_owner_hears_why(atom, ai):
     ai.replies = ["Monday: finish the big thing first. Tuesday: rest."]
-    events = ask(atom, "Ask Claude to plan my week")
+    events = ask(atom, "Ask Claude to plan my week, I am travelling on Monday")
     assert "Claude isn't set up yet" in next(e for e in events if e["type"] == "note")["text"]
     assert [kind for kind, _ in ai.requests] == ["local"] and atom.store.messages()[-1]["brain"] == "local"
 
@@ -505,14 +505,14 @@ def test_naming_claude_never_shares_something_private(with_claude, ai):
 
 def test_keeping_claude_out_is_respected(with_claude, ai):
     ai.replies = ["Monday: film. Tuesday: rest."]
-    ask(with_claude, "Ask Claude to plan my week", choice="local")
+    ask(with_claude, "Ask Claude to plan my week, I am travelling on Monday", choice="local")
     assert [kind for kind, _ in ai.requests] == ["local"]
 
 
 def test_a_plan_is_not_followed_by_a_list_of_what_atom_cannot_do(atom, ai):
     plan = "Monday: finish the report. Tuesday: record two videos. Wednesday: rest and tidy the open list. "
     ai.replies = [plan + "I can book the studio for you."] * 4
-    ask(atom, "Plan my week")
+    ask(atom, "Plan my week, I am travelling on Monday")
     assert atom.store.messages()[-1]["text"] == plan.strip()
 
 
@@ -529,7 +529,7 @@ def test_a_plan_comes_before_any_questions(atom, ai):
 
 def test_an_ai_that_only_asks_is_shown_in_the_end(atom, ai):
     ai.replies = ["What are your priorities?"] * 5
-    ask(atom, "Plan my week")
+    ask(atom, "Plan my week, I am travelling on Monday")
     assert atom.store.messages()[-1]["text"] == "What are your priorities?" and len(ai.requests) == 3
 
 
@@ -543,14 +543,14 @@ def test_a_plan_for_claude_leaves_private_things_out(with_claude, ai):
 def test_a_plan_keeps_its_jobs_and_loses_only_a_false_line(atom, ai):
     plan = "Friday 09:00: Booking the venue.\nI've scheduled your filming.\nSaturday 10:00: Sending the invites.\nSunday: free."
     ai.replies = [plan]
-    events = ask(atom, "Plan my week")
+    events = ask(atom, "Plan my week, I am travelling on Monday")
     assert "redo" not in kinds(events)
     assert atom.store.messages()[-1]["text"] == plan.replace("I've scheduled your filming.\n", "")
 
 
 def test_saying_the_plan_is_ready_is_not_a_plan(atom, ai):
     ai.replies = ["The plan is ready.", "Friday 09:00: film.\nSaturday: free."]
-    ask(atom, "Plan my week")
+    ask(atom, "Plan my week, I am travelling on Monday")
     assert atom.store.messages()[-1]["text"].startswith("Friday") and "make_plan" not in json.dumps(ai.requests[0][1]["tools"])
 
 
@@ -597,7 +597,7 @@ def test_an_answer_that_repeats_for_a_reason_is_left_alone(normal):
 
 def test_a_plan_that_never_ends_is_tried_again(atom, ai):
     ai.replies = [" ".join(f"Friday {n}: call number {n}." for n in range(200)), "Friday 09:00: film.\nSaturday: free."]
-    ask(atom, "Plan my week")
+    ask(atom, "Plan my week, I am travelling on Monday")
     assert atom.store.messages()[-1]["text"].startswith("Friday 09:00")
 
 
@@ -646,3 +646,8 @@ def test_claude_is_not_asked_over_and_over(with_claude, ai):
     ai.replies = ["Done, saved!"] * 5
     ask(with_claude, "Write a list and save it")
     assert len(ai.requests) == 2
+
+
+def test_with_nothing_to_plan_atom_says_so_instead_of_making_something_up(atom, ai):
+    answer = said(ask(atom, "Plan my week"))
+    assert "your list is empty" in answer and "|" not in answer and not ai.requests

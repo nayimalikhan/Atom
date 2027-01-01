@@ -513,8 +513,9 @@ class Coordinator:
                 events = await asyncio.to_thread(diary.between, *plan.until(days))
             except ToolError:
                 return ""
-        if not items and not events:
-            return ""
+        if not items and not events:  # an AI with nothing to plan makes something up
+            return (f"There’s nothing to plan yet: your list is empty{', and so is your calendar for those days' if diary else ''}. "
+                    "Tell me what has to get done, and I’ll give each thing a day and a time.")
         known = [r["text"] for r in self.memory.relevant("plan", 1_000, False)][:12]
         rows = await plan.plan(self.local, days, items, events, known, datetime.now())
         run.outside = run.outside or bool(events)

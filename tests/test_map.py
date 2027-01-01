@@ -122,7 +122,13 @@ def test_an_answer_in_a_call_is_meant_to_be_heard(atom, ai):
 
 
 def test_a_comparison_and_a_plan_are_asked_for_as_a_table(atom, ai):
-    for number, text in enumerate(("Compare trains and flights", "Plan my week", "Explain tides")):
+    for number, text in enumerate(("Compare trains and flights", "Plan my week, I am away on Monday", "Explain tides")):
         ai.replies = ["Monday 9:00 and Tuesday 10:00."]
         ask(atom, text)
         assert ("Markdown table" in ai.requests[number][1]["messages"][-1]["content"]) == (number < 2)
+
+
+def test_a_link_never_says_that_what_is_true_now_is_over(atom, ai):
+    note(atom, ai, "Sara lives in Delhi now, no longer in Pune.", [("Sara", "person"), ("Delhi", "place")], [("Sara", "lived in", "Delhi")])
+    note(atom, ai, "Omar works at Harbor.", [("Omar", "person"), ("Harbor", "place")], [("Omar", "works at", "Harbor")])
+    assert sorted(t["word"] for t in atom.memory.map.look()["ties"]) == ["", "works at"]
