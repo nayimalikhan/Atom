@@ -439,9 +439,14 @@ class Coordinator:
         return "gpt" if any(p.search(text) for p in (FEELS, OWN_LIFE, CREATIVE, PLANS)) else "claude"
 
     def _answers_first(self, text: str) -> dict | None:
-        """Is this the answer Atom asked for before a discussion? A new question or job isn't, and leaves it waiting."""
+        """Is this the answer Atom asked for before a discussion? A new question or job isn't."""
         before = self.before_talk
         if time.time() - before["at"] > 1_800:
+            self.before_talk = None
+            return None
+        # Only straight after the questions. Later it could be about anything, even a "go ahead", and a discussion costs money.
+        last = self._last()
+        if not last or last["id"] != before["asked"]:
             self.before_talk = None
             return None
         other = text.rstrip().endswith("?") or discuss.asked(text) or SMALL_JOB.match(text.strip()) or ALWAYS_SMALL.match(text) or self._named(text) or wanted(text)
@@ -462,7 +467,9 @@ class Coordinator:
         if problem:
             yield {"type": "text", "text": problem}
             self.store.set_task(run.task, "done")
-            self.store.add_message("atom", problem, run.private, "atom", run.task)
+            number = self.store.add_message("atom", problem, run.private, "atom", run.task)
+            if before and self.before_talk:
+                self.before_talk["asked"] = number
             return
         background = "\n".join(f"{'Owner' if m['role'] == 'user' else 'Atom'}: {m['content'][:900]}" for m in history)
         if discuss.has_topic(run.text) and not POINTS_BACK.search(run.text):
@@ -479,7 +486,7 @@ class Coordinator:
             said += "\n\nA few words are enough, or say “go ahead” and I'll start with what I know."
             yield {"type": "text", "text": said}
             self.store.set_task(run.task, "done")
-            self.store.add_message("atom", said, False, "atom", run.task)
+            self.before_talk["asked"] = self.store.add_message("atom", said, False, "atom", run.task)
             return
         await talk.set_goal()
         kept = []

@@ -212,10 +212,17 @@ def test_go_ahead_starts_with_what_is_known_and_saves_nothing(with_both, ai):
     assert "My recommendation" in said(ask(with_both, "Go ahead")) and not with_both.memory.all()
 
 
-def test_an_answer_can_wait_be_private_or_end_it(with_both, ai):
+@pytest.mark.parametrize("later", ["I love football", "Go ahead"])
+def test_after_other_talk_nothing_starts_a_paid_discussion_by_surprise(with_both, ai, later):
     ask(with_both, GROW)
     ask(with_both, "What is on my list?")
-    assert with_both.before_talk and "gpt" not in kinds(ai)
+    ask(with_both, later, choice="local")
+    ask(with_both, later)
+    assert not with_both.before_talk and all("working discussion" not in json.dumps(r) for _, r in ai.requests)
+
+
+def test_an_answer_can_be_private_or_end_it(with_both, ai):
+    ask(with_both, GROW)
     assert "looks private" in said(ask(with_both, "My salary is the limit")) and with_both.before_talk
     assert said(ask(with_both, "Never mind")) == "Okay, no discussion." and not with_both.before_talk and "gpt" not in kinds(ai)
 
