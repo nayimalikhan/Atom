@@ -16,6 +16,7 @@ final class Voice {
     private final List<String[]> early = new ArrayList<>();
     private TextToSpeech speech;
     private boolean ready, broken;
+    private float pace = 1;
 
     Voice(Context context, BiConsumer<String, String> tell) {
         this.context = context;
@@ -33,6 +34,12 @@ final class Voice {
         }
     }
 
+    /** How fast to speak. 1 is normal, 2 is twice as fast. */
+    synchronized void pace(double wanted) {
+        pace = (float) Math.max(0.5, Math.min(4, wanted));
+        if (ready) speech.setSpeechRate(pace);
+    }
+
     synchronized void hush() {
         early.clear();
         if (ready) speech.stop();
@@ -48,9 +55,11 @@ final class Voice {
         broken |= voice == null;
         if (!broken) {
             speech.setVoice(voice);
+            speech.setSpeechRate(pace);
             speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { tell.accept(id, "start"); }
                 @Override public void onDone(String id) { tell.accept(id, "end"); }
+                @Override public void onStop(String id, boolean cut) { tell.accept(id, "end"); }
                 @Override public void onError(String id) { tell.accept(id, "end"); }
             });
             ready = true;
