@@ -44,6 +44,8 @@ def answer(claude: bool, connections) -> str:
     said.append("## By myself, free and private on this Mac\n"
                 "- **Remember** what you tell me, link it together and use it without being asked\n"
                 "- **Remind** you on time, and keep your list\n"
+            "- **Pick up where you left off**: ask “Where was I?”, also about one project\n"
+            "- **Keep your promises and decisions**: I ask about what you said you’d do, and weeks later how a decision turned out\n"
                 "- **Find, read, write and tidy** files in your Atom folder\n"
                 "- **Talk** with you on a call, or write down what you say\n"
                 "- **Keep private things private**, so they never leave this Mac")

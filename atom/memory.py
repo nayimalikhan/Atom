@@ -45,6 +45,7 @@ def stems(text: str) -> set[str]:
 class Memory:
     map = None  # how the notes belong together, once attached
     portrait = None  # the summary of the owner, once attached
+    diary = None  # why the owner decided things and how it went, once attached
 
     def __init__(self, store: Store):
         self.db = store.db
@@ -78,6 +79,7 @@ class Memory:
         ).lastrowid
         if old:
             self.db.execute("UPDATE memories SET replaced_by=? WHERE id=?", (new, old["id"]))
+            self.db.execute("UPDATE decisions SET memory=? WHERE memory=?", (new, old["id"]))
         return new
 
     def forget(self, memory_id: int) -> None:
@@ -87,6 +89,7 @@ class Memory:
             current = ids.pop()
             ids += [r["id"] for r in self._rows("SELECT id FROM memories WHERE replaced_by=?", current)]
             self.db.execute("DELETE FROM memories WHERE id=?", (current,))
+            self.db.execute("DELETE FROM decisions WHERE memory=?", (current,))
         if self.portrait:
             self.portrait.prune()
 
@@ -108,7 +111,7 @@ class Memory:
     def about(self, asked: str, cloud: bool) -> list[str]:
         """The few memories the question touches: about the things it names, sharing a word with it, or one step along the map."""
         direct, beside = self.map.near(asked) if self.map else (set(), set())
-        rows = [r for r in self.all() if not (cloud and r["private"])]
+        rows = [r for r in self.all() if r["kind"] != "decision" and not (cloud and r["private"])]  # the diary tells those, in full
         groups = [[r for r in rows if r["id"] in direct], [r for r in rows if stems(asked) & stems(r["text"])], [r for r in rows if r["id"] in beside]]
         return list(dict.fromkeys(r["text"] for group in groups for r in group))[:6]
 
@@ -137,6 +140,18 @@ class Memory:
         self.db.execute("UPDATE items SET status='done', done_at=? WHERE id=?", (time.time(), item_id))
         return text
 
+    def drop_item(self, item_id: int) -> None:
+        """Off the list without being done."""
+        self.item(item_id)
+        self.db.execute("DELETE FROM items WHERE id=?", (item_id,))
+
+    def reword(self, item_id: int, text: str) -> None:
+        text = hide_secrets(" ".join(text.split()))
+        if not text or len(text) > LONGEST:
+            raise ToolError("An item must be one short line.")
+        private = self.item(item_id)["private"] or looks_private(text)
+        self.db.execute("UPDATE items SET text=?, private=? WHERE id=?", (text, int(private), item_id))
+
     def finished_since(self, moment: float) -> list[dict]:
         return self._rows("SELECT * FROM items WHERE status='done' AND done_at>=? ORDER BY done_at", moment)
 
@@ -156,6 +171,9 @@ class Memory:
     def as_context(self, asked: str, cloud: bool) -> str:
         """What the AI is given at the start of each request."""
         known = self.relevant(asked, 8_000 if cloud else 2_500, cloud)
+        if self.diary:
+            pages = {d["id"]: self.diary.line(d) for d in self.diary.all(cloud)}
+            known = [{**r, "text": f"Decided on {pages[r['id']]}"} if r["id"] in pages else r for r in known]
         items = self.items(cloud)[:25]
         parts = []
         direct, beside = self.map.near(asked) if self.map else (set(), set())

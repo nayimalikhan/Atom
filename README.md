@@ -9,6 +9,10 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. A small line under each reply shows which AI did the work.
 - **Three ways in.** Type, call or record. On a call you just talk: Atom notices when you stop, answers out loud and listens again. Recording puts your words in the box, to check before you send them.
 - **Memory is a map.** The AI on your Mac sorts what you tell it into people, projects and other topics around you, and links what belongs together. Every topic and link comes from a note you can read, correct or delete.
+- **It keeps your place.** Ask "Where was I?", or "Where was I with the garden plan?". Code answers from Atom's own record: where you left off, what is undecided and what is open. The AI on the Mac only adds a small next step.
+- **It keeps your promises.** Say "I'll send the files tomorrow" in passing and it goes on your list. Atom asks about it once, in time.
+- **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It reminds you of that when you face something similar.
+- **One question a day.** On the home screen, never as an interruption, about something Atom doesn't know yet. Skip it, or switch it off in Settings.
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
 - **More than one brain.** A free model on the Mac handles small and private things. When you turn Claude on, it gets the bigger work, or anything you ask it for by name. Others can be added without changing the rest.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
@@ -65,6 +69,7 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 
 - The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
+- Promises and decisions are found by common English wording, then checked by the AI on the Mac. It will miss some, and may list one you didn't mean. You can change or remove any of them.
 - The check for claimed work looks for common English phrases, so it can miss some.
 - Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
 - The tablet app shows nothing while it is closed. Alerts come through Telegram.
@@ -89,6 +94,10 @@ uv run ruff check .
 | `atom/truth.py` | Compares what an AI says with what really happened |
 | `atom/memory.py` | Memories and the open list |
 | `atom/map.py` | How memories belong together |
+| `atom/recall.py` | "Where was I?" |
+| `atom/notice.py`, `atom/promises.py`, `atom/decisions.py` | Promises and decisions made in passing |
+| `atom/question.py` | The question of the day |
+| `atom/times.py` | Reads "tomorrow" or "by Friday at 5" |
 | `atom/plan.py` | Plans by the AI on this Mac |
 | `atom/links/` | Google, YouTube and n8n |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |

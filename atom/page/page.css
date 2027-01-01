@@ -120,7 +120,10 @@ dialog::backdrop { background: light-dark(rgb(20 25 40 / .18), rgb(0 0 0 / .5));
 #topic .list li:first-child { border-top: 0; } #topic .list li { padding: 10px 0; } #topic .row { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
 #memory-error:empty { display: none; } #summary-title { margin-top: 2px; }
 #summary p { font-size: 16px; line-height: 1.6; margin: 0 0 14px; text-wrap: pretty; transition: opacity .3s; } #summary p:first-child { font-size: 19px; line-height: 1.5; letter-spacing: -.01em; } #summary[aria-busy=true] p { opacity: .6; } #summary-note { font-size: 13px; margin-top: 18px; }
-#listed li { display: flex; justify-content: space-between; gap: 12px; } #listed li:first-child { border-top: 0; padding-top: 0; }
+#question label { display: block; font-size: 19px; line-height: 1.4; letter-spacing: -.01em; margin: 0 0 12px; text-wrap: pretty; overflow-wrap: anywhere; } #question form div { display: flex; gap: 8px; } #question-note { margin: 8px 0 0; } #question-note:empty { display: none; }
+#question input, .changing input { flex: 1; width: 100%; min-height: 44px; padding: 0 14px; font-size: 16px; background: var(--field); border: 0; border-radius: 12px; } #home li.changing { display: block; } .changing .row { margin-top: 6px; }
+#times li div button { opacity: 0; } #times li:hover div button, #times li div button:focus-visible, .tablet #times li div button { opacity: 1; }
+#listed li > span { flex: 1; } #listed li { display: flex; justify-content: space-between; gap: 12px; } #listed li:first-child { border-top: 0; padding-top: 0; }
 .about { display: flex; justify-content: space-between; align-items: start; gap: 8px; } .about h3 { font-size: 19px; letter-spacing: -.02em; margin: 0; overflow-wrap: anywhere; } .about small { color: var(--soft); } #topic h4 { font-size: 14px; margin: 14px 0 8px; } #topic .row { align-items: center; } #topic label { flex-basis: 100%; margin: 0; } .others { display: flex; flex-wrap: wrap; gap: 6px; } .link-to { min-height: 32px; padding: 4px 12px; font-size: 14px; font-weight: 400; text-align: left; background: var(--field); }
 #muted { margin: 4px 36px 8px; }
 .top { display: flex; align-items: center; justify-content: space-between; margin: 0 -8px 12px 0; } h2 { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin: 0; }

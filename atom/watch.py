@@ -19,6 +19,7 @@ from . import backup
 from .memory import told
 from .phone import ON_THE_MAC
 from .privacy import looks_private
+from .promises import waiting
 from .tools import ToolError
 
 DAY_BEGINS = 4  # a late night still belongs to the day before
@@ -99,9 +100,21 @@ class Watch:
     async def reminders(self) -> None:
         if self.quiet:
             return
-        for item in self.memory.due(self.now().timestamp()):
+        due = self.memory.due(self.now().timestamp())
+        reminders = [i for i in due if not waiting(i)]
+        for item in reminders:
             self.memory.reminded(item["id"])  # first, so a crash can't repeat it
             await self.tell(f"Reminder: {item['text']}", bool(item["private"]), item["id"])
+            self.atom.promises.asked([item] if len(reminders) == 1 else [])
+        # The owner didn't ask for these, so they count as an interruption and wait for tomorrow after too many.
+        count = int(self.store.note(f"alerts:{self.day}") or 0)
+        promised = [i for i in due if waiting(i)]
+        if promised and count < self.settings["reports"]["interruptions"]:
+            self.store.note(f"alerts:{self.day}", str(count + 1))
+            for item in promised:
+                self.memory.reminded(item["id"])
+            await self.tell(self.atom.promises.ask(promised), any(i["private"] for i in promised), promised[0]["id"] if len(promised) == 1 else None)
+            self.atom.promises.asked(promised)
 
     async def keep_what_was_said(self) -> None:
         """Right after a chat, or after a restart if Atom was quit too soon."""
