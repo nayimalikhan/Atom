@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from atom.portrait import to_you
+from atom.portrait import settle, to_you, true_to
 
 
 def write(atom, ai, sorted_as, *merged):
@@ -55,12 +55,36 @@ def test_two_people_are_never_mixed_up(atom, ai):
         "Sara is vegetarian, and Omar is getting married on 12 February."]
 
 
-def test_what_is_no_longer_true_may_go(atom, ai):
+@pytest.mark.parametrize("old, new, now", [
+    ("Your sister Sara lives in Pune and she is vegetarian.", "Sara moved to Delhi last month, she no longer lives in Pune.", ["Your sister Sara is vegetarian.", "Sara moved to Delhi last month."]),
+    ("Your sister Sara lives in Pune.", "Sara moved to Delhi and no longer lives in Pune.", ["Sara is your sister.", "Sara moved to Delhi."]),
+    ("Your flight to Delhi is on Thursday.", "Your flight to Delhi is on Friday, not Thursday.", ["", "Your flight to Delhi is on Friday."]),
+    ("You work at Acme and you like tea.", "You no longer work at Acme.", ["You like tea.", "You no longer work at Acme."]),
+    ("You love football.", "You don't love tennis.", ["You love football.", "You don't love tennis."]),
+    ("You live in Pune.", "Sara no longer lives in Pune.", ["You live in Pune.", "Sara no longer lives in Pune."]),
+])
+def test_what_is_over_is_cut_by_code(old, new, now):
+    assert settle([old, new]) == now
+
+
+def test_what_is_over_is_never_told_as_if_it_were_still_so(atom, ai):
     a, b = know(atom, "My sister Sara lives in Pune and she is vegetarian.", "Sara moved to Delhi last month, she no longer lives in Pune.")
-    assert write(atom, ai, {a: "people", b: "people"}, "Your sister Sara is vegetarian and moved to Delhi last month.") == ["Your sister Sara is vegetarian and moved to Delhi last month."]
-    atom.store.note("portrait", "")
     wrong = "Your sister Sara is vegetarian, lives in Pune and moved to Delhi last month."
-    assert "no longer lives in Pune" in write(atom, ai, {a: "people", b: "people"}, wrong, wrong)[0]
+    assert write(atom, ai, {a: "people", b: "people"}, wrong, wrong) == ["Your sister Sara is vegetarian. Sara moved to Delhi last month."]
+
+
+def test_news_about_one_person_may_be_told_in_any_order():
+    notes = ["Your sister Sara is vegetarian.", "You have a cat called Miso, he is scared of thunder.", "Omar, your cousin, is getting married on 12 February.", "Sara moved to Delhi last month."]
+    assert true_to("Your sister Sara, who moved to Delhi last month, is vegetarian, you have a cat called Miso who is scared of thunder, and Omar, your cousin, is getting married on 12 February.", notes)
+    assert not true_to("Your sister Sara, who is getting married on 12 February, is vegetarian, you have a cat called Miso who is scared of thunder, and your cousin Omar moved to Delhi last month.", notes)
+
+
+def test_only_what_changed_is_written_again(atom, ai):
+    a, b, c = know(atom, "I love football.", "I like tea.", "I live in Pune.")
+    write(atom, ai, {a: "likes", b: "likes", c: "you"}, "You love football and like tea.")
+    d, = know(atom, "My name is Ali.")
+    assert write(atom, ai, {d: "you"}, "Your name is Ali, and you live in Pune.") == ["Your name is Ali, and you live in Pune.", "You love football and like tea."]
+    assert len(ai.requests) == 2 and "football" not in json.dumps(ai.requests)
 
 
 def test_forgetting_takes_it_out_at_once_and_leaves_the_rest(atom, ai):
@@ -102,8 +126,15 @@ def test_an_ai_that_makes_no_sense_costs_nothing(atom, ai):
     assert not atom.portrait.look()["stale"]
 
 
-def test_a_long_part_becomes_the_main_points(atom, ai):
-    ids = know(atom, *(f"I like {x}." for x in ("tea", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps")))
+def test_a_very_long_part_becomes_the_main_points(atom, ai):
+    things = ["tea", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps", "lemons", "rivers", "paper", "bread", "stars", "boats", "violins", "clocks"]
+    ids = know(atom, *(f"I like {x}." for x in things))
     assert write(atom, ai, dict.fromkeys(ids, "likes"), "You like tea, mangoes, trains and chess.") == ["You like tea, mangoes, trains and chess."]
     atom.memory.forget(ids[0])
     assert "tea" not in atom.portrait.look()["paragraphs"][0]
+
+
+def test_when_joining_fails_nothing_is_lost(atom, ai):
+    ids = know(atom, *(f"I like {x}." for x in ("football", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps")))
+    said = write(atom, ai, dict.fromkeys(ids, "likes"))[0]
+    assert all(x in said for x in ("football", "maps")) and said.count("You like") == 8

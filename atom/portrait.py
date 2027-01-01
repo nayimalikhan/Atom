@@ -17,20 +17,23 @@ from .memory import Memory
 PARTS = {"you": "who they are, where they live, health, what they can't have", "people": "family, friends, pets, other people and their news",
          "work": "projects, channels, apps and tools for work", "likes": "what they like, dislike or prefer", "routine": "what they do regularly, where they keep things",
          "plans": "their own coming plans and dates"}
-SORT = "Sort notes about a person, called the owner, into parts. \"I\" in a note is the owner.\n" + "\n".join(f"- {k}: {v}" for k, v in PARTS.items()) + \
+SORT = "Sort these notes into parts. They speak to a person as \"you\".\n" + "\n".join(f"- {k}: {v}" for k, v in PARTS.items()) + \
        "\nReply with JSON only: for each note's number, its part."
 JOIN = """Join these sentences about a person into one or two flowing, natural sentences that speak to them as "you". Keep the order.
 Keep every fact, name, date and number, in the same words. Add nothing: no reason, praise, guess or extra word. Keep words such as "never" and "can't" with what they belong to.
-If a later sentence says that something in an earlier one is no longer true, leave the old thing out.
 Example: "You play chess. You like trains." becomes "You play chess and like trains."
 Reply with JSON only: {"text": "..."}"""
 SHORTEN = """Write the main points of these sentences about a person in at most three flowing sentences that speak to them as "you".
 Pick what says most about them. Use only the words given, and add nothing: no reason, praise, guess or detail. Keep words such as "never" with what they belong to.
 Reply with JSON only: {"text": "..."}"""
 TEXT = {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {"text": {"type": "string"}}}
-MANY = 6  # more notes than this in one part, and only the main points are told
-JOINS = _words("you your yours yourself you're you've also both while and as well too then")
-ENDED = re.compile(r"\b(?:no longer|not|used to|stopped|quit)\b|n['’]t\b", re.IGNORECASE)
+FEW, MANY = 5, 15  # notes joined at a time, and how many in one part before only the main points are told
+JOINS = _words("you your yours yourself you're you've also both while and as well too then yet but")
+OVER = re.compile(r"\b(?:no longer|used to|stopped|quit)\b|(?<=, )not\b", re.IGNORECASE)
+CLAUSES = re.compile(r",? (?:and|but) |[,;] ")
+NAMES = re.compile(r"\b[A-Z][\w-]+")
+NOT_NAMES = set(re.findall(r"\S+", "You You're You've You'd You'll Your Yours January February March April May June July August September October November December "  
+                "Monday Tuesday Wednesday Thursday Friday Saturday Sunday"))
 DENIED = re.compile(r"\bno longer\b|" + DENIES.pattern, re.IGNORECASE)
 TURN = {"i": "you", "me": "you", "my": "your", "mine": "yours", "myself": "yourself", "we": "you", "us": "you", "our": "your", "ours": "yours", "i'm": "you're",
         "i've": "you've", "i'll": "you'll", "i'd": "you'd", "we're": "you're", "we've": "you've", "we'll": "you'll", "we'd": "you'd"}
@@ -63,27 +66,55 @@ def _denied(text: str) -> set[str]:
     return {(_list(text[m.end():]) or [""])[0] for m in DENIED.finditer(text.replace("’", "'"))}
 
 
+def settle(lines: list[str]) -> list[str]:
+    """Oldest first. Where a newer note says that something is over, both are cut down to what is true now."""
+    lines = list(lines)
+    for n, newer in enumerate(lines):
+        for m in OVER.finditer(newer):
+            phrase = set(_list(CLAUSES.split(newer[m.end():])[0]))
+            about = set(_list(newer)) - phrase
+            for i, old in enumerate(lines[:n]):
+                parts = CLAUSES.split(old.rstrip("."))
+                over = [c for c in parts if phrase and phrase <= set(_list(c))]
+                if not over or OVER.search(old) or not (about & set(_list(old)) or old[:3] == newer[:3] == "You"):
+                    continue
+                left = [c for c in parts if c not in over]
+                who = re.split(rf"(?i)\b(?:is|are|was|were|has|have)\b|\b(?:{'|'.join(map(re.escape, phrase))})", over[0])[0].strip()
+                known = re.fullmatch(r"Your (\w+) ([A-Z]\w+)", who)
+                if left and re.match(r"(?i)(?:he|she|they|it)\b", left[0]):
+                    left[0] = re.sub(r"^\w+", who, left[0])
+                lines[i] = " and ".join(left)[:1].upper() + " and ".join(left)[1:] + "." if left else f"{known[2]} is your {known[1]}." if known else ""
+                kept = CLAUSES.split(newer[:m.start()])
+                if len(kept) > 1:  # "Sara moved to Delhi, she no longer lives in Pune"
+                    lines[n] = newer[:m.start()][:-len(kept[-1])].rstrip(" ,;") if kept[-1] else newer[:m.start()].rstrip(" ,;")
+                    lines[n] = re.sub(r" (?:and|but)$", "", lines[n]) + "."
+    return lines
+
+
+def _whose(notes: list[str]) -> list[int]:
+    """Notes that name the same person or thing belong together."""
+    names, whose = [set(NAMES.findall(n)) - NOT_NAMES for n in notes], list(range(len(notes)))
+    for i in range(len(notes)):
+        for j in range(i):
+            if names[i] & names[j]:
+                old, new = whose[i], whose[j]
+                whose = [new if w == old else w for w in whose]
+    return whose
+
+
 def true_to(text: str, notes: list[str], short: bool = False) -> bool:
     """Does this say what the notes say, no more, no less, and about the right person? `short` may leave notes out."""
-    words, each, denied = _list(text), [set(_list(n)) for n in notes], [_denied(n) for n in notes]
-    ended: set[str] = set()  # said in an older note, and ended by a newer one
-    spare = set(FILLER)  # what may be left out
-    for n, newer in enumerate(notes):
-        for m in ENDED.finditer(newer):
-            if over := set(_list(re.split(r"[,;.]", newer[m.end():])[0])) & set().union(*each[:n]):
-                ended |= over
-                spare |= over | set(_list(m[0]))
-    told = _denied(text)
+    words, each, denied, told = _list(text), [set(_list(n)) for n in notes], [_denied(n) for n in notes], _denied(text)
     if set(words) - set().union(*each) or told - set().union(*denied):
         return False  # adds something, or denies what the notes don't
-    if ended & set(words) and not ended & told:
-        return False  # tells what is over as if it were still so
-    there = [i for i, own in enumerate(each) if own - spare <= set(words)]
-    if len(there) < (3 if short else len(notes)) or any(denied[i] - told - ended for i in there):
+    there = [i for i, own in enumerate(each) if own - FILLER <= set(words)]
+    if len(there) < (4 if short else len(notes)) or any(denied[i] - told for i in there):
         return False  # leaves something out, or a "never"
-    # Words that belong to one note alone stay together, so nobody gets another one's news.
-    whose = [next(i for i, own in enumerate(each) if w in own) for w in words if sum(w in own for own in each) == 1]
-    runs = [o for i, o in enumerate(whose) if not i or whose[i - 1] != o]
+    # Words that belong to one person or thing alone stay together, so nobody gets another one's news.
+    whose = _whose(notes)
+    owners = [{whose[i] for i, own in enumerate(each) if w in own} for w in words]
+    line = [next(iter(o)) for o in owners if len(o) == 1]
+    runs = [o for i, o in enumerate(line) if not i or line[i - 1] != o]
     return len(runs) == len(set(runs))
 
 
@@ -102,16 +133,22 @@ class Portrait:
     def _saved(self) -> dict:
         return json.loads(self.store.note("portrait") or '{"key": "", "at": 0, "parts": []}')
 
-    def _plain(self, notes: list[dict]) -> str:
-        return " ".join(to_you(m["text"], self.settings["name"]) for m in notes[-MANY:])
+    def _lines(self, facts: list[dict]) -> dict[int, str]:
+        """What is true now, by note, oldest first. Nothing for a note that is over."""
+        notes = sorted(facts, key=lambda m: m["id"])
+        said = settle([to_you(m["text"], self.settings["name"]) for m in notes])
+        return {m["id"]: line for m, line in zip(notes, said, strict=True) if line}
 
     def prune(self) -> None:
         """The moment a note goes, so does what it said here."""
-        saved, now, parts, changed = self._saved(), {m["id"]: m for m in self._facts()}, [], False
+        saved, now, parts, changed = self._saved(), {m["id"] for m in self._facts()}, [], False
+        if all(set(part["from"]) <= now for part in saved["parts"]):
+            return
+        lines = self._lines(self._facts())
         for part in saved["parts"]:
-            stays = [now[n] for n in part["from"] if n in now]
+            stays = [n for n in part["from"] if n in lines]
             if len(stays) < len(part["from"]):
-                part, changed = {**part, "from": [m["id"] for m in stays], "text": self._plain(stays)}, True
+                part, changed = {**part, "from": stays, "lines": [], "text": " ".join(lines[n] for n in stays)}, True
             if stays:
                 parts.append(part)
         if changed:
@@ -129,28 +166,42 @@ class Portrait:
             return
         self.writing = True
         try:
-            notes = list(reversed(facts[:120]))  # oldest first. The newest count if there are very many
-            shape = {"type": "object", "additionalProperties": False, "required": [str(m["id"]) for m in notes],
-                     "properties": {str(m["id"]): {"type": "string", "enum": list(PARTS)} for m in notes}}
-            said = await self._ask(SORT, "\n".join(f"{m['id']}. {m['text']}" for m in notes), shape, 60 + 12 * len(notes), busy)
-            groups = {part: [m for m in notes if (said.get(str(m["id"])) if said.get(str(m["id"])) in PARTS else "you") == part] for part in PARTS}
-            parts = [{"about": part, "from": [m["id"] for m in group], "text": await self._tell(group, busy)} for part, group in groups.items() if group]
+            saved, lines = self._saved(), self._lines(facts[:120])  # the newest count if there are very many
+            part_of = {n: part for n in lines if (part := saved.get("sorted", {}).get(str(n))) in PARTS}
+            if new := [n for n in lines if n not in part_of]:
+                shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in new],
+                         "properties": {str(n): {"type": "string", "enum": list(PARTS)} for n in new}}
+                said = await self._ask(SORT, "\n".join(f"{n}. {lines[n]}" for n in new), shape, 60 + 12 * len(new), busy)
+                part_of |= {n: part for n in new if (part := said.get(str(n))) in list(PARTS)}
+            before, parts = {p["about"]: p for p in saved["parts"]}, []
+            for about in PARTS:
+                if group := [n for n in lines if part_of.get(n, "you") == about]:
+                    told = [lines[n] for n in group]
+                    same = before.get(about, {}).get("lines") == told  # only what changed is written again
+                    parts.append({"about": about, "from": group, "lines": told, "text": before[about]["text"] if same else await self._tell(told, busy)})
             if self._key(self._facts()) == self._key(facts):  # nothing changed meanwhile
-                self.store.note("portrait", json.dumps({"key": self._key(facts), "at": time.time(), "parts": parts}))
+                self.store.note("portrait", json.dumps({"key": self._key(facts), "at": time.time(), "parts": parts, "sorted": part_of}))
         except (BrainError, InterruptedError):
             return  # the next look tries again
         finally:
             self.writing = False
 
-    async def _tell(self, group: list[dict], busy) -> str:
-        lines, short = [to_you(m["text"], self.settings["name"]) for m in group], len(group) > MANY
-        if len(lines) == 1:
-            return lines[0]
+    async def _tell(self, lines: list[str], busy) -> str:
+        if len(lines) > MANY and (said := await self._join(lines, busy, short=True)):
+            return said
+        # People and things that belong together are joined together.
+        whose = _whose(lines)
+        lines = [lines[i] for i in sorted(range(len(lines)), key=lambda i: (whose.index(whose[i]), i))]
+        size = -(-len(lines) // -(-len(lines) // FEW))  # 6 becomes 3 and 3, not 5 and 1
+        some = [lines[i:i + size] for i in range(0, len(lines), size)]
+        return " ".join([x[0] if len(x) == 1 else await self._join(x, busy) or " ".join(x) for x in some])
+
+    async def _join(self, lines: list[str], busy, short: bool = False) -> str:
         for nudge in ("", "\n\nYour last try changed, mixed up or left out something. Stay closer to these sentences."):
             said = (await self._ask(SHORTEN if short else JOIN, "\n".join(lines) + nudge, TEXT, 500, busy)).get("text")
             if isinstance(said, str) and said.strip() and true_to(said, lines, short):
                 return " ".join(said.split())
-        return self._plain(group)
+        return ""
 
     async def _ask(self, system: str, text: str, shape: dict, longest: int, busy) -> dict:
         session, out = await self.local.start(system, [{"role": "user", "content": text}], []), ""
