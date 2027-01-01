@@ -67,8 +67,13 @@ class Map:
 
     def look(self) -> dict:
         """What the owner's own page draws."""
-        things = self.things()
-        return {"things": things, "ties": self._rows("SELECT * FROM ties"), "kinds": KINDS, "waiting": len(self.waiting())}
+        things, ties = self.things(), self._rows("SELECT * FROM ties")
+        past = set()  # what a newer note ended still has its notes, but is no longer drawn as belonging together
+        if self.memory.portrait:
+            past = {(n, t["id"]) for n, t in self.memory.portrait.ended([(n, t) for t in things for n in t["notes"]])}
+        things = [{**t, "past": [n for n in t["notes"] if (n, t["id"]) in past]} for t in things]
+        ties = [t for t in ties if not {(t["memory"], t["one"]), (t["memory"], t["two"])} & past]
+        return {"things": things, "ties": ties, "kinds": KINDS, "waiting": len(self.waiting())}
 
     def waiting(self) -> list[dict]:
         return self.memory._rows("SELECT * FROM memories WHERE replaced_by IS NULL AND id NOT IN (SELECT memory FROM mapped) ORDER BY id")

@@ -138,3 +138,18 @@ def test_when_joining_fails_nothing_is_lost(atom, ai):
     ids = know(atom, *(f"I like {x}." for x in ("football", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps")))
     said = write(atom, ai, dict.fromkeys(ids, "likes"))[0]
     assert all(x in said for x in ("football", "maps")) and said.count("You like") == 8
+
+
+def test_health_comes_first_whatever_the_ai_thinks(atom, ai):
+    a, b = know(atom, "Meera designs the Blue Kite app.", "I'm allergic to peanuts.")
+    assert write(atom, ai, {a: "work", b: "work"}) == ["You're allergic to peanuts.", "Meera designs the Blue Kite app."]
+
+
+def test_the_map_doesnt_tie_what_is_over(atom, ai):
+    a, _ = know(atom, "My sister Sara lives in Pune.", "Sara moved to Delhi, she no longer lives in Pune.")
+    ai.replies = [json.dumps({"things": [{"name": "Sara", "kind": "person"}, {"name": p, "kind": "place"}], "ties": [["Sara", "lives in", p]], "same_as": None}) for p in ("Pune", "Delhi")]
+    asyncio.run(atom.map.catch_up())
+    look = atom.map.look()
+    names = {t["id"]: t["name"] for t in look["things"]}
+    assert [(names[t["one"]], names[t["two"]]) for t in look["ties"]] == [("Sara", "Delhi")]
+    assert [t["past"] for t in look["things"] if t["name"] == "Pune"] == [[a]]  # the note itself can still be reached

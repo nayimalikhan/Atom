@@ -33,7 +33,7 @@ function related() {
   const pairs = new Map(), key = (a, b) => `${Math.min(a, b)}-${Math.max(a, b)}`;
   for (const t of map.ties) if (!pairs.has(key(t.one, t.two))) pairs.set(key(t.one, t.two), { one: t.one, two: t.two, word: t.word });
   for (const a of map.things) for (const b of map.things) {
-    if (a.id < b.id && !pairs.has(key(a.id, b.id)) && a.notes.some((n) => b.notes.includes(n))) pairs.set(key(a.id, b.id), { one: a.id, two: b.id, word: "" });
+    if (a.id < b.id && !pairs.has(key(a.id, b.id)) && a.notes.some((n) => b.notes.includes(n) && !a.past?.includes(n) && !b.past?.includes(n))) pairs.set(key(a.id, b.id), { one: a.id, two: b.id, word: "" });
   }
   return [...pairs.values()];
 }

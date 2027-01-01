@@ -30,6 +30,9 @@ TEXT = {"type": "object", "additionalProperties": False, "required": ["text"], "
 FEW, MANY = 5, 15  # notes joined at a time, and how many in one part before only the main points are told
 JOINS = _words("you your yours yourself you're you've also both while and as well too then yet but")
 OVER = re.compile(r"\b(?:no longer|used to|stopped|quit)\b|(?<=, )not\b", re.IGNORECASE)
+# Some notes come first whatever the AI thinks: who the owner is, where they live, and health.
+FIRST = re.compile(r"^(?:your (?:full )?(?:name|birthday|home|blood group)\b|you(?:['’]re| are| were)? (?:live in|from|born|allergic|diabetic|asthmatic|\d+ years old)\b"
+                   r"|you can(?:['’]t|not) (?:eat|have|drink)\b|you have (?:asthma|diabetes|an? [\w ]*allergy)\b)", re.IGNORECASE)
 CLAUSES = re.compile(r",? (?:and|but) |[,;] ")
 NAMES = re.compile(r"\b[A-Z][\w-]+")
 NOT_NAMES = set(re.findall(r"\S+", "You You're You've You'd You'll Your Yours January February March April May June July August September October November December "  
@@ -139,6 +142,12 @@ class Portrait:
         said = settle([to_you(m["text"], self.settings["name"]) for m in notes])
         return {m["id"]: line for m, line in zip(notes, said, strict=True) if line}
 
+    def ended(self, pairs: list[tuple[int, dict]]) -> list[tuple[int, dict]]:
+        """Which of these notes said something about that thing that a newer note has ended? "Sara no longer lives in Pune." """
+        facts = self._facts()
+        texts, lines = {m["id"]: m["text"].lower() for m in facts}, {n: line.lower() for n, line in self._lines(facts).items()}
+        return [(n, t) for n, t in pairs if t["name"].lower() in texts.get(n, "") and t["name"].lower() not in lines.get(n, "")]
+
     def prune(self) -> None:
         """The moment a note goes, so does what it said here."""
         saved, now, parts, changed = self._saved(), {m["id"] for m in self._facts()}, [], False
@@ -167,7 +176,7 @@ class Portrait:
         self.writing = True
         try:
             saved, lines = self._saved(), self._lines(facts[:120])  # the newest count if there are very many
-            part_of = {n: part for n in lines if (part := saved.get("sorted", {}).get(str(n))) in PARTS}
+            part_of = {n: part for n, line in lines.items() if (part := "you" if FIRST.match(line) else saved.get("sorted", {}).get(str(n))) in PARTS}
             if new := [n for n in lines if n not in part_of]:
                 shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in new],
                          "properties": {str(n): {"type": "string", "enum": list(PARTS)} for n in new}}
