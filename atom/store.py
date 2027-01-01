@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS night (
   plan TEXT NOT NULL DEFAULT '{}', now INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', started REAL, finished REAL, told TEXT);
 CREATE TABLE IF NOT EXISTS decisions (
   memory INTEGER PRIMARY KEY, why TEXT NOT NULL DEFAULT '', check_at REAL, asked INTEGER NOT NULL DEFAULT 0,
-  outcome TEXT NOT NULL DEFAULT '', outcome_at REAL);
+  outcome TEXT NOT NULL DEFAULT '', outcome_at REAL, flip TEXT NOT NULL DEFAULT '', raised REAL);
 """
 
 
@@ -72,6 +72,10 @@ class Store:
             self.db.execute("ALTER TABLE spending ADD COLUMN tokens_out INTEGER")
         if not has("spending", "night"):
             self.db.execute("ALTER TABLE spending ADD COLUMN night INTEGER NOT NULL DEFAULT 0")
+        if not has("decisions", "flip"):
+            self.db.execute("ALTER TABLE decisions ADD COLUMN flip TEXT NOT NULL DEFAULT ''")
+        if not has("decisions", "raised"):
+            self.db.execute("ALTER TABLE decisions ADD COLUMN raised REAL")
         if has("spending", "cost"):
             self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("ALTER TABLE spending RENAME COLUMN cost TO usd")
