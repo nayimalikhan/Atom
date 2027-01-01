@@ -91,7 +91,7 @@ class Day:
         def row(at, title, kind, note="", whole=False, item=None):
             return {"at": at, "title": title, "kind": kind, "note": note, "whole": whole, "item": item}
 
-        rows = [row(e["start"].timestamp(), e["title"], "event", e["place"], e["whole"] or e["start"].timestamp() < begin)
+        rows = [row(e["start"].timestamp(), e["title"], "event", " · ".join(filter(None, [e["place"], " and ".join(e.get("sides", []))])), e["whole"] or e["start"].timestamp() < begin)
                 for e in self._events]
         items = self.memory.items()
         for i in items:

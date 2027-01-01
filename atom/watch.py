@@ -279,7 +279,7 @@ class Watch:
 
         def lines(name):
             rows = piles[name]
-            return [f"{r['from']}: {r['subject']}{OWN}" for r in rows[:6]] + ([f"And {len(rows) - 6} more."] if len(rows) > 6 else [])
+            return [f"{r['from']}: {r['subject']}{f" [{r['side']}]" if r['side'] else ''}{OWN}" for r in rows[:6]] + ([f"And {len(rows) - 6} more."] if len(rows) > 6 else [])
 
         parts = [self._block("Email that seems to need you", lines("needs") or ["I found none I’m sure of."]), self._block("Email I’m not sure about", lines("unsure")),
                  self.inbox.rest(piles)]

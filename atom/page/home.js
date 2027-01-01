@@ -132,7 +132,7 @@ function drawList() {
 function mailRow(m, sorted) {
   const row = el("div", "", "need"), words = el("p", m.from), link = el("a", "Open", "plain button");
   if (m.subject) words.append(el("small", m.subject));
-  const about = [m.why, m.to].filter(Boolean).join(" · ");
+  const about = [m.why].filter(Boolean).join(" · ");
   if (about) words.append(el("small", about));
   link.href = m.url; link.target = "_blank"; link.rel = "noreferrer";
   link.setAttribute("aria-label", `Open the email from ${m.from} in Gmail`);
@@ -143,18 +143,22 @@ function mailRow(m, sorted) {
   row.append(link);
   return row;
 }
+// With two accounts, Personal and Business each get their own heading.
+function bySide(rows, sorted) {
+  return rows.flatMap((m, n) => [...(m.side && m.side !== rows[n - 1]?.side ? [el("p", m.side, "side-name")] : []), mailRow(m, sorted)]);
+}
 function drawMail() {
   const mail = day.mail;
   $("email").hidden = !mail.on;
   if (!mail.on) return;
   $("email-at").textContent = mail.checked ? `checked ${clock(mail.checked)}` : "";
   const first = el("p", mail.trouble || (mail.checked ? "I found none I’m sure of." : "Reading your email for the first time…"), mail.trouble ? "note error" : "note");
-  $("email-needs").replaceChildren(...(mail.needs.length ? mail.needs.map((m) => mailRow(m, "needs")) : [first]));
+  $("email-needs").replaceChildren(...(mail.needs.length ? bySide(mail.needs, "needs") : [first]));
   for (const [name, title] of [["unsure", "Not sure about"], ["shut", "Left closed: money or signing in"]]) {
     const box = $(`email-${name}`), rows = mail[name];
     box.hidden = !rows.length;
     box.firstElementChild.textContent = `${title} (${rows.length})`;
-    box.lastElementChild.replaceChildren(...rows.map((m) => mailRow(m, name)));
+    box.lastElementChild.replaceChildren(...bySide(rows, name));
   }
   $("email-note").textContent = mail.checked ? [mail.needs.length && mail.trouble, mail.rest].filter(Boolean).join(" ") : "";
 }

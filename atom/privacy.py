@@ -30,7 +30,7 @@ _SHUT = re.compile(
     \b\w*bank\w*\b | \b(?:paypal|razorpay|stripe|paytm|phonepe|gpay|google\ pay|zerodha|groww|upstox|visa|mastercard|amex|amazon\ pay)\b
     | \b(?:e-?)?statements?\b(?!\ of\ work) | \b(?:credit|debit)\ card\b | \bcard\ ending\b | \b(?:net\ ?banking|upi|iban|ifsc|neft|rtgs|imps|cvv|cibil)\b
     | \b(?:invoices?|payments?|receipts?|transactions?|refunds?|billing|your\ bill|balance|loan|emi|salary|pay\ ?slips?|wire\ transfer|withdrawals?|deposits?)\b
-    | \b(?:tax|itr|form\ 16|gst|demat|mutual\ funds?|investments?|dividends?|insurance)\b | \b(?:debited|credited)\b
+    | \b(?:tax(?:es|ation)?|itr|form\ 16|gst|demat|mutual\ funds?|investments?|dividends?|insurance)\b | \b(?:debited|credited)\b
     | \b(?:otp|pin|pass(?:word|code|key)s?|api\ key|access\ token|one-time|two-factor|2fa)\b
     | \b(?:verification|security|login|log-in|sign-in|access|confirmation|recovery|backup)\ (?:codes?|link)\b | \bverify\ your\b | \breset\ your\b
     """, re.VERBOSE | re.IGNORECASE)

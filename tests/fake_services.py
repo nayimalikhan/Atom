@@ -34,6 +34,7 @@ class FakeGoogle(Server):
         self.mail, self.drafts, self.events, self.videos = {}, {}, {}, []
         self.calls, self.break_send = [], ""
         self.channel = {"id": "UC1", "snippet": {"title": "Space Facts"}, "contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}
+        self.files, self.opened = {}, []
         super().__init__([
             Route("/token", self._token, methods=["POST"]), Route("/revoke", self._revoke, methods=["POST"]),
             Route("/gmail/profile", lambda r: JSONResponse({"emailAddress": self.who})),
@@ -48,10 +49,13 @@ class FakeGoogle(Server):
             Route("/youtube/channels", lambda r: JSONResponse({"items": [self.channel]})),
             Route("/youtube/playlistItems", lambda r: JSONResponse({"items": [{"contentDetails": {"videoId": v["id"]}} for v in self.videos]})),
             Route("/youtube/videos", lambda r: JSONResponse({"items": self.videos})),
+            Route("/drive/files", self._files), Route("/drive/files/{id}", self._file), Route("/drive/files/{id}/export", self._export),
+            Route("/sheets/{id}/values:batchGet", lambda r: JSONResponse({"valueRanges": [{"values": [["Video", "Views"], ["Mars", 7]]}]})),
+            Route("/sheets/{id}", lambda r: JSONResponse({"sheets": [{"properties": {"title": "Plan"}}]})),
             Route("/analytics/reports", lambda r: JSONResponse({"rows": [[1200, 300, 15, 3]]})),
         ])
         self.hosts = {"signin": self.base + "/signin", "token": self.base + "/token",
-                      **{k: f"{self.base}/{k}" for k in ("gmail", "calendar", "youtube", "analytics")}}
+                      **{k: f"{self.base}/{k}" for k in ("gmail", "calendar", "drive", "sheets", "youtube", "analytics")}}
 
     async def _token(self, request):
         form = dict(parse_qsl((await request.body()).decode()))
@@ -70,6 +74,23 @@ class FakeGoogle(Server):
                               {"name": "From", "value": sender}, {"name": "To", "value": "me@example.com"},
                               {"name": "Subject", "value": subject}, {"name": "Message-ID", "value": f"<{one}@x>"},
                               {"name": "Date", "value": "Thu, 31 Dec 2026 08:00:00 +0530"}, *extra]}}
+
+    def add_file(self, one, name, parent, text="", kind="document", owner="me@example.com"):
+        self.files[one] = {"id": one, "name": name, "mimeType": f"application/vnd.google-apps.{kind}", "parents": [parent], "text": text,
+                           "modifiedTime": "2027-01-01T10:00:00Z", "owners": [{"emailAddress": owner}]}
+
+    async def _files(self, request):
+        q = request.query_params["q"]
+        folder = "mimeType='application" in q
+        return JSONResponse({"files": [f for f in self.files.values() if f"'{f['parents'][0]}' in parents" in q and f["mimeType"].endswith("folder") == folder]})
+
+    async def _file(self, request):
+        found = self.files.get(request.path_params["id"])
+        return JSONResponse(found) if found else JSONResponse({}, 404)
+
+    async def _export(self, request):
+        self.opened.append(request.path_params["id"])
+        return PlainTextResponse(self.files[request.path_params["id"]]["text"])
 
     async def _list(self, request):
         q = request.query_params["q"]

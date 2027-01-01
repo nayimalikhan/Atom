@@ -201,10 +201,12 @@ class Inbox:
                 out["aside"] += 1
                 continue
             line = {"id": one, "from": row["from"].split("<")[0].strip(' "') or row["from"].strip("<>"), "at": row["at"],
-                    "to": one.partition("/")[0] if several else "", "url": self.mail.link(one, row["thread"])}
+                    "side": self.mail.google.side(one.partition("/")[0]) if several else "", "url": self.mail.link(one, row["thread"])}
             if seen["pile"] != "shut":
                 line |= {"subject": hide_secrets(row["subject"]), "why": WHY.get(seen["why"], "")}
             out[seen["pile"]].append(line)
+        for name in ("needs", "unsure", "shut"):  # Personal first, then Business, each newest first
+            out[name].sort(key=lambda r: (r["side"] != "Personal", -r["at"]))
         return out
 
     def rest(self, piles: dict) -> str:

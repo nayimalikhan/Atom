@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from ..tools import BETWEEN, Tool, ToolError
-from .google import Google
+from .google import WHICH, Google
 
 ANSWERS = {"yes": "accepted", "no": "declined", "maybe": "tentative"}
 
@@ -76,7 +76,11 @@ class Diary:
             "busy": event.get("transparency") != "transparent",
         }
 
-    def between(self, begin: datetime, end: datetime) -> list[dict]:
+    def _left_out(self, event: dict) -> bool:
+        people = [event.get("organizer") or {}, event.get("creator") or {}, *event.get("attendees", [])]
+        return self.google.left_out([p.get("email", "") for p in people])
+
+    def between(self, begin: datetime, end: datetime, which: str = "") -> list[dict]:
         """Every event in that time, from every calendar the owner has switched on, each listed once."""
         def calendars(account):
             listed = self.google.call(account["id"], "GET", "calendar", "/users/me/calendarList")
@@ -89,18 +93,20 @@ class Diary:
             while True:
                 page = self.google.call(account, "GET", "calendar", f"/calendars/{quote(calendar, safe='')}/events", params=params)
                 out += [self._neat(e, f"{account}|{calendar}|{e['id']}") for e in page.get("items", [])
-                        if e.get("status") != "cancelled"]
+                        if e.get("status") != "cancelled" and not self._left_out(e)]
                 if not page.get("nextPageToken"):
                     return out
                 params["pageToken"] = page["nextPageToken"]
 
         with ThreadPoolExecutor(6) as pool:
-            wanted = [w for group in pool.map(calendars, self.google.accounts("mail", "calendar")) for w in group]
+            wanted = [w for group in pool.map(calendars, self.google.accounts("mail", "calendar", which)) for w in group]
             found = [e for group in pool.map(events, wanted) for e in group]
         once = {}
         for event in found:
             if event["answer"] != "declined":
-                once.setdefault((event["uid"], event["start"]), event)
+                first = once.setdefault((event["uid"], event["start"]), event)
+                side = self.google.side(event["id"].partition("|")[0])
+                first["sides"] = [*first.get("sides", []), *([side] if side and side not in first.get("sides", []) else [])]
         return sorted(once.values(), key=lambda e: (e["start"], not e["whole"]))
 
     def today(self) -> list[dict]:
@@ -118,7 +124,7 @@ class Diary:
         place = f", at {event['place']}" if event["place"] else ""
         guests = f", with {', '.join(event['guests'][:5])}" if event["guests"] else ""
         open_ = ", not answered yet" if event["answer"] == "needsAction" else ""
-        return f"{time}: {event['title']}{place}{guests}{open_}"
+        return f"{time}: {event['title']}{place}{guests}{open_}{f" [{" and ".join(event["sides"])}]" if event.get("sides") else ""}"
 
     # Tools
     def _see(self, args: dict) -> str:
@@ -127,7 +133,7 @@ class Diary:
         if last < first or (last - first).days > 62:
             raise ToolError("I can look at up to two months at a time.")
         begin = datetime.combine(first, datetime.min.time()).astimezone()
-        events = self.between(begin, datetime.combine(last + timedelta(days=1), datetime.min.time()).astimezone())
+        events = self.between(begin, datetime.combine(last + timedelta(days=1), datetime.min.time()).astimezone(), args["account"])
         if not events:
             return "Nothing is in the calendar then."
         rows = [f"id: {e['id']}\n{e['start']:%a %d %b}, {self.line(e)}" for e in events]
@@ -214,7 +220,7 @@ class Diary:
         times = {"start": "YYYY-MM-DD HH:MM local time, or YYYY-MM-DD for all day", "end": "The same form, or empty for one hour"}
         tools = [
             Tool("see_calendar", "See the owner's events, with clashes.",
-                 {"first_day": "YYYY-MM-DD", "last_day": "YYYY-MM-DD, or empty for one day"}, rule=lambda a: "calendar.read",
+                 {"first_day": "YYYY-MM-DD", "last_day": "YYYY-MM-DD, or empty for one day", "account": WHICH}, rule=lambda a: "calendar.read",
                  run=self._see, check=lambda a, out: True, outside=True, noun="the calendar"),
             Tool("add_event", "Put an event in the owner's calendar. Inviting guests needs approval.",
                  {"title": "Short title", **times, "guests": "Email addresses to invite, or empty", "place": "Where, or empty"},

@@ -71,7 +71,7 @@ function showMessage(m) {
 
 const VERBS = {
   answer: "Answered, using", save_file: "Save", delete_file: "Delete", read_file: "Read", list_files: "Look in the Atom folder",
-  remember: "Remember", forget: "Forget memory", add_to_list: "Add to the list", finish_item: "Tick off", find_email: "Search Gmail",
+  remember: "Remember", forget: "Forget memory", add_to_list: "Add to the list", finish_item: "Tick off", find_email: "Search Gmail", find_in_drive: "Search Drive", read_drive_file: "Read",
   read_email: "Read an email", draft_email: "Draft an email", send_draft: "Send an email", archive_newsletter: "Archive a newsletter",
   see_calendar: "Look at the calendar", add_event: "Add an event", change_event: "Change an event", cancel_event: "Cancel an event",
   answer_invite: "Answer an invitation", see_channels: "Look at YouTube", see_workflows: "Look at n8n", see_failure: "Look at a failed run",
