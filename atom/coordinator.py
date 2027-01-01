@@ -11,6 +11,7 @@ from datetime import date, datetime
 from . import abilities, plan
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, LocalBrain, Turn
 from .gate import Gate, Result
+from .learn import Learn
 from .map import Map
 from .memory import Memory, memory_tools
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
@@ -144,6 +145,7 @@ class Coordinator:
         self.local = LocalBrain(settings)
         self.tidy = Tidy(self.local)
         self.map = Map(self.memory, self.local)
+        self.learn = Learn(store, self.memory, self.gate, self.local)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.jobs: set[asyncio.Task] = set()
         self.shares: dict[str, dict] = {}  # sharing cards, kept only until Atom quits
@@ -622,7 +624,7 @@ class Coordinator:
         """Recent conversation, newest first until it is full. Cloud AI never gets private messages."""
         rows = [m for m in self.store.messages() if m["id"] != run.message_id]
         failed = {m["task"] for m in rows if m["role"] == "note"} - {m["task"] for m in rows if m["role"] == "atom"}
-        rows = [m for m in rows if m["role"] != "note" and (m["task"] is None or m["task"] not in failed)]
+        rows = [m for m in rows if m["role"] not in ("note", "kept") and (m["task"] is None or m["task"] not in failed)]
         if brain.cloud:
             rows = [m for m in rows if not m["private"]]
         kept, room = [], brain.history_chars

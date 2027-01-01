@@ -185,7 +185,7 @@ function drawMemory() {
   }));
   if (!state.items.length) $("items").append(el("li", "Nothing is open.", "empty"));
   $("memories").replaceChildren(...state.memories.map(memoryRow));
-  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Say “remember that…” and it appears here.", "empty"));
+  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Tell Atom something about you and it appears here.", "empty"));
 }
 $("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { $("memory").showModal(); openMap(); drawMemory(); } });
 $("memory-close").addEventListener("click", () => $("memory").close());

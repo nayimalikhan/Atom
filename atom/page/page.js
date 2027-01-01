@@ -49,6 +49,13 @@ function add(node, where = log) {
 
 function showMessage(m) {
   if (m.role === "note") return add(el("p", m.text, "line bad"));
+  if (m.role === "kept") {
+    const line = add(el("div", "", "line kept"));
+    const said = el("div");
+    render(said, m.text);
+    line.append(icon("check"), said);
+    return line;
+  }
   if (m.role === "user") return add(el("div", m.text, "message user"));
   const box = add(el("div", "", "message"));
   render(box, m.text);

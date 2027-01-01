@@ -61,7 +61,7 @@ class Watch:
             return
         for name, minutes, job in (("reminders", 0, self.reminders), ("n8n", 5, self.look_at_flows),
                                    ("security", 10, self.look_at_security), ("evening", 0, self.evening),
-                                   ("backup", 30, self.back_up), ("map", 1, self.file_memories)):
+                                   ("backup", 30, self.back_up), ("learn", 0, self.keep_what_was_said), ("map", 1, self.file_memories)):
             now = self.now().timestamp()
             if now - self._last.get(name, 0) < minutes * 60:
                 continue
@@ -102,6 +102,11 @@ class Watch:
         for item in self.memory.due(self.now().timestamp()):
             self.memory.reminded(item["id"])  # first, so a crash can't repeat it
             await self.tell(f"Reminder: {item['text']}", bool(item["private"]), item["id"])
+
+    async def keep_what_was_said(self) -> None:
+        """Right after a chat, or after a restart if Atom was quit too soon."""
+        if not self.atom.jobs:
+            await self.atom.learn.catch_up(lambda: bool(self.atom.jobs))
 
     async def file_memories(self) -> None:
         """New notes go on the map soon after a chat, while the AI on this Mac is still loaded. It is never woken just for this."""

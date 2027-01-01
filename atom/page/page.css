@@ -149,3 +149,4 @@ body.plain { flex-direction: column; background: var(--back); align-items: cente
 @media (max-width: 820px) { .memory { flex-direction: column; gap: 0; } .map { flex: none; height: 52%; } .notes { flex: 1; width: 100%; } #muted { margin-inline: 20px; } }
 @media (max-width: 480px) { nav { gap: 0; } nav .icon { width: 36px; } #stop { padding: 0 8px; } .need { flex-wrap: wrap; } .need p { flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.line.kept { font-size: 13px; } .line.kept svg { color: var(--accent); flex: none; } .line.kept p, .line.kept ul { margin: 0; }
