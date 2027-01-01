@@ -3,7 +3,7 @@
 import pytest
 
 from atom.spending import Spending
-from atom.usage import as_the_mac_counts, in_use, kind, processes, sort_out, whole_mac
+from atom.usage import as_the_mac_counts, kind, processes, room, sort_out, whole_mac
 
 LISTING = """
   100     1  120000   1.0 /Users/x/Applications/Atom.app/Contents/MacOS/Atom
@@ -35,6 +35,7 @@ VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                               20000.
 Pages active:                            300000.
 Pages purgeable:                          10000.
+Pages speculative:                         1000.
 Pages wired down:                        150000.
 "Translation faults":                 123456789.
 Anonymous pages:                         400000.
@@ -55,14 +56,14 @@ def test_the_rest_of_the_mac_is_grouped_and_what_is_free_is_really_free(monkeypa
   600     1  400000   0.0 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
 """))
     gb = 1024**3
-    taken = in_use(VM_STAT)
-    assert taken == (400000 - 10000 + 150000 + 100000) * 16384 and in_use("nothing useful") is None
-    seen = whole_mac(rows, sort_out(rows, 101), taken, 16 * gb)
+    now = room(VM_STAT, "total = 12288.00M  used = 11161.60M  free = 1126.40M  (encrypted)\n")
+    assert now == {"free": 31000 * 16384, "parked_gb": 10.9} and room("nothing useful", "") is None
+    seen = whole_mac(rows, sort_out(rows, 101), now, 16 * gb)
     assert [(g["kind"], g["apps"]) for g in seen["others"]] == [("Browsers", ["Safari", "Google Chrome"]), ("Other apps", ["Something New"])]
-    assert seen["free_gb"] == round(16 - taken / gb, 2) and seen["squeezed_gb"] == 0
+    assert seen["free_gb"] == round(31000 * 16384 / gb, 2) and seen["squeezed_gb"] == 0
     parts = 0.33 + 5.63 + sum(g["gb"] for g in seen["others"]) + seen["macos_gb"] + seen["free_gb"]
     assert parts == pytest.approx(16, abs=0.05)  # everything adds up to the whole Mac
-    assert whole_mac(rows, sort_out(rows, 101), 2 * gb, 16 * gb)["squeezed_gb"] > 0
+    assert whole_mac(rows, sort_out(rows, 101), now, 4 * gb)["squeezed_gb"] > 0
 
 
 @pytest.mark.parametrize("name, group", [

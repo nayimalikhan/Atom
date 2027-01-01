@@ -1,6 +1,7 @@
 """What Atom does by itself: reminders, reports, alerts and quiet hours, on a clock the test controls."""
 
 import asyncio
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -25,7 +26,7 @@ def links(atom, settings, keys, web):
     links = Links(settings, keys, web[0].hosts)
     links.attach(atom, None)
     links.told = []
-    links.watch.notify = links.told.append
+    links.watch.notify = lambda text, item=None: links.told.append(text)
     links.clock = datetime.now().replace(hour=10, minute=0, second=0, microsecond=0)
     links.watch.now = lambda: links.clock
     return links
@@ -162,3 +163,24 @@ def test_a_missing_drive_is_mentioned_after_three_days(links, tmp_path):
     links.clock += timedelta(days=3)
     links.watch._last.clear()
     assert "haven't made a backup" in tick(links)[0]
+
+
+def test_a_reminder_can_come_again_in_ten_minutes(links, atom):
+    seen = []
+    links.watch.notify = lambda text, item=None: seen.append((text, item))
+    item = atom.memory.add_item("Call the bank", links.clock.timestamp(), "test")
+    asyncio.run(links.watch.tick())
+    assert seen == [("Reminder: Call the bank", item)] and atom.memory.next_due() is None
+    atom.memory.later(item, links.clock.timestamp() + 600)
+    asyncio.run(links.watch.tick())
+    links.clock += timedelta(minutes=11)
+    asyncio.run(links.watch.tick())
+    assert len(seen) == 2
+
+
+def test_the_app_is_told_in_one_line(capsys):
+    from atom.app import tell_the_app
+
+    tell_the_app("Reminder: call\nhome", 4)
+    line = capsys.readouterr().out
+    assert line.count("\n") == 1 and json.loads(line) == {"notify": "Reminder: call\nhome", "item": 4}

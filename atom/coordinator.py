@@ -6,17 +6,20 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import date, datetime
 
-from . import abilities
+from . import abilities, plan
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, LocalBrain, Turn
 from .gate import Gate, Result
+from .learn import Learn
+from .map import Map
 from .memory import Memory, memory_tools
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .settings import Settings
 from .spending import LimitReached, Spending
 from .store import Store
 from .tidy import Tidy
-from .tools import BETWEEN, Tool, build_tools
+from .tools import BETWEEN, Tool, ToolError, build_tools
 from .truth import MEANS, Screen, Truth
 
 MAX_STEPS = 10
@@ -42,7 +45,10 @@ Never open with a question or hold the work back for an answer. Ask at most one 
 - Bring a proposed fix with every problem, and say which option you would pick.
 - Humour is dry during work and playful in downtime. Never joke about problems, money, health or approvals.
 - Be concise and complete: cover every part of what was asked, once, in as few words as that takes. No preamble, recap, \
-repeated options or closing offer. Use a list only when it is quicker to read.
+repeated options or closing offer. Never offer something your tools can't do, such as checking prices or stock online.
+- Make a written answer easy to scan, in Markdown. Several things with the same details, such as a schedule, a comparison or prices, go in a \
+table with short cells. Steps and separate points go in a list. An answer with parts gets a short "## " heading for each. A short answer is \
+plain sentences, with none of this.
 - No flattery, drama or long apologies. Own a mistake in one line.
 - When you disagree, say what looks wrong, why, and what you would do instead, and ask for the owner's \
 reason. Hold only that task until there is a reason. Any reason counts, and then you commit. Never argue \
@@ -112,6 +118,11 @@ POINTS_BACK = re.compile(r"\b(?:it|that|this|them|those|these|shorter|longer|aga
 CANT_ASKED = re.compile(r"\b(?:book|reserve|buy|order|pay|purchase|call|phone|ring|send|e-?mail|calendar)\b", re.IGNORECASE)
 PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)?day|week|weekend|month|"
                    r"morning|afternoon|evening|tomorrow|today|tonight)\b", re.IGNORECASE | re.DOTALL)
+JUST_A_PLAN = re.compile(  # nothing in it but which days to plan
+    r"\W*(?:(?:hey|hi|ok|okay|atom|claude|ask|get|to|please|can|could|would|you|help|me|let['’]?s|i want you|now)\W+)*plan(?:ning)?(?: out)?"
+    r"(?:\s+(?:for|me|my|the|our|this|next|coming|whole|rest|of|a|week|weekend|day|morning|afternoon|evening|today|tomorrow|tonight|please|atom|now|"
+    r"(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b,?)+\W*", re.IGNORECASE)
+COMPARES = re.compile(r"\b(?:compare|comparison|versus|vs|pros and cons|differences? between|(?:as|in) a table)\b", re.IGNORECASE)
 IN_A_PLAN = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:mon|tue|wed|thu|fri|sat|sun)\b|\b(?:week|day) \d\b|\b\d{1,2}(?::\d\d)? ?[ap]m\b"
                        r"|\b\d{1,2}:\d\d\b|\b(?:morning|midday|afternoon|evening)\b(?=[^\w\n]{0,4}[:–-])", re.IGNORECASE)
 PLAN_NOW = ("(Note from Atom's own checks: that had no plan in it. Write the whole plan now with concrete days or times, and fill every gap with "
@@ -126,12 +137,15 @@ class Coordinator:
         """`connections` are services such as email. Each has a name, a `ready` flag and its own tools."""
         self.settings, self.store, self.keys = settings, store, keys
         self.memory, self.connections = Memory(store), list(connections)
+        self.phone = None  # Telegram, once attached
         self.tools: dict[str, Tool] = {}
         self.refresh_tools()
         self.gate = Gate(settings, store, self.tools)
         self.spending = Spending(settings, store)
         self.local = LocalBrain(settings)
         self.tidy = Tidy(self.local)
+        self.map = Map(self.memory, self.local)
+        self.learn = Learn(store, self.memory, self.gate, self.local)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.jobs: set[asyncio.Task] = set()
         self.shares: dict[str, dict] = {}  # sharing cards, kept only until Atom quits
@@ -160,8 +174,8 @@ class Coordinator:
         self.store.close_interrupted_actions()
 
     async def ask(self, text: str | None, choice: str = "auto", share: str | None = None,
-                  resume: str | None = None) -> AsyncIterator[dict]:
-        """A message from the owner. `share` is a yes to one sharing card: exactly what it showed, once."""
+                  resume: str | None = None, call: bool = False) -> AsyncIterator[dict]:
+        """A message from the owner. `share` is a yes to one sharing card: exactly what it showed, once. In a `call` the answer is heard."""
         began = time.monotonic()
         if self.store.stopped:
             yield {"type": "error", "text": "The stop switch is on, so I'm not doing anything. Turn it off first."}
@@ -199,7 +213,7 @@ class Coordinator:
             task = self.store.add_task(text, private)
             message = {"id": self.store.add_message("user", text, private, task=task)}
 
-        async for event in self._work(task, message["id"], text, choice, private, given, began, ack_ms):
+        async for event in self._work(task, message["id"], text, choice, private, given, began, ack_ms, call=call):
             yield event
         yield {"type": "done"}
 
@@ -246,8 +260,9 @@ class Coordinator:
     # Inside one request
 
     async def _work(self, task, message_id, text, choice, private, given, began, ack_ms,
-                    did=()) -> AsyncIterator[dict]:
+                    did=(), call=False) -> AsyncIterator[dict]:
         run = _Run(task, message_id, text, private, given, did)
+        run.call = call
         if answer := self._just_did(text) or self._abilities(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
@@ -348,7 +363,8 @@ class Coordinator:
         """What Atom can do is known, so it is told at once, in full, and without an AI guessing at it."""
         if not abilities.asked(text):
             return None
-        return abilities.answer(bool(self.keys.get()) and self.settings["monthly_usd"]["stop"] > 0, self.connections)
+        return abilities.answer(bool(self.keys.get()) and self.settings["monthly_usd"]["stop"] > 0,
+                                [*self.connections, *([self.phone] if self.phone else [])])
 
     def _plain_delete(self, text: str) -> str | None:
         asked = PLAIN_DELETE.fullmatch(text.strip())
@@ -376,13 +392,46 @@ class Coordinator:
         self.store.set_task(run.task, "waiting" if self._still_waiting(run.task) else "done")
         self.store.add_message("atom", run.said, run.private or looks_private(run.said), "atom", run.task, record=_record(run.did))
 
+    async def _plan_here(self, brain, run: "_Run") -> str:
+        """A plain "plan my week" for the AI on this Mac. Anything that says more than that is left to the usual way."""
+        if brain.cloud or not PLANS.search(run.text) or not JUST_A_PLAN.fullmatch(run.text):
+            return ""
+        days = [date(d.tm_year, d.tm_mon, d.tm_mday) for d in _days(run.text, time.time())]
+        items, events = self.memory.items(False), []
+        diary = next((c for c in self.connections if c.ready and hasattr(c, "between")), None)
+        if diary:
+            try:
+                events = await asyncio.to_thread(diary.between, *plan.until(days))
+            except ToolError:
+                return ""
+        if not items and not events:
+            return ""
+        known = [r["text"] for r in self.memory.relevant("plan", 1_000, False)][:12]
+        rows = await plan.plan(self.local, days, items, events, known, datetime.now())
+        run.outside = run.outside or bool(events)
+        run.private = run.private or bool(events) or any(i["private"] for i in items)
+        return plan.written(rows, days, run.call) if rows else ""
+
     async def _loop(self, brain, run: "_Run") -> AsyncIterator[dict]:
+        if ready := await self._plan_here(brain, run):
+            yield {"type": "brain", "name": brain.name}
+            yield {"type": "text", "text": ready}
+            run.said = ready
+            self.store.set_task(run.task, "done")
+            self.store.add_message("atom", ready, run.private or looks_private(ready), brain.name, run.task)
+            return
         history = self._history(brain, run)
         if run.named:
             history[-1]["content"] += ("\n\n(Atom has already brought Claude in for this, so do the task itself now. Answer as Atom, in the first person.)" if brain.cloud else
                                        "\n\n(Claude can't take this one, and the owner has been told why. Do the task itself now.)")
+        if run.call:
+            history[-1]["content"] += ("\n\n(This is a voice call, so your answer is heard, not read. Say it in one to four short spoken sentences. No list, table, "
+                                       "heading or symbols. If it truly needs more, give the gist and offer the rest. Don't mention this note.)")
         if PLANS.search(run.text):
-            history[-1]["content"] += self._for_a_plan(brain, run.text)
+            history[-1]["content"] += self._for_a_plan(brain, run.text, run.call)
+        elif COMPARES.search(run.text) and not run.call:
+            history[-1]["content"] += ("\n\n(Answer with your verdict in one or two sentences, then one Markdown table that sets them side by side, with short cells. "
+                                       "End there, with no offer or question. Don't mention this note.)")
         if fits := self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
             history[-1]["content"] += "\n\n(The owner told you this earlier, in their own words, so use it if it fits: " + " ".join(f'"{f}"' for f in fits) + ")"
         if name := self._named_file(run.text):
@@ -464,19 +513,23 @@ class Coordinator:
         run.said += facts
         yield {"type": "text", "text": facts}
 
-    def _for_a_plan(self, brain, asked: str) -> str:
+    def _for_a_plan(self, brain, asked: str, call: bool) -> str:
         """Everything a first plan needs, beside the question, so no AI has to ask for it."""
         when = _plan_days(asked, time.time())
         items = [r["text"] + (f" (due {time.strftime('%a %d %b, %H:%M', time.localtime(r['due']))})" if r["due"] else "")
                  for r in self.memory.items(brain.cloud)[:25]]
         known = [r["text"] for r in self.memory.relevant("plan", 1_000, brain.cloud)][:8]
         look = "Look at the calendar first. " if any(t.name == "see_calendar" for t in self._offered()) else ""
+        shape = ("then two to five short spoken sentences, each giving one thing on the list its day and time, such as \"On Sunday at ten, ...\"" if call else
+                 "then a Markdown table with the columns Day, Time and What, one row for each thing, in date order")
+        extra = ("Mark anything you add yourself as a guess." if brain.cloud else
+                 "Plan only what is on the open list, in the calendar or in the message. What the owner told you only helps to choose when.")
         return (f"\n\n(For this plan. The plan covers exactly: {when}. On the owner's open list: {'; '.join(items) or 'nothing yet'}. "
                 f"The owner told you: {' '.join(known) or 'nothing that matters here'}\n{look}Write the plan now, in your reply: one short warm "
-                "line first, then short lines that start with the day or the time. Give each real thing one day and one time, never twice and "
-                "never overlapping. Put all empty days in one last line, such as \"Sunday to Thursday: free\". Add no filler. Mark guesses "
-                "as guesses, and never say the owner mentioned something that isn't here. A habit you remember says when to do a job, and isn't a job itself. Don't ask for more first or "
-                "say what is missing. At most one question, on the last line.)")
+                f"line first, {shape}. Cover everything on the open list. Give each thing one day and one time, never twice and never overlapping. "
+                "Leave out empty days and say nothing about them. Nothing here is done yet, so never say it is. Don't say where a thing comes from, and give no numbers from the list. "
+                f"{extra} Never say the owner mentioned something that isn't here. A habit you remember says when to do a job, and isn't a job itself. "
+                "Don't ask for more first or say what is missing. At most one question, on the last line.)")
 
     @staticmethod
     def _no_plan(run: "_Run") -> bool:
@@ -571,7 +624,7 @@ class Coordinator:
         """Recent conversation, newest first until it is full. Cloud AI never gets private messages."""
         rows = [m for m in self.store.messages() if m["id"] != run.message_id]
         failed = {m["task"] for m in rows if m["role"] == "note"} - {m["task"] for m in rows if m["role"] == "atom"}
-        rows = [m for m in rows if m["role"] != "note" and (m["task"] is None or m["task"] not in failed)]
+        rows = [m for m in rows if m["role"] not in ("note", "kept") and (m["task"] is None or m["task"] not in failed)]
         if brain.cloud:
             rows = [m for m in rows if not m["private"]]
         kept, room = [], brain.history_chars
@@ -597,7 +650,7 @@ class Coordinator:
         return merged
 
 
-def _plan_days(asked: str, now: float) -> str:
+def _days(asked: str, now: float) -> list[time.struct_time]:
     """The exact dates a plan is for, so no AI has to work them out. A week asked for in the evening starts tomorrow."""
     asked, today = asked.lower(), time.localtime(now)
 
@@ -610,8 +663,8 @@ def _plan_days(asked: str, now: float) -> str:
     start = 1 if today.tm_hour >= 17 else 0
     ahead = [day(n) for n in range(start, start + 7)]
     if says("month"):
-        return f"{time.strftime('%A %d %B', ahead[0])} to {time.strftime('%A %d %B', day(start + 29))}, week by week"
-    if says("next week"):
+        days = [day(n) for n in range(start, start + 30)]
+    elif says("next week"):
         days = [day(7 - today.tm_wday + n) for n in range(7)]
     elif says("weekend"):
         days = [d for d in ahead if d.tm_wday >= 5]
@@ -624,6 +677,14 @@ def _plan_days(asked: str, now: float) -> str:
     else:  # today, tonight, this evening, the rest of my day, or a morning that has already gone
         gone = says("morning") and today.tm_hour >= 12 or says("afternoon") and today.tm_hour >= 17
         days = [day(1 if gone else 0)]
+    return days
+
+
+def _plan_days(asked: str, now: float) -> str:
+    """The same dates in words."""
+    days, today = _days(asked, now), time.localtime(now)
+    if len(days) == 30:
+        return f"{time.strftime('%A %d %B', days[0])} to {time.strftime('%A %d %B', days[-1])}, week by week"
     when = ", ".join(time.strftime("%A %d %B", d) for d in days)
     if days[0].tm_yday == today.tm_yday:
         when += f". Today, only the time after {time.strftime('%H:%M', today)} is left"
@@ -652,4 +713,5 @@ class _Run:
         self.said, self.note, self.progressed = "", "", False
         self.outside = False  # has it read words from other people?
         self.brain, self.model = None, None
+        self.call = False  # is the answer heard rather than read?
         self.named = False  # did the owner ask for Claude by name?

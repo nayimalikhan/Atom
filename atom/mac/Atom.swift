@@ -1,9 +1,11 @@
 // Atom's Mac app: one window, one icon and a small one in the menu bar. It starts Atom, shows its private page and stops it on quit.
 import AppKit
 import Carbon.HIToolbox
+import UserNotifications
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
+                 UNUserNotificationCenterDelegate {
     private var window: NSWindow!
     private var web: WKWebView!
     private var server: Process?
@@ -15,6 +17,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     func applicationDidFinishLaunching(_ note: Notification) {
         let options = WKWebViewConfiguration()
         options.mediaTypesRequiringUserActionForPlayback = []
+        options.userContentController.add(self, name: "atom")
         web = WKWebView(frame: .zero, configuration: options)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -38,6 +41,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         buildMenu()
         buildMenuBarIcon()
         listenForShortcut()
+        setUpNotifications()
         show()
         start()
     }
@@ -57,18 +61,90 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         server = process
         keepAlive = alive
         DispatchQueue.global().async {
-            var heard = Data()
-            while !heard.contains(10) {
+            // The first line is the address. Every later one is something to tell the owner.
+            var heard = Data(), first = true
+            func open(_ line: String) {
+                first = false
+                DispatchQueue.main.async {
+                    self.starting = false
+                    if let address = URL(string: line), address.host == "127.0.0.1" { self.web.load(URLRequest(url: address)) }
+                    else { self.explain("Atom couldn't start. Quit it and open it again.") }
+                }
+            }
+            while true {
                 let piece = words.fileHandleForReading.availableData
                 if piece.isEmpty { break }
                 heard.append(piece)
+                while let end = heard.firstIndex(of: 10) {
+                    let line = Data(heard[heard.startIndex..<end])
+                    heard = Data(heard[heard.index(after: end)...])
+                    if first { open(String(decoding: line, as: UTF8.self)); continue }
+                    guard let told = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let text = told["notify"] as? String else { continue }
+                    DispatchQueue.main.async { self.notify(text, item: told["item"] as? Int) }
+                }
             }
-            let line = String(decoding: heard, as: UTF8.self).split(separator: "\n").first.map(String.init) ?? ""
-            DispatchQueue.main.async {
-                self.starting = false
-                if let address = URL(string: line), address.host == "127.0.0.1" { self.web.load(URLRequest(url: address)) }
-                else { self.explain("Atom couldn't start. Quit it and open it again.") }
+            if first { open("") }
+        }
+    }
+
+    // Notifications: the Mac's own, with Atom's name and icon. A reminder can be ticked off or put back right there.
+    private func setUpNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([UNNotificationCategory(identifier: "reminder", actions: [
+            UNNotificationAction(identifier: "finish", title: "Done"), UNNotificationAction(identifier: "later", title: "In 10 minutes"),
+        ], intentIdentifiers: [])])
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in self.checkNotifications() }
+    }
+    private func checkNotifications() {
+        UNUserNotificationCenter.current().getNotificationSettings { now in
+            let allowed = now.authorizationStatus == .authorized && now.alertSetting == .enabled
+            DispatchQueue.main.async { self.web.evaluateJavaScript("notifications(\(allowed)); 1", completionHandler: nil) }
+        }
+    }
+    private func notify(_ text: String, item: Int?) {
+        let note = UNMutableNotificationContent(), reminder = "Reminder: "
+        note.title = text.hasPrefix(reminder) ? "Reminder" : "Atom"
+        note.body = text.hasPrefix(reminder) ? String(text.dropFirst(reminder.count)) : text
+        note.sound = .default
+        if let item { note.categoryIdentifier = "reminder"; note.userInfo = ["item": item] }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { now in
+            guard now.authorizationStatus == .authorized else { return self.notifyAnotherWay(text) }
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil)) { error in
+                if error != nil { self.notifyAnotherWay(text) }
             }
+        }
+    }
+    // Without permission, the Mac can still show one under another name. The words are passed as data, never as script.
+    private func notifyAnotherWay(_ text: String) {
+        let script = Process()
+        script.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        script.arguments = ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Atom\" sound name \"default\"", "-e", "end run", text]
+        try? script.run()
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent note: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list, .sound])  // also while Atom is in front
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive answer: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        let item = answer.notification.request.content.userInfo["item"] as? Int, what = answer.actionIdentifier
+        DispatchQueue.main.async {
+            if let item, what == "finish" || what == "later" {
+                self.web.evaluateJavaScript("post('/api/memory', { what: '\(what)', id: \(item) }).then(() => { refresh(); lookAtDay(); }).catch(() => {}); 1",
+                                            completionHandler: nil)
+            } else if what == UNNotificationDefaultActionIdentifier { self.show() }
+            done()
+        }
+    }
+    // The page's own button, when notifications are off: ask, and if that was answered before, open the right settings.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.body as? String == "notifications" else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+            self.checkNotifications()
+            guard !allowed, let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
+            DispatchQueue.main.async { NSWorkspace.shared.open(url) }
         }
     }
 
@@ -84,7 +160,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.start() }
     }
 
-    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { tries = 0 }
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { tries = 0; checkNotifications() }
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code != NSURLErrorCancelled { again() }
     }
@@ -122,6 +198,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return true }
     func applicationDidBecomeActive(_ note: Notification) {
+        checkNotifications()
         // If Atom was first opened another way and that has ended, start it here.
         guard !starting, server?.isRunning != true, web.url != nil else { return }
         web.evaluateJavaScript("fetch('/api/state').then(() => 1)") { _, error in if error != nil { self.start() } }
@@ -147,21 +224,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     // The menu bar icon: Atom is one click away while other apps are in front.
     private func buildMenuBarIcon() {
+        // Near the clock at first, where no app's own menus can cover it. The owner can still drag it with Command.
+        let place = "NSStatusItem Preferred Position Atom"
+        if UserDefaults.standard.object(forKey: place) == nil { UserDefaults.standard.set(250, forKey: place) }
         bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        bar.autosaveName = "Atom"
+        bar.isVisible = true
         let picture = NSImage(systemSymbolName: "atom", accessibilityDescription: "Atom")
         picture?.isTemplate = true
         if let picture { bar.button?.image = picture } else { bar.button?.title = "A" }
         let list = NSMenu()
-        for (name, action) in [("Open Atom", #selector(show)), ("Talk to Atom", #selector(talk)), ("Stop everything", #selector(stopEverything))] {
+        for (name, action) in [("Open Atom", #selector(show)), ("Call Atom", #selector(call)), ("Stop everything", #selector(stopEverything))] {
             list.addItem(withTitle: name, action: action, keyEquivalent: "").target = self
         }
         list.addItem(.separator())
         list.addItem(withTitle: "Quit Atom", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         bar.menu = list
     }
-    @objc private func talk() {
+    @objc private func call() {
         show()
-        web.evaluateJavaScript("if (!recorder) { talk(); } 1", completionHandler: nil)
+        web.evaluateJavaScript("startCall(); 1", completionHandler: nil)
     }
     @objc private func stopEverything() {
         show()  // so the owner sees that it stopped

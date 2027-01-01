@@ -34,23 +34,22 @@ def answer(claude: bool, connections) -> str:
     said = ["I can take a goal, plan it, do the steps and check that they really happened. "
             + ("Give me the big thinking too, because I bring in Claude when a job deserves it." if claude else
                "Add a Claude key in Settings and I can take on much bigger thinking too.")]
-    big = ["Plan your week, a launch or a whole project around what is already on your list",
-           "Turn a rough idea into a strategy, compare the options and tell you which I would pick",
-           "Write scripts, hooks, emails, proposals and posts, then sharpen them until they sound like you",
-           "Read a long file and give you the summary, the weak spots and a better version, saved next to it",
-           "Argue with your plan before the world does, or teach you something hard in plain English",
-           "Write and debug code, or design an automation step by step"]
-    said.append(("**With Claude’s help, now**\n" if claude else "**Once Claude is added**\n") + "\n".join(f"- {b}" for b in big))
-    said.append("**By myself, free and private on this Mac**\n"
-                "- Remember what you tell me, and use it without being asked\n"
-                "- Keep your list and remind you on time\n"
-                "- Find, read, write and tidy files in your Atom folder\n"
-                "- Turn messy speech into clean words, and talk back\n"
-                "- Handle private things that must never leave this Mac")
-    if ready:
-        said.append("**Connected**\n" + "\n".join(f"- {n}: I can {OPENS[n]}" for n in ready if n in OPENS))
-    if waiting:
-        said.append("**Opens when you sign in**\n" + "\n".join(f"- {n}: I’ll {OPENS[n]}" for n in waiting if n in OPENS))
-    said.append("**Coming next**\n- GPT for creative direction and personal life, beside Claude. It isn’t connected yet.")
-    said.append("Try: “Plan my launch and save it as a file”, “Here’s my idea, find the holes”, or “Remind me at 6 to call home”.")
+    big = ["**Plan** your week, a launch or a whole project around what is already on your list",
+           "**Turn a rough idea into a strategy**, compare the options and tell you which I would pick",
+           "**Write** scripts, hooks, emails, proposals and posts, then sharpen them until they sound like you",
+           "**Read a long file** and give you the summary, the weak spots and a better version, saved next to it",
+           "**Argue with your plan** before the world does, or teach you something hard in plain English",
+           "**Write and debug code**, or design an automation step by step"]
+    said.append(("## With Claude’s help, now\n" if claude else "## Once Claude is added\n") + "\n".join(f"- {b}" for b in big))
+    said.append("## By myself, free and private on this Mac\n"
+                "- **Remember** what you tell me, link it together and use it without being asked\n"
+                "- **Remind** you on time, and keep your list\n"
+                "- **Find, read, write and tidy** files in your Atom folder\n"
+                "- **Talk** with you on a call, or write down what you say\n"
+                "- **Keep private things private**, so they never leave this Mac")
+    rows = [f"| {n} | I can {OPENS[n]} | Connected |" for n in ready if n in OPENS]
+    rows += [f"| {n} | I’ll {OPENS[n]} | Waiting for your sign-in |" for n in waiting if n in OPENS]
+    rows.append("| GPT | Creative direction and personal life, beside Claude | Coming, isn’t connected yet |")
+    said.append("## Your accounts\n| Account | What it opens | Now |\n|---|---|---|\n" + "\n".join(rows))
+    said.append("**Try:** “Plan my launch and save it as a file”, “Here’s my idea, find the holes”, or “Remind me at 6 to call home”.")
     return "\n\n".join(said)

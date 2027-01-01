@@ -433,8 +433,11 @@ def test_what_atom_can_do_follows_what_is_really_set_up(atom):
     from types import SimpleNamespace
 
     atom.connections = [SimpleNamespace(name="Gmail", ready=True), SimpleNamespace(name="n8n", ready=False)]
-    ready, _, later = said(ask(atom, "What can you do?")).partition("Opens when you sign in")
-    assert "Once Claude is added" in ready and "Gmail" in ready and "n8n" not in ready and "n8n" in later
+    atom.phone = SimpleNamespace(name="Telegram", ready=False)
+    answer = said(ask(atom, "What can you do?"))
+    state = {row.split(" | ")[0].strip("| "): row.split(" | ")[-1].strip("| ") for row in answer.splitlines() if row.startswith("| ")}
+    assert "Once Claude is added" in answer
+    assert state["Gmail"] == "Connected" and state["n8n"] == state["Telegram"] == "Waiting for your sign-in"
 
 
 @pytest.mark.parametrize("text", ["What can you do about my rent?", "How can you help me write a speech?", "What can you do with garden.txt", "What do you do when it fails"])
@@ -518,7 +521,7 @@ def test_a_plan_comes_before_any_questions(atom, ai):
     atom.memory.add("I like filming in the morning.", "fact", "test")
     plan = "Friday: record the first video.\nSaturday: rest.\nSunday: record the second.\nShall I put these on your list?"
     ai.replies = ["What are your priorities? Which days suit you?", plan]
-    events = ask(atom, "Plan my week")
+    events = ask(atom, "Plan my week, I am travelling on Monday")
     first = ai.requests[0][1]["messages"][-1]["content"]
     assert "Record two videos" in first and "filming in the morning" in first
     assert "redo" in kinds(events) and atom.store.messages()[-1]["text"] == plan

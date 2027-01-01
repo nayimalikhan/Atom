@@ -37,7 +37,14 @@ def number(text: str) -> int:
     return int(digits)
 
 
+def stems(text: str) -> set[str]:
+    """The words that carry meaning, cut short, so "seat" also finds "seats"."""
+    return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower())} - COMMON
+
+
 class Memory:
+    map = None  # how the notes belong together, once attached
+
     def __init__(self, store: Store):
         self.db = store.db
 
@@ -81,10 +88,11 @@ class Memory:
             self.db.execute("DELETE FROM memories WHERE id=?", (current,))
 
     def relevant(self, asked: str, room: int, cloud: bool) -> list[dict]:
-        """Everything if it fits. Otherwise habits first, then what shares words with the question, then the newest."""
+        """Everything if it fits. Otherwise habits first, then what the question is about, then the newest."""
+        direct, beside = self.map.near(asked) if self.map else (set(), set())
         words = set(re.findall(r"\w{4,}", asked.lower()))
         rows = [r for r in self.all() if not (cloud and r["private"])]
-        rows.sort(key=lambda r: (r["kind"] == "habit", len(words & set(re.findall(r"\w{4,}", r["text"].lower()))), r["id"]),
+        rows.sort(key=lambda r: (r["kind"] == "habit", 4 * (r["id"] in direct) + 2 * (r["id"] in beside) + len(words & set(re.findall(r"\w{4,}", r["text"].lower()))), r["id"]),
                   reverse=True)
         kept = []
         for row in rows:
@@ -95,11 +103,11 @@ class Memory:
         return kept
 
     def about(self, asked: str, cloud: bool) -> list[str]:
-        """The few memories that share a word with the question. "Seat" also finds "seats"."""
-        def stems(text):
-            return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower())} - COMMON
-
-        return [r["text"] for r in self.all() if not (cloud and r["private"]) and stems(asked) & stems(r["text"])][:5]
+        """The few memories the question touches: about the things it names, sharing a word with it, or one step along the map."""
+        direct, beside = self.map.near(asked) if self.map else (set(), set())
+        rows = [r for r in self.all() if not (cloud and r["private"])]
+        groups = [[r for r in rows if r["id"] in direct], [r for r in rows if stems(asked) & stems(r["text"])], [r for r in rows if r["id"] in beside]]
+        return list(dict.fromkeys(r["text"] for group in groups for r in group))[:6]
 
     # The open list
     def items(self, cloud: bool = False) -> list[dict]:
@@ -132,6 +140,13 @@ class Memory:
     def due(self, now: float) -> list[dict]:
         return self._rows("SELECT * FROM items WHERE status='open' AND due<=? AND reminded=0 ORDER BY due", now)
 
+    def later(self, item_id: int, moment: float) -> None:
+        self.item(item_id)
+        self.db.execute("UPDATE items SET due=?, reminded=0 WHERE id=?", (moment, item_id))
+
+    def next_due(self) -> float | None:
+        return self._rows("SELECT MIN(due) AS at FROM items WHERE status='open' AND reminded=0")[0]["at"]
+
     def reminded(self, item_id: int) -> None:
         self.db.execute("UPDATE items SET reminded=1 WHERE id=?", (item_id,))
 
@@ -140,9 +155,14 @@ class Memory:
         known = self.relevant(asked, 8_000 if cloud else 2_500, cloud)
         items = self.items(cloud)[:25]
         parts = []
-        if known:
-            parts.append("What you remember about the owner, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools):\n" + "\n".join(
-                f"#{r['id']} {'Habit the owner agreed to: ' if r['kind'] == 'habit' else ''}{r['text']}" for r in known))
+        direct, beside = self.map.near(asked) if self.map else (set(), set())
+        close = [r for r in known if r["kind"] == "habit" or r["id"] in direct | beside or stems(asked) & stems(r["text"])]
+        for title, rows in (
+            ("What you remember about the owner that may bear on this, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools; if two notes disagree, the higher number is newer and right):", close),
+            (("Other things you remember. Most have nothing to do with this message. Use one only if the answer would be wrong or worse without it, "
+             "and never mention one just because you know it:"), [r for r in known if r not in close])):
+            if rows:
+                parts.append(title + "\n" + "\n".join(f"#{r['id']} {'Habit the owner agreed to: ' if r['kind'] == 'habit' else ''}{r['text']}" for r in rows))
         if items:
             parts.append("The owner's open list:\n" + "\n".join(
                 f"#{r['id']} {r['text']}" + (f" (due {told(r['due'])})" if r["due"] else "") for r in items))

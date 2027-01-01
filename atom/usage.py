@@ -66,18 +66,21 @@ def kind(name: str) -> str:
     return next((k for k, words in KINDS.items() if re.search(rf"\b(?:{words})\b", name, re.IGNORECASE)), "Other apps")
 
 
-def in_use(counts: str) -> int | None:
-    """Memory that is really taken, from `vm_stat`, added up the way Activity Monitor does. The rest is free or can be at once."""
+def room(counts: str, extra: str) -> dict | None:
+    """What `vm_stat` and `sysctl` say: memory nothing is using, and what is parked on disk.
+
+    Files kept ready are not called free, because the AI's own model is one of them while it is loaded.
+    """
     size, pages = re.search(r"page size of (\d+)", counts), dict(re.findall(r'^"?([^":\n]+)"?:\s+(\d+)', counts, re.MULTILINE))
+    parked = re.search(r"used = ([\d.]+)M", extra)
     try:
-        taken = (int(pages["Anonymous pages"]) - int(pages["Pages purgeable"]) + int(pages["Pages wired down"])
-                 + int(pages["Pages occupied by compressor"]))
-        return taken * int(size[1])
+        free = sum(int(pages[f"Pages {name}"]) for name in ("free", "speculative", "purgeable")) * int(size[1])
     except (KeyError, TypeError):
         return None
+    return {"free": free, "parked_gb": round(float(parked[1]) / 1024, 1) if parked else 0.0}
 
 
-def whole_mac(rows: list[dict], known: dict, taken: int, total: int) -> dict:
+def whole_mac(rows: list[dict], known: dict, seen: dict, total: int) -> dict:
     """Everything else on the Mac, in groups. What no app owns is macOS itself."""
     groups: dict[str, dict[str, int]] = {}
     for r in rows:
@@ -87,9 +90,10 @@ def whole_mac(rows: list[dict], known: dict, taken: int, total: int) -> dict:
     others = [{"kind": k, "gb": round(sum(apps.values()) / GB, 2), "apps": sorted(apps, key=apps.get, reverse=True)[:3]} for k, apps in groups.items()]
     others.sort(key=lambda g: (g["kind"] == "Other apps", -g["gb"]))
     counted = known["atom_gb"] + known["local_gb"] + sum(g["gb"] for g in others)
-    # The Mac squeezes memory that apps aren't using, so apps can add up to more than what is taken.
-    return {"free_gb": round((total - taken) / GB, 2), "others": [g for g in others if g["gb"] >= 0.05],
-            "macos_gb": round(max(0, taken / GB - counted), 2), "squeezed_gb": round(max(0, counted - taken / GB), 2)}
+    taken = (total - seen["free"]) / GB
+    # The Mac squeezes memory that apps aren't using, or parks it on disk, so apps can add up to more than what is taken.
+    return {"free_gb": round(seen["free"] / GB, 2), "parked_gb": seen["parked_gb"], "others": [g for g in others if g["gb"] >= 0.05],
+            "macos_gb": round(max(0, taken - counted), 2), "squeezed_gb": round(max(0, counted - taken), 2)}
 
 
 def processes(listing: str) -> list[dict]:
@@ -128,6 +132,10 @@ def sort_out(rows: list[dict], me: int) -> dict:
             "pids": ours | local}
 
 
+def run(*command: str) -> str:
+    return subprocess.run(command, capture_output=True, text=True, timeout=5, check=True).stdout
+
+
 class Usage:
     def __init__(self, spending):
         self.spending, self.last, self.at = spending, {}, 0.0
@@ -137,12 +145,11 @@ class Usage:
         if time.monotonic() - self.at > 4 or not self.last:
             total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
             try:
-                listing = subprocess.run(["ps", "-axo", "pid=,ppid=,rss=,pcpu=,comm="], capture_output=True, text=True,
-                                         timeout=5, check=True).stdout
+                listing = run("ps", "-axo", "pid=,ppid=,rss=,pcpu=,comm=")
                 rows = as_the_mac_counts(processes(listing))
                 known = sort_out(rows, os.getpid())
-                if sys.platform == "darwin" and (taken := in_use(subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5, check=True).stdout)):
-                    known |= whole_mac(rows, known, taken, total)
+                if sys.platform == "darwin" and (seen := room(run("vm_stat"), run("sysctl", "-n", "vm.swapusage"))):
+                    known |= whole_mac(rows, known, seen, total)
                 self.last = {k: v for k, v in known.items() if k != "pids"}
             except (OSError, subprocess.SubprocessError, ValueError):
                 self.last = {}

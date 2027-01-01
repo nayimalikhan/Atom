@@ -25,7 +25,7 @@ class Links:
 
     def attach(self, atom, ears: Ears) -> None:
         self.atom = atom
-        self.phone = Phone(atom, ears)
+        self.phone = atom.phone = Phone(atom, ears)
         self.tablets = Tablets(self.settings, atom.store, self.keys)
         self.watch = Watch(atom, self.phone, self.mail, self.diary, self.channels, self.flows)
         self.phone.first_contact = self.watch.first_contact

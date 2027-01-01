@@ -93,7 +93,7 @@ class LocalBrain:
     STARTER = Path.home() / ".lmstudio" / "bin" / "lms"  # LM Studio's own command, if it is installed
 
     def __init__(self, settings: Settings):
-        self.settings = settings
+        self.settings, self.used = settings, 0.0
 
     async def find(self) -> tuple[str, str] | None:
         """The address and model to use. The model is empty when the app is running without one that can chat."""
@@ -133,6 +133,7 @@ class LocalBrain:
             raise BrainError(
                 "Your local AI app is running, but it doesn't have the chat model I need. Download one there first."
             )
+        self.used = time.time()
         return LocalSession(*found, [{"role": "system", "content": system}, *history], tools)
 
 

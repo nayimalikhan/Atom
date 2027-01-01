@@ -154,7 +154,7 @@ $("settings").addEventListener("close", () => { recoveryKey = ""; });
 // Memory and the open list
 async function edit(given) {
   $("memory-error").textContent = "";
-  try { await post("/api/memory", given); await refresh(false); drawMemory(); }
+  try { await post("/api/memory", given); await refresh(false); await lookAtMap(); drawMemory(); return true; }
   catch (error) { $("memory-error").textContent = error.message; }
 }
 
@@ -185,13 +185,18 @@ function drawMemory() {
   }));
   if (!state.items.length) $("items").append(el("li", "Nothing is open.", "empty"));
   $("memories").replaceChildren(...state.memories.map(memoryRow));
-  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Say “remember that…” and it appears here.", "empty"));
+  if (!state.memories.length) $("memories").append(el("li", "Nothing yet. Tell Atom something about you and it appears here.", "empty"));
 }
-$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { drawMemory(); $("memory").showModal(); } });
+$("show-memory").addEventListener("click", async () => { await refresh(false); if (state) { $("memory").showModal(); openMap(); drawMemory(); } });
 $("memory-close").addEventListener("click", () => $("memory").close());
+
+// The Mac app says whether macOS lets Atom show notifications.
+const mac = window.webkit?.messageHandlers?.atom;
+function notifications(allowed) { $("muted").hidden = !mac || allowed; }
+$("unmute").addEventListener("click", () => mac?.postMessage("notifications"));
 
 // The owner is here: the first time each day, this brings the morning report.
 const hello = () => post("/api/hello", {}).catch(() => {});
 hello();
 window.addEventListener("focus", hello);
-setInterval(() => { if (!document.hidden && !busy && !recorder) { refresh(); lookAtDay(); } }, 20_000);
+setInterval(() => { if (!document.hidden && !busy && !recorder && !call?.working) { refresh(); lookAtDay(); } }, 20_000);

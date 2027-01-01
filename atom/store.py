@@ -93,7 +93,8 @@ class Store:
     # Conversation
     def add_message(self, role, text, private=False, brain=None, task=None, ack_ms=None, first_ms=None,
                     record=None) -> int:
-        """`role` is user, atom, notice for a reminder or report, or note for a problem, which AI never sees."""
+        """`role` is user, atom, notice for a reminder or report. AI never sees note, a problem, or kept, what Atom
+        now remembers."""
         return self.db.execute(
             "INSERT INTO messages (at, role, text, private, brain, task, ack_ms, first_ms, record) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
