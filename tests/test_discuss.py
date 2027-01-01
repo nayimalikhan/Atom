@@ -18,7 +18,7 @@ def view(answer):
 
 
 def reply(answer, agree=False, moved=True, differ="Short or clear?"):
-    return json.dumps({"agree": agree, "moved": moved, "differ": "" if agree else differ, "answer": answer})
+    return json.dumps({"fails": f"{answer} is hard to spell.", "agree": agree, "moved": moved, "differ": "" if agree else differ, "answer": answer})
 
 
 def script(ai, **lines):
@@ -55,18 +55,18 @@ def test_nothing_else_does(text):
 def test_they_start_apart_meet_once_and_end_with_one_answer(with_both, ai, store):
     with_both.memory.add("I like short names for my channel", "fact", "test")
     with_both.memory.add("My passport name is on the pottery channel", "fact", "test")
-    script(ai, local=[GOAL], claude=[view("Blue Kite"), reply("Blue Kite", agree=True), END], gpt=[view("Red Pan"), reply("Blue Kite", agree=True)])
+    script(ai, local=['{}', GOAL], claude=[view("Blue Kite"), reply("Blue Kite", agree=True), END], gpt=[view("Red Pan"), reply("Blue Kite", agree=True)])
     events = ask(with_both, ASK)
     sent = {k: [b for kind, b in ai.requests if kind == k] for k in ("claude", "gpt")}
     first = json.dumps([sent["claude"][0]["messages"], sent["gpt"][0]["input"]])
-    assert sorted(kinds(ai)) == ["claude"] * 3 + ["gpt"] * 2 + ["local"]
+    assert sorted(kinds(ai)) == ["claude"] * 3 + ["gpt"] * 2 + ["local"] * 2
     assert "Red Pan" not in json.dumps(sent["claude"][0]) and "Red Pan" in json.dumps(sent["claude"][1]["messages"][-1])
-    assert "Pick a name for the pottery channel" in first and "I like short names" in first and "passport" not in json.dumps(ai.requests[1:])
+    assert "Pick a name for the pottery channel" in first and "I like short names" in first and "passport" not in json.dumps([r for r in ai.requests if r[0] != "local"])
     assert all(not b["tools"] for b in (*sent["claude"], *sent["gpt"])) and sent["claude"][0]["max_tokens"] == 4_000
     last = store.messages()[-1]
     assert last["text"].startswith(END) and "cost about $0.0" in last["text"] and last["brain"] == "both"
     talk = [(e["who"], e["text"]) for e in events if e["type"] == "talk"]
-    assert talk == [("goal", "Pick a name for the pottery channel"), ("claude", "Blue Kite"), ("gpt", "Red Pan"), ("round", "They agree.")]
+    assert talk == [("goal", "Pick a name for the pottery channel"), ("claude", "Blue Kite"), ("gpt", "Red Pan"), ("round", "They now agree on one plan.")]
 
 
 def test_a_second_exchange_only_if_the_first_moved_something(with_both, ai):
@@ -126,7 +126,7 @@ def test_the_owner_can_step_in(with_both, ai):
     import asyncio
     asyncio.run(talk())
     replies = [b for k, b in ai.requests if k == "gpt"][1]
-    assert "It must be funny" in json.dumps(replies) and "passport" not in json.dumps(ai.requests[1:])
+    assert "It must be funny" in json.dumps(replies) and "passport" not in json.dumps([r for r in ai.requests if r[0] != "local"])
 
 
 def test_it_needs_both_keys_and_something_to_discuss(with_claude, with_both, ai, keys):
@@ -168,6 +168,102 @@ def test_a_goal_about_the_ais_is_replaced_by_the_owners_own_words(atom, ai, aske
                              (json.dumps({"goal": f"Decide {plain}", "good": "It names one and says why"}), f"Decide {plain}", "It names one and says why")):
         ai.replies = [reply_]
         talk = discuss.Discussion(atom, asked, [])
-        asyncio.run(talk._set_goal())
+        asyncio.run(talk.set_goal())
         if "AI model" not in asked or good:
             assert (talk.goal, talk.good) == (goal, good)
+
+
+# What Atom asks before it spends anything
+
+GROW = "Discuss with GPT and Claude how I should grow my YouTube channels"
+
+
+def needs(**found):
+    return json.dumps({"target": "", "by": "", "limits": "", "ask": "", **found})
+
+
+def test_a_missing_target_is_asked_for_before_anything_is_spent(with_both, ai, store):
+    ai.replies = [needs(ask="Which channel matters most to you?")]
+    first = said(ask(with_both, GROW))
+    assert discuss.TARGET in first and discuss.TODAY in first and "Which channel" not in first and kinds(ai) == ["local"]
+    agreed = reply("One series", agree=True)
+    ai.requests.clear()
+    script(ai, local=[needs(target="10k subscribers", by="June", limits="5 hours a week", ask="Anything else?"), json.dumps({"goal": "Grow the YouTube channels", "good": "x"})],
+           claude=[view("One series"), agreed, END], gpt=[view("Many"), agreed])
+    answer = "10k subscribers by June. n8n makes the videos and I have 5 hours a week"
+    events = ask(with_both, answer)
+    goal = next(e for e in events if e.get("who") == "goal")
+    assert (goal["target"], goal["by"], goal["limits"]) == ("10k subscribers", "June", "5 hours a week")
+    sent = json.dumps(next(b for k, b in ai.requests if k == "gpt"))
+    assert "n8n makes the videos" in sent and "Target: 10k subscribers" in sent and "grow my YouTube channels" in sent
+    kept = [m["text"] for m in with_both.memory.all()]
+    assert len(kept) == 1 and "n8n makes the videos" in kept[0] and "remember" in store.messages()[-1]["record"]
+    # The next one on the same subject starts with the answer, and asks nothing again.
+    ai.requests.clear()
+    script(ai, claude=[view("One series"), agreed, END], gpt=[view("Many"), agreed])
+    events = ask(with_both, GROW)
+    assert "n8n makes the videos" in str(next(e for e in events if e.get("who") == "goal")["facts"])
+
+
+def test_go_ahead_starts_with_what_is_known_and_saves_nothing(with_both, ai):
+    ask(with_both, GROW)
+    agreed = reply("One", agree=True)
+    script(ai, claude=[view("One"), agreed, END], gpt=[view("Two"), agreed])
+    assert "My recommendation" in said(ask(with_both, "Go ahead")) and not with_both.memory.all()
+
+
+def test_an_answer_can_wait_be_private_or_end_it(with_both, ai):
+    ask(with_both, GROW)
+    ask(with_both, "What is on my list?")
+    assert with_both.before_talk and "gpt" not in kinds(ai)
+    assert "looks private" in said(ask(with_both, "My salary is the limit")) and with_both.before_talk
+    assert said(ask(with_both, "Never mind")) == "Okay, no discussion." and not with_both.before_talk and "gpt" not in kinds(ai)
+
+
+def test_a_choice_gets_at_most_the_one_question_that_fits(with_both, ai):
+    ai.replies = [needs(ask="Who watches it?")]
+    first = said(ask(with_both, ASK))
+    assert "one quick question" in first and "Who watches it?" in first and discuss.TARGET not in first
+    with_both.before_talk = None
+    ai.replies = [needs(ask="Which of Claude and GPT do you prefer?")]
+    assert "quick question" not in said(ask(with_both, ASK))
+
+
+def test_a_target_the_owner_never_named_is_dropped(atom, ai):
+    ai.replies = [needs(target="100k subscribers", by="December", limits="5 hours")]
+    talk = discuss.Discussion(atom, "How do I grow by December", [])
+    asyncio.run(talk.questions())
+    assert (talk.target, talk.by, talk.limits) == ("", "December", "")
+
+
+def test_agreeing_counts_only_after_looking_for_what_is_wrong(with_both, ai):
+    lazy = json.dumps({"fails": "", "agree": True, "moved": True, "differ": "", "answer": "Kite"})
+    script(ai, claude=[view("Kite"), lazy, reply("Kite", agree=True), END], gpt=[view("Pan"), lazy, reply("Kite", agree=True)])
+    rounds = [e for e in ask(with_both, ASK) if e.get("who") == "round"]
+    assert [r["number"] for r in rounds] == [1, 2] and "Claude on GPT’s plan: Kite is hard to spell." in rounds[1]["doubts"]
+    assert "GPT: Kite is hard to spell." in json.dumps([b for k, b in ai.requests if k == "claude"][-1]["messages"][-1])
+
+
+def test_a_difference_says_whose_it_is(with_both, ai):
+    script(ai, claude=[view("A"), reply("A", moved=False, differ="One channel first."), END], gpt=[view("B"), reply("B", moved=False, differ="Every channel at once.")])
+    last = [e for e in ask(with_both, ASK) if e.get("who") == "round"][-1]
+    assert last["text"] == "Still open. Claude: One channel first. GPT: Every channel at once."
+
+
+def test_what_is_plainly_written_is_never_asked_for(atom):
+    talk = discuss.Discussion(atom, "how I can grow my newsletter to 2,000 readers by March with 3 hours a week", [])
+    assert asyncio.run(talk.questions()) == [] and (talk.by, talk.limits) == ("March", "3 hours a week")
+    camera = discuss.Discussion(atom, "which camera I should buy for under $600", [])
+    assert asyncio.run(camera.questions()) == [] and camera.limits == "under $600"
+    vague = discuss.Discussion(atom, "how I can earn more with 3 hours a week", [])
+    assert asyncio.run(vague.questions()) == [discuss.TARGET]
+
+
+def test_how_the_owner_chooses_goes_along_but_is_not_obeyed_blindly(with_both, ai):
+    from types import SimpleNamespace
+    with_both.traits = SimpleNamespace(confirmed=lambda text: ["You usually pick the simple way."])
+    agreed = reply("Kite", agree=True)
+    script(ai, claude=[view("Kite"), agreed, END], gpt=[view("Pan"), agreed])
+    ask(with_both, ASK)
+    sent = json.dumps(next(b for k, b in ai.requests if k == "claude"))
+    assert "You usually pick the simple way." in sent and "would hurt the goal, say so plainly" in sent
