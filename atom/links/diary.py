@@ -44,7 +44,7 @@ class Diary:
 
     @property
     def ready(self) -> bool:
-        return bool(self.google.accounts("mail"))
+        return bool(self.google.accounts("mail", "calendar"))
 
     def _path(self, event_id: str) -> tuple[str, str]:
         parts = event_id.strip().split("|")
@@ -95,7 +95,7 @@ class Diary:
                 params["pageToken"] = page["nextPageToken"]
 
         with ThreadPoolExecutor(6) as pool:
-            wanted = [w for group in pool.map(calendars, self.google.accounts("mail")) for w in group]
+            wanted = [w for group in pool.map(calendars, self.google.accounts("mail", "calendar")) for w in group]
             found = [e for group in pool.map(events, wanted) for e in group]
         once = {}
         for event in found:
@@ -212,7 +212,7 @@ class Diary:
         print_ = lambda a: self._get(a["id"])["etag"]
         an_id = {"id": "Its id from see_calendar"}
         times = {"start": "YYYY-MM-DD HH:MM local time, or YYYY-MM-DD for all day", "end": "The same form, or empty for one hour"}
-        return [
+        tools = [
             Tool("see_calendar", "See the owner's events, with clashes.",
                  {"first_day": "YYYY-MM-DD", "last_day": "YYYY-MM-DD, or empty for one day"}, rule=lambda a: "calendar.read",
                  run=self._see, check=lambda a, out: True, outside=True, noun="the calendar"),
@@ -233,3 +233,4 @@ class Diary:
                  check=lambda a, out: self._get(a["id"])["answer"] == ANSWERS[a["answer"].strip().lower()],
                  preview=lambda a: f"Answer “{a['answer']}” to this invitation.\n\n{self._about(a)}"),
         ]
+        return tools if self.google.accounts("mail", "write") or not self.ready else tools[:1]

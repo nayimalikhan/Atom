@@ -25,12 +25,14 @@ def when(at: float, now: datetime) -> str:
     return f"{day:%a} {day.day} {day:%b} at {clock(at)}"
 
 
-def brief(needs: int, rows: list[dict], now: float) -> str:
+def brief(needs: int, rows: list[dict], now: float, emails: int = 0) -> str:
     """The day in a line or two."""
     parts = []
     if needs:
         count = NUMBERS[needs] if needs < len(NUMBERS) else str(needs)
         parts.append(f"{count} thing{'s' if needs > 1 else ''} need{'' if needs > 1 else 's'} you.")
+    if emails:
+        parts.append(f"{NUMBERS[emails] if emails < len(NUMBERS) else emails} email{'s seem' if emails > 1 else ' seems'} to need you.")
     if late := [r for r in rows if r["kind"] == "late"]:
         parts.append(f"“{late[0]['title']}” is late." if len(late) == 1 else f"{len(late)} things on your list are late.")
     ahead = [r for r in rows if r["kind"] in ("event", "todo") and not r["whole"] and r["at"] > now]
@@ -78,7 +80,9 @@ class Day:
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         reading = self._calendar(midnight, again)
         rows, undated = self._rows(now, midnight)
-        return {"brief": brief(needs, rows, now.timestamp()), "now": now.timestamp(), "rows": rows, "undated": undated,
+        mail = self.links.inbox.piles()
+        mail |= {"rest": self.links.inbox.rest(mail), "trouble": self.store.note("trouble:mail") or ""}
+        return {"brief": brief(needs, rows, now.timestamp(), len(mail["needs"])), "mail": mail, "now": now.timestamp(), "rows": rows, "undated": undated,
                 "calendar": self.links.diary.ready, "reading": reading, "trouble": self._trouble, "question": self.links.atom.questions.today(self.links.watch.day), "doing": self._doing(now, running)}
 
     def _rows(self, now: datetime, midnight: datetime) -> tuple[list[dict], int]:
@@ -125,10 +129,17 @@ class Day:
             elif seen.get("day") == now.date().isoformat():
                 ran, failed = seen["ran"], seen["failed"]
                 text = f"{ran}{' or more' if seen['full'] else ''} run{'' if ran == 1 else 's'} today, {failed or 'none'} failed. Checked at {clock(seen['at'])}."
-                line("Watching your n8n workflows", text, "trouble" if failed else "ok")
+                broken = seen.get("broken", [])
+                if broken:
+                    names = ", ".join(f"“{n}”" for n in broken[:3]) + (f" and {len(broken) - 3} more" if len(broken) > 3 else "")
+                    text = f"The last run failed for {names}. {text}"
+                line("Watching your n8n workflows", text, "trouble" if broken else "ok")
             else:
                 line("Watching your n8n workflows", "I look every five minutes.")
         if links.mail.ready:
+            seen = links.inbox.checked
+            line("Reading your email, and nothing more than reading", note("trouble:mail") or (f"I look every ten minutes. Last at {clock(seen)}." if seen else "My first look is on its way."),
+                 "trouble" if note("trouble:mail") else "ok")
             line("Watching for security emails from Google", note("trouble:security") or "I look every ten minutes.",
                  "trouble" if note("trouble:security") else "ok")
         ahead = [i for i in self.memory.items() if i["due"] and i["due"] > now.timestamp()]

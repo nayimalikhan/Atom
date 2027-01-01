@@ -128,6 +128,37 @@ function drawList() {
   }
 }
 
+// Email that seems to need the owner, and what Atom isn't sure about. Opening one goes to Gmail itself.
+function mailRow(m, sorted) {
+  const row = el("div", "", "need"), words = el("p", m.from), link = el("a", "Open", "plain button");
+  if (m.subject) words.append(el("small", m.subject));
+  const about = [m.why, m.to].filter(Boolean).join(" · ");
+  if (about) words.append(el("small", about));
+  link.href = m.url; link.target = "_blank"; link.rel = "noreferrer";
+  link.setAttribute("aria-label", `Open the email from ${m.from} in Gmail`);
+  const say = (text, needs) => act(text, "small", async () => { await post("/api/mail", { id: m.id, needs }).catch(() => {}); lookAtDay(); });
+  row.append(words);
+  if (sorted === "unsure") row.append(say("Needs me", true));
+  if (sorted !== "shut") row.append(say("Not for me", false));
+  row.append(link);
+  return row;
+}
+function drawMail() {
+  const mail = day.mail;
+  $("email").hidden = !mail.on;
+  if (!mail.on) return;
+  $("email-at").textContent = mail.checked ? `checked ${clock(mail.checked)}` : "";
+  const first = el("p", mail.trouble || (mail.checked ? "I found none I’m sure of." : "Reading your email for the first time…"), mail.trouble ? "note error" : "note");
+  $("email-needs").replaceChildren(...(mail.needs.length ? mail.needs.map((m) => mailRow(m, "needs")) : [first]));
+  for (const [name, title] of [["unsure", "Not sure about"], ["shut", "Left closed: money or signing in"]]) {
+    const box = $(`email-${name}`), rows = mail[name];
+    box.hidden = !rows.length;
+    box.firstElementChild.textContent = `${title} (${rows.length})`;
+    box.lastElementChild.replaceChildren(...rows.map((m) => mailRow(m, name)));
+  }
+  $("email-note").textContent = mail.checked ? [mail.needs.length && mail.trouble, mail.rest].filter(Boolean).join(" ") : "";
+}
+
 function drawDay() {
   if (!passing && !recorder && !call) tell();
   drawQuestion();
@@ -149,6 +180,7 @@ function drawDay() {
   if (!day.calendar && !TABLET) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
 
   drawList();
+  drawMail();
 
   const jobs = day.doing.map((d) => {
     const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon(d.state === "ok" ? "check" : "close"));

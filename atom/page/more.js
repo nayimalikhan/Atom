@@ -46,21 +46,34 @@ function rows(box, ...nodes) { box.append(...nodes); return box; }
 function googleSection(google) {
   const names = google.accounts.map((a) => a.name);
   const box = section("Google", names.length > 0, names.length ? `${names.length} signed in` : google.files.length ? "Ready for sign-in" : "Not set up");
-  box.append(el("p", "Gmail, Calendar and YouTube. Atom asks before it sends, invites or cancels anything.", "note"));
+  box.append(el("p", "Reading only. Google itself stops Atom from sending, deleting or changing anything.", "note"));
   for (const account of google.accounts) {
     const row = el("div", "", "account");
-    row.append(el("span", account.name), el("small", account.kind === "mail" ? "Gmail and Calendar" : "YouTube"), act("Sign out", "small", () => change("google-off", { id: account.id })));
+    row.append(el("span", account.name), el("small", `${account.kind !== "mail" ? "YouTube" : account.can?.includes("calendar") ? "Gmail and Calendar" : "Gmail"}, reading only`), act("Sign out", "small", () => change("google-off", { id: account.id })));
     box.append(row);
   }
   const start = (kind, file) => async () => { const answer = await change("google", { kind, file: file.id }); if (answer) location.href = answer.open; };
+  if (google.practice.checked) {
+    const { checked, right, enough } = google.practice;
+    box.append(el("p", enough ? `I quietly guess what you’ll do with each email from a person. I was right ${right} times out of ${checked}.`
+      : `I quietly guess what you’ll do with each email from a person. ${checked} checked so far, too few to judge.`, "note"));
+  }
+  const skip = field("Never open email from or to (such as your employer: company.com)", { value: google.leave_out.join(", "), placeholder: "company.com" });
+  box.append(skip.box, act("Save", "plain", () => change("leave-out", { text: skip.input.value })));
+  const setup = () => {
+    const link = el("a", "Open Google’s setup page", "plain button");
+    link.href = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop"; link.target = "_blank"; link.rel = "noreferrer";
+    box.append(el("p", "Once for each Google account: on Google’s page, sign in with the account Atom should read, create the app, press Download JSON, then choose that file here.", "note file"), link);
+  };
   for (const file of google.files) {
     const buttons = el("div", "", "row");
-    buttons.append(act("Add a mailbox", "plain", start("mail", file)), act("Add a YouTube channel", "plain", start("youtube", file)));
+    buttons.append(act("Add a mailbox", "plain", start("mail", file)), act("Mailbox and calendar", "plain", start("mail-calendar", file)), act("Add a YouTube channel", "plain", start("youtube", file)));
     box.append(el("p", `Sign in with “${file.name}”`, "note file"), buttons);
   }
   const { box: label, input } = field(google.files.length ? "Add a sign-in file for another Google account" : "Google sign-in file", { type: "file", accept: ".json,application/json" });
   input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
   label.className = "file";
+  setup();
   return rows(box, label);
 }
 
@@ -83,10 +96,12 @@ function telegramSection(telegram) {
 function n8nSection(n8n) {
   const box = section("n8n", n8n.on, n8n.on ? new URL(n8n.url).host : "Not set up");
   if (!n8n.on) {
+    box.append(el("p", "In n8n, open Settings, n8n API, Create an API key. Give it only workflow:list, execution:list and execution:read.", "note"));
     const url = field("n8n address", { placeholder: "https://…app.n8n.cloud" }), key = field("n8n API key", { type: "password" });
     return rows(box, el("p", "Atom only reads your workflows and their runs. It can’t change them.", "note"), url.box, key.box,
       act("Connect", "plain", () => change("n8n", { url: url.input.value, key: key.input.value })));
   }
+  if (!n8n.admin) return rows(box, el("p", "Atom only reads your workflows and their runs. It can’t change them.", "note"), act("Disconnect", "plain", () => change("n8n-off")));
   const admin = field("Admin agent’s webhook address", { type: "password", placeholder: n8n.admin ? "Saved" : "https://…/webhook/…" });
   const row = el("div", "", "row");
   row.append(act("Save webhook", "plain", () => change("n8n-admin", { url: admin.input.value })), act("Disconnect", "plain", () => change("n8n-off")));
