@@ -36,6 +36,7 @@ function timeRow(r, now) {
   const li = el("li", "", r.kind), title = el("div", r.title);
   if (r.note) title.append(el("small", r.note));
   li.append(el("time", r.whole ? "All day" : r.kind === "late" && r.note.startsWith("late since") ? "" : clock(r.at)), el("i"), title);
+  if (r.item) title.append(" ", act("Change", "small", () => changeItem(li, { id: r.item, text: r.title })));
   if (r.item) li.append(act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: r.item }).catch(() => {}); refresh(false); lookAtDay(); }));
   if (r.kind === "done" || (r.kind === "event" && !r.whole && r.at < now)) li.classList.add("gone");
   return li;
@@ -59,6 +60,55 @@ function inShort(text) {
   return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
 }
 
+// Putting a line on the list right, or taking it off without doing it.
+let changing = false;
+function changeItem(li, item) {
+  const input = el("input"), row = el("div", "", "row"), error = el("small", "", "error"), before = [...li.childNodes];
+  Object.assign(input, { value: item.text, maxLength: 500 });
+  input.setAttribute("aria-label", "Change this");
+  const close = () => { changing = false; li.classList.remove("changing"); li.replaceChildren(...before); };
+  const send = async (given) => {
+    try { await post("/api/memory", { id: item.id, ...given }); changing = false; await refresh(false); lookAtDay(); }
+    catch (problem) { error.textContent = problem.message; }
+  };
+  const save = act("Save", "small", () => send({ what: "reword", text: input.value }));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); if (e.key === "Escape") close(); });
+  row.append(save, act("Take it off my list", "small bad", () => send({ what: "drop-item" })), act("Cancel", "small", async () => close()));
+  changing = true;
+  li.classList.add("changing");
+  li.replaceChildren(input, row, error);
+  input.focus();
+}
+
+// One question a day. What is being typed stays until it is saved or skipped.
+let asking = "";
+function drawQuestion() {
+  const q = day.question;
+  if (!q) { if (!$("question-note").textContent) $("question").hidden = true; return; }
+  $("question").hidden = false;
+  if (q.key === asking) return;
+  asking = q.key;
+  $("question-text").textContent = q.text;
+  $("question-answer").value = $("question-note").textContent = "";
+  $("question").querySelector("form").hidden = false;
+}
+async function settle(given) {
+  const buttons = $("question").querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const { text } = await (await post("/api/question", { key: asking, ...given })).json();
+    asking = "";
+    $("question").querySelector("form").hidden = true;
+    $("question-note").className = "note";
+    $("question-note").textContent = text;
+    $("question").hidden = !text;
+    refresh(false);
+  } catch (problem) { $("question-note").className = "note error"; $("question-note").textContent = problem.message; }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+$("question").querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); if ($("question-answer").value.trim()) settle({ text: $("question-answer").value }); });
+$("question-skip").addEventListener("click", () => settle({ skip: true }));
+
 // The rest of the open list: what has no date yet, or is for another day.
 let allListed = false;
 function drawList() {
@@ -67,7 +117,8 @@ function drawList() {
   $("items").replaceChildren(...some.map((i) => {
     const row = el("li"), words = el("span", i.text);
     if (i.due) words.append(el("small", new Date(i.due * 1000).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })));
-    row.append(words, act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: i.id }).catch(() => {}); await refresh(false); lookAtDay(); }));
+    if (i.source === "You said you would") words.append(el("small", "You said you would"));
+    row.append(words, act("Change", "small", () => changeItem(row, i)), act("Done", "small", async () => { await post("/api/memory", { what: "finish", id: i.id }).catch(() => {}); await refresh(false); lookAtDay(); }));
     return row;
   }));
   if (items.length > some.length) {
@@ -79,6 +130,8 @@ function drawList() {
 
 function drawDay() {
   if (!passing && !recorder && !call) tell();
+  drawQuestion();
+  if (changing) return; // a line is being put right
   $("date").textContent = new Date(day.now * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   const rows = day.rows.map((r) => timeRow(r, day.now));
   if (rows.length) {

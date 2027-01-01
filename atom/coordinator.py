@@ -10,12 +10,17 @@ from datetime import date, datetime
 
 from . import abilities, plan, review
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, GPTBrain, LocalBrain, Turn
+from .decisions import Decisions
 from .gate import Gate, Result
 from .learn import Learn
 from .map import Map
 from .memory import Memory, memory_tools
+from .notice import Notice
 from .portrait import Portrait
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
+from .promises import Promises
+from .question import Questions
+from .recall import Recall
 from .settings import Settings
 from .spending import LimitReached, Spending
 from .store import Store
@@ -168,7 +173,12 @@ class Coordinator:
         self.tidy = Tidy(self.local)
         self.map = Map(self.memory, self.local)
         self.portrait = Portrait(store, self.memory, self.local, settings)
+        self.promises = Promises(store, self.memory)
+        self.decisions = self.memory.diary = Decisions(self.memory)
+        self.questions = Questions(store, self.memory, self.decisions, settings)
+        self.recall = Recall(store, self.memory, self.decisions, self.local)
         self.learn = Learn(store, self.memory, self.gate, self.local)
+        self.learn.notice = Notice(store, self.gate, self.local, self.promises, self.decisions)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.gpt = GPTBrain(settings, self.spending, keys, gpt_url)
         self.jobs: set[asyncio.Task] = set()
@@ -294,10 +304,14 @@ class Coordinator:
                     did=(), call=False) -> AsyncIterator[dict]:
         run = _Run(task, message_id, text, private, given, did)
         run.call = call
-        if answer := self._just_did(text) or self._abilities(text):
+        if answer := self.promises.reply(text, message_id) or self._just_did(text) or self._abilities(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
             self.store.add_message("atom", answer, private or looks_private(answer), "atom", task)
+            return
+        if (topic := self.recall.asked(text)) is not None:
+            async for event in self._where_was_i(run, topic, began, ack_ms):
+                yield event
             return
         if call := self._plain(text):
             async for event in self._without_ai(run, call):
@@ -457,6 +471,26 @@ class Coordinator:
             fits = [n for n in files if n == saved[-1]] if saved else []
         return fits[0] if len(fits) == 1 else None
 
+    async def _where_was_i(self, run: "_Run", topic: str, began: float, ack_ms: int) -> AsyncIterator[dict]:
+        """The facts come from the record at once. Only the next step is the AI's, and it is the one on this Mac."""
+        said, first_ms, run.note = "", None, "(Stopped before I finished.)"
+        found = self.recall.gather(topic, run.message_id)
+        run.private = run.private or found["private"]
+        try:
+            async for piece in self.recall.tell(found, run.call):
+                first_ms = first_ms or int((time.monotonic() - began) * 1000)
+                said += piece
+                yield {"type": "text", "text": piece}
+            if found["helped"]:
+                yield {"type": "brain", "name": "local"}
+            run.note = ""
+        finally:
+            self.store.set_task(run.task, "interrupted" if run.note else "done")
+            if said.strip():
+                self.store.add_message("atom", hide_secrets(said.strip()), run.private or looks_private(said), "local" if found["helped"] else "atom", run.task, ack_ms, first_ms)
+            if run.note:
+                self.store.add_message("note", run.note, run.private, task=run.task)
+
     async def _without_ai(self, run: "_Run", call: Call) -> AsyncIterator[dict]:
         event, *_ = await self._use_tool(call, run)
         yield event
@@ -496,6 +530,8 @@ class Coordinator:
             self.store.add_message("atom", ready, run.private or looks_private(ready), brain.name, run.task)
             return
         history = self._history(brain, run)
+        # What is saved about the owner stays out of a talk that reaches the web.
+        run.research = brain is self.gpt and not run.recheck and bool(RESEARCH.search(run.text))
         if run.named and not run.recheck:
             history[-1]["content"] += ("\n\n(Atom has already brought in the AI the owner asked for, so do the task itself now. Answer as Atom, in the first person.)"
                                        if brain.name == run.named else
@@ -503,13 +539,16 @@ class Coordinator:
         if run.call:
             history[-1]["content"] += ("\n\n(This is a voice call, so your answer is heard, not read. Say it in one to four short spoken sentences. No list, table, "
                                        "heading or symbols. If it truly needs more, give the gist and offer the rest. Don't mention this note.)")
-        if PLANS.search(run.text):
+        if PLANS.search(run.text) and not run.research:
             history[-1]["content"] += self._for_a_plan(brain, run.text, run.call)
         elif COMPARES.search(run.text) and not run.call:
             history[-1]["content"] += ("\n\n(Answer with your verdict in one or two sentences, then one Markdown table that sets them side by side, with short cells. "
                                        "End there, with no offer or question. Don't mention this note.)")
-        if fits := self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
+        if fits := not run.research and self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
             history[-1]["content"] += "\n\n(The owner told you this earlier, in their own words, so use it if it fits: " + " ".join(f'"{f}"' for f in fits) + ")"
+        if earlier := not run.research and self.decisions.near(run.text, brain.cloud):
+            history[-1]["content"] += ("\n\n(The owner decided this before. If it is about the same kind of choice, remind them of it in one short sentence, with how it turned out if "
+                                       "that is given, and never guess how it turned out. Otherwise leave it out. Don't mention this note. " + " ".join(f"[{e}]" for e in earlier) + ")")
         if name := self._named_file(run.text):
             event, answer, _, sensitive = await self._use_tool(Call("own", "read_file", {"name": name}), run, brain)
             if event["status"] == "done":
@@ -518,7 +557,6 @@ class Coordinator:
                 yield event
             else:
                 run.did.pop()
-        run.research = brain is self.gpt and not run.recheck and bool(RESEARCH.search(run.text))
         if run.research:
             history[-1]["content"] += ON_THE_WEB
             run.outside = True  # web pages are other people's words

@@ -106,7 +106,7 @@ def test_research_uses_the_web_and_shows_every_source(with_both, ai):
     notes = [{"type": "url_citation", "url": "https://a.example/x_(y)", "title": "Tripod [test]"}, {"type": "url_citation", "url": "javascript:alert(1)", "title": "no"}]
     ai.replies = [{"output": [{"type": "web_search_call", "id": "ws_1", "action": {"type": "search"}},
                               {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Get the light one.", "annotations": notes}]}]}]
-    with_both.memory.add("Ali's sister Meera lives in Goa", "fact", "test")
+    with_both.memory.add("Meera told me her tripods are the best", "fact", "test")
     answer = said(ask(with_both, "Research the best tripods"))
     body = ai.requests[0][1]
     assert {"type": "web_search"} in body["tools"] and body["max_tool_calls"] == 8 and "Meera" not in json.dumps(body)

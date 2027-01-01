@@ -47,6 +47,7 @@ on = false           # lets your paired tablet reach Atom over your own Wi-Fi
 [reports]
 morning = true       # when you first use Atom each day
 evening = "21:30"    # end-of-day summary, or "" for none
+question = true      # one question a day on the home screen, which never interrupts
 interruptions = 10   # at most this many alerts a day, not counting reports or reminders you set
 quiet = [1, 8]       # no alerts from 1am to 8am, except emergencies
 
