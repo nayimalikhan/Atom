@@ -17,7 +17,7 @@ Reply with JSON only: {"facts": [{"line": 1, "note": "...", "corrects": null}]}.
 - Keep: who the people in the owner's life are, where they live and work, what they like, dislike or can't have, health, birthdays and other \
 fixed dates, pets, belongings, routines, projects, the tools they use, plans and decisions they have made.
 - Skip: questions, requests, jobs for a list, moods, small talk, what is only true right now, remarks about the assistant, guesses, and anything in "Already known".
-- line: the number of the line the fact is in. One fact per line at most.
+- line: the number of the line the fact is in. If a line holds two facts, give two notes with the same line, and leave nothing out.
 - note: one short complete sentence using only the owner's own words, with "I" and "my" kept as they are. Use the person's name instead of he or she if another line gives it.
 - corrects: the number of an already known note that this line says is no longer true, or null."""
 ANSWER = {"type": "json_schema", "json_schema": {"name": "facts", "strict": True, "schema": {
@@ -33,6 +33,12 @@ NOT_A_FACT = re.compile(
     r"start|try|use|ask|send|book|call|play|let['’]?s|go ahead|carry on|thanks?|thank you|yes|no|sure|great|good|nice|cool|perfect)\b", re.IGNORECASE)
 PASTED = re.compile(r"^(?:from|to|subject|sent|date):|^>|```|^dear\b|^(?:kind |best |warm )?regards\b|https?://\S+\s*\n", re.IGNORECASE | re.MULTILINE)
 ABOUT_ATOM = re.compile(r"\b(?:you|your|yours|yourself|atom)\b", re.IGNORECASE)
+TAG = re.compile(r"[\s,]+(?:ok|okay|alright|all right|right|please|yeah|yes|will you|can you|got it)\s*\?+$", re.IGNORECASE)
+LIKELY = re.compile(r"\b(?:i|i['’]m|my|we|our)\b.*\b(?:like|love|hate|enjoy|prefer|favou?rite|always|never|every|usually|allergic|live|work|born|birthday|married|sister|brother|"
+                    r"mother|father|wife|husband|son|daughter|friend|called|named)\b|\b(?:can['’]?t|cannot|don['’]?t) (?:stand|eat|drink|have|like)\b", re.IGNORECASE)
+PLAINLY = re.compile(r"i (?:(?:really|also|absolutely|just|do|always) )*(?:love|like|enjoy|prefer|hate|dislike|adore|can['’]?t stand|(?:am|['’]m) allergic to) "
+                     r"(?!it\b|this\b|that\b|these\b|those\b|them\b|how\b|what\b|when\b|the\b|your\b|you\b|both\b|one\b)[^,;]{3,80}", re.IGNORECASE)
+FILLER = {"hones", "actua", "reall", "just", "also", "anywa", "basic", "think", "gues", "know", "well", "so", "very", "much", "then", "now", "too"}
 CORRECTS = re.compile(r"\b(?:actually|instead|no longer|any ?more|not|now|changed|moved|wrong|correction|used to|stopped)\b|n['’]t\b", re.IGNORECASE)
 DENIES = re.compile(r"\b(?:no|not|never|none|stopped|quit|used to|hate|dislike|except|unless|only|without|former|ex)\b|n['’]t\b", re.IGNORECASE)
 GLUE = frozenset(re.findall(r"\S+", "i me my mine we our us a an the and or but is are am was were be been has have had do does of to in on at for with by from as it its this that who "
@@ -83,18 +89,19 @@ class Learn:
                     self.store.add_message("kept", text, any(n["private"] for n in notes))
 
     def _lines(self, text: str, question: str) -> list[tuple[str, bool]]:
-        """The sentences that could hold a fact, and whether the owner asked for each to be remembered."""
+        """The sentences that could hold a fact, and whether each is kept whatever the AI thinks: the owner asked for it, or plainly said what they like."""
         if len(text) > 2_000 or PASTED.search(text) or text.startswith("Please carry on with this unfinished task"):
             return []
         lines = []
         for part in re.split(r"(?<=[.!?])\s+|\n+", text):
             line = OPENING.sub("", part.strip(" -*•\t")).strip()
             asked = REMEMBER.match(line)
-            line = line[asked.end():] if asked else line
+            line = TAG.sub("", line[asked.end():] if asked else line)
+            line = line.rstrip("?") if asked else line
             if REMOVED in line or line.endswith("?") or NOT_A_FACT.match(line) or len(line) > 400:
                 continue
             if len(line.split()) >= 3 or question and stems(line):
-                lines.append((line, bool(asked)))
+                lines.append((line, bool(asked or PLAINLY.fullmatch(line.rstrip(" .!")))))
         return lines[:12]
 
     async def _read(self, message: dict, before: dict | None, busy) -> list[int]:
@@ -107,20 +114,24 @@ class Learn:
         if not lines:
             return []
         known = [r for r in self.memory.all() if stems(r["text"]) & stems(message["text"])][:8]
-        said = await self._ask("".join(f"Already known {r['id']}: {r['text']}\n" for r in known) + (f"The assistant had asked: {question}\n" if question else "")
-                               + "The owner said:\n" + "\n".join(f"{n}. {line}" for n, (line, _) in enumerate(lines, 1)), busy)
-        picked = {f["line"]: f for f in reversed(said) if isinstance(f, dict) and isinstance(f.get("line"), int) and 1 <= f["line"] <= len(lines)}
+        context = ("".join(f"Already known {r['id']}: {r['text']}\n" for r in known) + (f"The assistant had asked: {question}\n" if question else "")
+                   + "The owner said:\n")
+        picked = await self._ask(context, dict(enumerate((line for line, _ in lines), 1)), busy)
+        # The AI on this Mac sometimes misses one, so a line that sounds like a fact is asked about once more.
+        missed = {n: line for n, (line, must) in enumerate(lines, 1) if n not in picked and not must and LIKELY.search(line) and not ABOUT_ATOM.search(line)}
+        if missed:
+            picked |= await self._ask(context, missed, busy)
         kept = []
         for n, (line, must) in enumerate(lines, 1):
             if n in picked or must:
-                new = self._keep(line, picked.get(n, {}), message, question, {r["id"]: r for r in known})
-                kept += [new] if new else []
+                kept += self._keep(line, picked.get(n, []), message, question, {r["id"]: r for r in known})
         return kept
 
-    async def _ask(self, text: str, busy) -> list:
+    async def _ask(self, context: str, lines: dict[int, str], busy) -> dict[int, list[dict]]:
+        """What the AI would keep, by line."""
         if not await self.local.find():
             raise BrainError("The AI on this Mac isn't running.")  # it is never started just for this
-        session, out = await self.local.start(SYSTEM, [{"role": "user", "content": text}], []), ""
+        session, out = await self.local.start(SYSTEM, [{"role": "user", "content": context + "\n".join(f"{n}. {line}" for n, line in lines.items())}], []), ""
         session.longest = 400
         session.extras = {"response_format": ANSWER, **session.extras}
         async for piece in session.step():
@@ -132,23 +143,33 @@ class Learn:
             facts = json.loads(found[0]).get("facts") if found else []
         except ValueError:
             facts = []
-        return facts if isinstance(facts, list) else []
+        picked: dict[int, list[dict]] = {}
+        for fact in facts if isinstance(facts, list) else []:
+            if isinstance(fact, dict) and isinstance(fact.get("line"), int) and fact["line"] in lines:
+                picked.setdefault(fact["line"], []).append(fact)
+        return picked
 
-    def _keep(self, line: str, fact: dict, message: dict, question: str, known: dict[int, dict]) -> int | None:
-        note = _neat(fact["note"]) if isinstance(fact.get("note"), str) else ""
-        said = _words(message["text"] + " " + question)
-        # The owner's own sentence stands whenever the shorter one adds a word, drops a "not" or loses a number.
-        if (not note or not _words(note) <= said or not _words(note) & _words(line) or len(DENIES.findall(note)) != len(DENIES.findall(line))
-                or set(re.findall(r"\d+", line)) - set(re.findall(r"\d+", note))):
+    def _keep(self, line: str, facts: list[dict], message: dict, question: str, known: dict[int, dict]) -> list[int]:
+        notes = [n for f in facts if isinstance(f.get("note"), str) and (n := _neat(f["note"]))]
+        said, heard, together = _words(message["text"] + " " + question), _words(line), set().union(*map(_words, notes))
+        # The owner's own sentence stands whenever the AI's notes add a word or leave one out.
+        if (not notes or not together <= said or not together & heard or heard - together - FILLER
+                or sum(len(DENIES.findall(n)) for n in notes) != len(DENIES.findall(line))):
             if len(line.split()) < 3:
-                return None
-            note = _neat(line)
-        if ABOUT_ATOM.search(note) or len(_words(note)) < 1:
+                return []
+            notes = [_neat(line)]
+        wrong = next((f["corrects"] for f in facts if isinstance(f.get("corrects"), int) and f["corrects"] in known), None)
+        kept = [self._save(note, known.get(wrong), message) for note in notes]
+        return [n for n in kept if n]
+
+    def _save(self, note: str, old: dict | None, message: dict) -> int | None:
+        if ABOUT_ATOM.search(note) or not _words(note):
             return None  # how Atom should behave needs the owner's yes
         if any(_words(note) <= _words(r["text"]) and len(DENIES.findall(note)) == len(DENIES.findall(r["text"])) for r in self.memory.all()):
             return None
-        old = known.get(fact.get("corrects")) if isinstance(fact.get("corrects"), int) else None
-        if old and not (old["kind"] == "fact" and CORRECTS.search(message["text"]) and stems(old["text"]) & stems(note)):
+        # An older note goes only if the new one says all that it said. Otherwise both stay, and the newer one counts.
+        if old and not (old["kind"] == "fact" and CORRECTS.search(message["text"]) and _words(old["text"]) <= _words(note)
+                        and any(r["id"] == old["id"] for r in self.memory.all())):
             old = None
         try:
             new = self.memory.add(note, "fact", "You said it in chat", old["id"] if old else None, bool(message["private"]))

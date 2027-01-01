@@ -158,7 +158,7 @@ class Memory:
         direct, beside = self.map.near(asked) if self.map else (set(), set())
         close = [r for r in known if r["kind"] == "habit" or r["id"] in direct | beside or stems(asked) & stems(r["text"])]
         for title, rows in (
-            ("What you remember about the owner that may bear on this, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools):", close),
+            ("What you remember about the owner that may bear on this, sometimes in their own words, where \"I\" is the owner (the numbers are only for your tools; if two notes disagree, the higher number is newer and right):", close),
             (("Other things you remember. Most have nothing to do with this message. Use one only if the answer would be wrong or worse without it, "
              "and never mention one just because you know it:"), [r for r in known if r not in close])):
             if rows:

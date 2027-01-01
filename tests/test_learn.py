@@ -94,3 +94,43 @@ def test_it_steps_aside_and_obeys_the_rules(atom, ai, settings):
     assert not ai.requests and atom.memory.all() == []
     settings.update({"rules": {"memory.facts": "never"}})
     assert learn(atom, ai) == [] and not ai.requests
+
+
+@pytest.mark.parametrize("text", ["remember that I keep my camera gear in the blue cupboard, ok?", "Can you remember that I keep my camera gear in the blue cupboard?",
+                                  "Remember I keep my camera gear in the blue cupboard, alright?"])
+def test_a_polite_ending_doesnt_make_it_a_question(atom, ai, text):
+    say(atom, text)
+    assert learn(atom, ai, []) == ["I keep my camera gear in the blue cupboard."]
+
+
+def test_a_correction_never_takes_other_facts_with_it(atom, ai):
+    old = atom.memory.add("My sister Sara lives in Pune and she is vegetarian.", "fact", "test")
+    say(atom, "Actually Sara moved to Delhi, she no longer lives in Pune.")
+    assert learn(atom, ai, [(1, "Sara moved to Delhi.", old)]) == ["My sister Sara lives in Pune and she is vegetarian.", "Sara moved to Delhi, she no longer lives in Pune."]
+    assert "higher number" in atom.memory.as_context("Where does Sara live?", False)
+
+
+def test_two_facts_in_one_line_part_only_when_nothing_is_lost(atom, ai):
+    say(atom, "My sister Sara lives in Pune and she is vegetarian.")
+    assert learn(atom, ai, [(1, "My sister Sara lives in Pune.", None), (1, "Sara is vegetarian.", None)]) == ["My sister Sara lives in Pune.", "Sara is vegetarian."]
+    say(atom, "My cat Miso is scared of thunder.")
+    assert learn(atom, ai, [(1, "My cat is Miso.", None)])[2:] == ["My cat Miso is scared of thunder."]
+
+
+def test_a_likely_fact_gets_a_second_look(atom, ai):
+    say(atom, "We always eat late on Fridays. It's raining here.")
+    assert learn(atom, ai, [], [(1, "We always eat late on Fridays.", None)]) == ["We always eat late on Fridays."] and len(ai.requests) == 2
+    assert "raining" not in ai.requests[1][1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("text", ["I love football.", "I love football", "Hey Atom, I really love football!", "By the way, I love football."])
+def test_a_plain_like_is_always_kept_also_from_an_old_chat(atom, ai, text):
+    say(atom, text)
+    atom.store.new_chat()
+    assert "love football." in learn(atom, ai, [], [])[0]
+
+
+@pytest.mark.parametrize("text", ["I love it.", "I like that one.", "I like the second one.", "I love how you did that."])
+def test_a_passing_remark_is_not_a_like(atom, ai, text):
+    say(atom, text)
+    assert learn(atom, ai, [], []) == []
