@@ -61,7 +61,7 @@ def atom(settings, store, ai, keys):
     from atom.coordinator import Coordinator
 
     settings.update({"local": {"url": ai.base + "/v1"}})
-    return Coordinator(settings, store, keys, claude_url=ai.base)
+    return Coordinator(settings, store, keys, claude_url=ai.base, gpt_url=ai.base)
 
 
 @pytest.fixture
@@ -69,3 +69,9 @@ def with_claude(atom, settings, keys):
     settings.update({"monthly_usd": {"warn": 5, "stop": 10}})
     keys.set("sk-ant-test")
     return atom
+
+
+@pytest.fixture
+def with_both(with_claude, keys):
+    keys.set("sk-proj-test", "openai-api-key")
+    return with_claude

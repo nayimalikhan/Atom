@@ -2,7 +2,7 @@
 
 A brain never acts. It returns what it would like done, and the coordinator takes that to the
 permission gate. To add another brain, write a class with the same `start`, and
-a session with `step`, `add_results`, `retry` and `close`.
+a session with `step`, `add_results`, `retry` and `close`. A cloud session also has `say`.
 """
 
 import asyncio
@@ -17,6 +17,7 @@ from pathlib import Path
 
 import httpx
 
+from .keys import CLAUDE, GPT
 from .settings import Settings
 from .spending import Spending
 from .tools import Tool
@@ -247,17 +248,28 @@ class LocalSession:
         self.messages += [{"role": "tool", "tool_call_id": c.id, "content": text} for c, text, _ in results]
 
 
-class ClaudeBrain:
-    """Claude, the main brain. Every request first sets its cost aside against the monthly limit."""
+class CloudBrain:
+    """A paid AI outside this Mac. Every request first sets its cost aside against the one monthly limit."""
 
-    name, cloud, history_chars = "claude", True, 16_000
+    cloud, history_chars = True, 16_000
     reads, tries = 40_000, 1  # every extra try costs money
+    brief = 4_000  # the most one AI may use, thinking included, to check the other's work
 
     def __init__(self, settings: Settings, spending: Spending, keys, url: str | None = None):
         self.settings, self.spending, self.keys, self.url = settings, spending, keys, url
 
-    async def start(self, system: str, history: list[dict], tools: list[Tool]) -> "ClaudeSession":
-        key = self.keys.get()
+    @property
+    def ready(self) -> bool:
+        return bool(self.keys.get(self.key))
+
+
+class ClaudeBrain(CloudBrain):
+    """Claude works outwards: agentic work, coding and building, and anything that isn't clearly for GPT."""
+
+    name, label, maker, key = "claude", "Claude", "Anthropic", CLAUDE
+
+    async def start(self, system: str, history: list[dict], tools: list[Tool], brief: bool = False) -> "ClaudeSession":
+        key = self.keys.get(self.key)
         if not key:
             raise BrainError("Claude isn't set up yet. Add its key in Settings.")
         import anthropic  # slow to load, so only when Claude is needed
@@ -266,7 +278,11 @@ class ClaudeBrain:
             api_key=key, base_url=self.url or "https://api.anthropic.com",
             timeout=anthropic.Timeout(300, connect=5),
         )
-        return ClaudeSession(client, self.settings["claude"], self.spending, system, history, tools)
+        session = ClaudeSession(client, self.settings["claude"], self.spending, system, history, tools)
+        if brief:
+            session.request["max_tokens"] = self.brief
+            del session.request["cache_control"]  # used once, so keeping it would only cost more
+        return session
 
 
 class ClaudeSession:
@@ -348,3 +364,199 @@ class ClaudeSession:
             {"type": "tool_result", "tool_use_id": c.id, "content": text, "is_error": failed}
             for c, text, failed in results
         ]})
+
+    def say(self, note: str) -> None:
+        self.messages.append({"role": "user", "content": note})
+
+
+class GPTBrain(CloudBrain):
+    """GPT works inwards: the owner's personal life, creative direction and deep research."""
+
+    name, label, maker, key = "gpt", "GPT", "OpenAI", GPT
+    streams = True  # turns false if OpenAI won't send words one by one to an account it hasn't verified
+
+    @property
+    def address(self) -> str:
+        return (self.url or "https://api.openai.com") + "/v1"
+
+    async def refuses(self, key: str) -> bool:
+        """Does OpenAI turn this key down? Asking is free. Without an answer, the key gets the benefit of the doubt."""
+        try:
+            async with httpx.AsyncClient(timeout=8) as http:
+                asked = await http.get(f"{self.address}/models/{self.settings['gpt']['model']}", headers={"Authorization": f"Bearer {key}"})
+        except httpx.HTTPError:
+            return False
+        return asked.status_code == 401
+
+    async def start(self, system: str, history: list[dict], tools: list[Tool], brief: bool = False, research: bool = False) -> "GPTSession":
+        if not self.ready:
+            raise BrainError("GPT isn't set up yet. Add its key in Settings.")
+        session = GPTSession(self, system, history, tools, research)
+        if brief:
+            session.request["max_output_tokens"] = self.brief
+            session.request["prompt_cache_options"] = {"mode": "explicit"}  # used once, so keeping it would only cost more
+        return session
+
+
+class GPTSession:
+    SEARCH_ROOM = 128_000  # the most web text OpenAI lets one search session hold, in tokens
+
+    def __init__(self, brain: GPTBrain, system: str, history: list, tools: list[Tool], research: bool = False):
+        options = brain.settings["gpt"]
+        self.brain, self.spending, self.messages = brain, brain.spending, list(history)
+        self.model, self.searches, self.begins = options["model"], options["searches"] if research else 0, len(history)
+        self.request = {
+            "model": self.model,
+            "max_output_tokens": options["research_tokens"] if research else options["max_tokens"],
+            "reasoning": {"effort": options["research_effort"] if research else options["effort"]},
+            "instructions": system,
+            "tools": [{"type": "function", "name": t.name, "description": t.description, "parameters": t.schema, "strict": True} for t in tools],
+            "store": False,  # OpenAI keeps no copy to reuse, so the thinking comes back locked and is sent along again
+            "include": ["reasoning.encrypted_content"],
+        }
+        if research:
+            self.request["tools"].append({"type": "web_search"})
+            self.request["max_tool_calls"] = self.searches
+
+    async def step(self) -> AsyncIterator[str | Turn]:
+        size = len(json.dumps([self.request, self.messages]).encode())
+        room = {"searches": self.searches} if self.searches else {}
+        reservation = self.spending.reserve(self.model, size // 2 + (self.SEARCH_ROOM if self.searches else 0), self.request["max_output_tokens"], **room)
+        reply, began = None, False
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=5)) as http:
+                async for event in self._events(http):
+                    began = True
+                    if isinstance(event, str):
+                        yield event
+                    else:
+                        reply = event
+        except (asyncio.CancelledError, GeneratorExit):
+            began = True  # stopped on the way, so it may have cost something
+            raise
+        except httpx.ConnectError as e:
+            raise BrainError("I can't reach GPT. The internet may be down.") from e
+        except httpx.HTTPError as e:
+            began = True  # it was sent, so it may have cost something
+            raise BrainError("I lost the connection to GPT.") from e
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise BrainError("GPT's answer arrived damaged.") from e
+        finally:
+            if not began:
+                self.spending.settle(reservation, [])
+        if not reply:
+            raise BrainError("GPT's answer was cut short.")
+        output = reply.get("output") or []
+        if reply.get("usage"):
+            self.spending.settle(reservation, [(self.model, self._used(reply["usage"], output))])
+        parts = [part for item in output if item["type"] == "message" for part in item["content"]]
+        if any(part["type"] == "refusal" for part in parts):
+            raise BrainError("GPT declined this request.")
+        if reply["status"] != "completed":
+            why = (reply.get("incomplete_details") or {}).get("reason")
+            raise BrainError("GPT declined this request." if why == "content_filter" else "GPT's answer was cut short.")
+        self.begins = len(self.messages)
+        self.messages += output
+        if sources := self._sources(parts):
+            yield sources
+        calls = []
+        for item in output:
+            if item["type"] == "function_call":
+                try:
+                    calls.append(Call(item["call_id"], item["name"], json.loads(item["arguments"] or "{}")))
+                except ValueError:
+                    calls.append(Call(item["call_id"], item["name"], None))
+        yield Turn(calls)
+
+    async def _events(self, http: httpx.AsyncClient) -> AsyncIterator[str | dict]:
+        """The words as they come, then the whole reply."""
+        while True:
+            streams, said = self.brain.streams, False
+            body = {**self.request, "input": self.messages, "stream": streams}
+            async with http.stream("POST", f"{self.brain.address}/responses", json=body,
+                                   headers={"Authorization": f"Bearer {self.brain.keys.get(self.brain.key)}"}) as response:
+                if response.status_code != 200:
+                    error = self._trouble(await response.aread())
+                    if streams and response.status_code in (400, 403) and "verif" in error and "stream" in error:
+                        self.brain.streams = False
+                        continue
+                    raise BrainError(self._why(response.status_code, error))
+                if not streams:
+                    reply = json.loads(await response.aread())
+                    if text := "\n\n".join(p["text"] for i in reply["output"] if i["type"] == "message" for p in i["content"] if p["type"] == "output_text"):
+                        yield text
+                    yield reply
+                    return
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+                        continue
+                    event = json.loads(line[5:])
+                    kind = event["type"]
+                    if kind == "response.output_text.delta":
+                        yield event["delta"]
+                        said = True
+                    elif kind == "response.output_item.added" and said and event["item"]["type"] == "message":
+                        yield "\n\n"
+                    elif kind in ("response.completed", "response.incomplete"):
+                        yield event["response"]
+                        return
+                    elif kind in ("error", "response.failed"):
+                        raise BrainError("GPT had a problem and stopped.")
+                return
+
+    @staticmethod
+    def _trouble(body: bytes) -> str:
+        try:
+            error = json.loads(body)["error"]
+            return f"{error.get('code')} {error.get('message')}".lower()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return ""
+
+    @staticmethod
+    def _why(status: int, error: str) -> str:
+        if status == 401:
+            return "GPT didn't accept the key. Check it in Settings."
+        if "insufficient_quota" in error or "billing" in error or status == 402:
+            return "Your OpenAI API credit has run out, or its own spending limit is reached."
+        if status == 429:
+            return "GPT is busy or your account's rate limit is reached."
+        if "verif" in error:
+            return "OpenAI wants your account verified before I can use this GPT model."
+        if status in (403, 404):
+            return "Your OpenAI key isn't allowed to use this GPT model."
+        return f"GPT returned an error ({status})."
+
+    @staticmethod
+    def _used(usage: dict, output: list) -> dict:
+        """OpenAI counts remembered text inside the input. Atom counts the two apart."""
+        detail = usage.get("input_tokens_details") or {}
+        read, write = detail.get("cached_tokens") or 0, detail.get("cache_write_tokens") or 0
+        return {"input": usage["input_tokens"] - read - write, "output": usage["output_tokens"], "cache_read": read, "cache_write": write,
+                "searches": sum(item["type"] == "web_search_call" for item in output)}
+
+    @staticmethod
+    def _sources(parts: list[dict]) -> str:
+        """Every page an answer leans on, as a link, unless the answer already links to it."""
+        said, found = " ".join(p.get("text", "") for p in parts), {}
+        for note in (n for p in parts for n in p.get("annotations") or []):
+            address = str(note.get("url", "")).replace("(", "%28").replace(")", "%29")
+            if note.get("type") == "url_citation" and re.fullmatch(r"https://\S+", address) and note["url"] not in said:
+                found.setdefault(address, re.sub(r"[\[\]\s]+", " ", note.get("title") or "").strip() or address)
+        return "\n\n**Sources:** " + ", ".join(f"[{title}]({address})" for address, title in list(found.items())[:12]) if found else ""
+
+    async def close(self) -> None:
+        pass
+
+    def retry(self, note: str) -> None:
+        del self.messages[self.begins:]
+        last = self.messages[-1]
+        if last.get("role") != "user":
+            self.say(note)
+        elif note not in last["content"]:
+            self.messages[-1] = {"role": "user", "content": f"{last['content']}\n\n{note}"}
+
+    def say(self, note: str) -> None:
+        self.messages.append({"role": "user", "content": note})
+
+    def add_results(self, results: list[tuple[Call, str, bool]]) -> None:
+        self.messages += [{"type": "function_call_output", "call_id": c.id, "output": text} for c, text, _ in results]

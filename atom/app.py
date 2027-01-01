@@ -6,6 +6,7 @@ import getpass
 import hmac
 import html
 import json
+import re
 import secrets
 import socket
 import sys
@@ -34,7 +35,7 @@ from .backup import BackupError, restore
 from .coordinator import Coordinator
 from .day import Day
 from .ears import LONGEST, RATE, Ears, EarsError
-from .keys import Keychain
+from .keys import GPT, Keychain
 from .links import Links
 from .mac import InstallError, install
 from .privacy import hide_secrets
@@ -132,7 +133,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             "messages": store.messages(), "approvals": store.pending_approvals(), "shares": list(atom.shares.values()),
             "tasks": [t for t in store.unfinished_tasks() if t["status"] == "interrupted"],
             "activity": store.activity(),
-            "claude": {"key": bool(atom.keys.get()), "model": settings["claude"]["model"]},
+            **{b.name: {"key": b.ready, "model": settings[b.name]["model"]} for b in (atom.claude, atom.gpt)},
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
             "memories": atom.memory.all(), "items": atom.memory.items(),
@@ -259,6 +260,13 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("Atom was updated and now counts in dollars. Reload this window first.")
         try:
             settings.update(changes)
+            if data.get("gpt_key"):
+                new = str(data["gpt_key"]).strip()
+                if not re.fullmatch(r"sk-(?!ant-|admin-)[A-Za-z0-9_-]{16,}", new):
+                    raise Refused("That doesn't look like an OpenAI API key. It starts with sk-proj- or sk-.")
+                if await atom.gpt.refuses(new):
+                    raise Refused("OpenAI didn't accept that GPT key, so I haven't saved it. Copy it again, or make a new one.")
+                atom.keys.set(new, GPT)
             if data.get("key"):
                 key = str(data["key"]).strip()
                 if not key.isascii() or not key.startswith("sk-ant-") or " " in key:

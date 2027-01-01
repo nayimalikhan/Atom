@@ -155,4 +155,4 @@ class Usage:
                 self.last = {}
             self.at = time.monotonic()
         mac = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GB
-        return {**self.last, "mac_gb": round(mac), "claude": self.spending.used()}
+        return {**self.last, "mac_gb": round(mac), "cloud": self.spending.used()}

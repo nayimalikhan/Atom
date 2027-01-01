@@ -147,11 +147,11 @@ async function lookAtUsage() {
   } catch { return; }
   const known = u.atom_gb !== undefined, memory = known ? u.atom_gb + u.local_gb : 0, work = known ? u.atom_cpu + u.local_cpu : 0;
   const part = (number, words) => { const span = el("span"); span.append(el("b", number), ` ${words}`); return span; };
-  $("usage").replaceChildren(...(known ? [part(memory.toFixed(1), "GB memory"), part(`${Math.round(work)}%`, "processor")] : []), part(money(u.claude.month), "this month"));
+  $("usage").replaceChildren(...(known ? [part(memory.toFixed(1), "GB memory"), part(`${Math.round(work)}%`, "processor")] : []), part(money(u.cloud.month), "this month"));
   if ($("using").hidden) return;
   const line = (name, value, big) => { const row = el("div", "", big ? "big" : ""); row.append(el("span", name), el("b", value)); return row; };
   const bar = (value, max) => { const node = el("progress"); node.max = max || 1; node.value = Math.min(value, max || 1); return node; };
-  const stop = state?.spending.stop || 0, c = u.claude;
+  const stop = state?.spending.stop || 0, c = u.cloud;
   $("using").replaceChildren(el("h3", "What Atom is using"),
     ...(known ? [
       ...(u.free_gb === undefined ? [line("Memory", `${memory.toFixed(1)} of ${u.mac_gb} GB`, true), bar(memory, u.mac_gb)]
@@ -161,10 +161,10 @@ async function lookAtUsage() {
       ...restOfMac(u, line),
       line("Processor", `${Math.round(work)}%`, true), bar(work, 100),
       el("p", "The AI on this Mac mostly uses the graphics chip, which isn’t counted here.", "note")] : [el("p", "I couldn’t measure memory and processor.", "note")]),
-    line("Claude this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),
+    line("Claude and GPT this month", stop ? `${money(c.month)} of ${money(stop)}` : money(c.month), true), bar(c.month, stop),
+    line("Claude", money(c.each.claude)), line("GPT", state?.gpt.key || c.each.gpt ? money(c.each.gpt) : "No key yet"),
     line("Tokens read", whole(c.read)), line("Tokens written", whole(c.written)),
     line("Today", `${money(c.today)}, ${c.requests} request${c.requests === 1 ? "" : "s"}`),
-    line("GPT", "Not added yet", true),
     el("p", `Dollars are before tax.${c.uncounted ? ` Tokens leave out ${c.uncounted} request${c.uncounted === 1 ? "" : "s"} from before I counted them.` : ""}`, "note"));
 }
 
