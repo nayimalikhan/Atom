@@ -446,7 +446,7 @@ class Coordinator:
             return None
         # Only straight after the questions. Later it could be about anything, even a "go ahead", and a discussion costs money.
         last = self._last()
-        if not last or last["id"] != before["asked"]:
+        if not last or last["id"] != before.get("asked"):
             self.before_talk = None
             return None
         other = text.rstrip().endswith("?") or discuss.asked(text) or SMALL_JOB.match(text.strip()) or ALWAYS_SMALL.match(text) or self._named(text) or wanted(text)
