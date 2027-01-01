@@ -53,6 +53,13 @@ final class Saved {
         }
     }
 
+    /** True once, so that Android's question about notifications comes only one time. */
+    boolean firstAsk() {
+        boolean first = !file.getBoolean("asked", false);
+        if (first) file.edit().putBoolean("asked", true).apply();
+        return first;
+    }
+
     void forget() {
         file.edit().clear().commit();
     }

@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.net.http.SslError;
@@ -14,6 +15,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -43,11 +46,11 @@ public final class Home extends Activity {
     private static final String SETUP = "file:///android_asset/setup.html";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
-    private WebView web;
+    WebView web;                      // these two are open to tests
     private Saved saved;
     private Finder finder;
     private Voice voice;
-    private Link.Pair pair;           // null until this tablet is paired
+    Link.Pair pair;                   // null until this tablet is paired
     private String screen = "pair";   // what setup.html shows: pair, lost or removed
     private volatile boolean setup;   // true only while the app's own page is on screen
     private PermissionRequest asking;
@@ -59,6 +62,7 @@ public final class Home extends Activity {
         finder = new Finder(this);
         voice = new Voice(this, (id, what) -> main.post(() -> run("window.atomSpoke?.(" + JSONObject.quote(id) + "," + JSONObject.quote(what) + ")")));
         pair = saved.pair();
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.back));
@@ -79,6 +83,8 @@ public final class Home extends Activity {
         frame.addView(web);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
+            int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getDecorView().getWindowInsetsController().setSystemBarsAppearance(getResources().getBoolean(R.bool.light) ? dark : 0, dark);
             frame.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets edges = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
@@ -93,16 +99,43 @@ public final class Home extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        web.onResume();
         if (setup) run("window.again?.()");
     }
 
     @Override
     protected void onPause() {
-        voice.hush();
         finder.stop();
-        web.onPause();
         super.onPause();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        web.onResume();
+    }
+
+    /** Left for another app. A question from Android, such as the one about the microphone, only pauses. */
+    @Override
+    protected void onStop() {
+        run("window.atomAway?.()");
+        voice.hush();
+        web.onPause();
+        super.onStop();
+    }
+
+    void awake(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Once there is something to remind of, and only once, ask whether Atom may show it. */
+    void remind(String list) {
+        if (setup || pair == null || isDestroyed()) return;
+        boolean any = Reminders.plan(this, list);
+        if (any && Build.VERSION.SDK_INT >= 33 && saved.firstAsk()
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 2);
+        }
     }
 
     @Override
@@ -126,6 +159,7 @@ public final class Home extends Activity {
     /** Show Atom. The key is a cookie that only this address gets, and only after the certificate matches. */
     private void open() {
         setup = false;
+        awake(false);
         finder.stop();
         CookieManager cookies = CookieManager.getInstance();
         cookies.removeAllCookies(gone -> {
@@ -138,7 +172,20 @@ public final class Home extends Activity {
     private void show(String what) {
         screen = what;
         setup = true;
+        awake(false);
+        if (!what.equals("lost")) Reminders.plan(this, "[]");
         web.loadUrl(SETUP);
+    }
+
+    boolean trusts(SslError error) {
+        SslCertificate given = error.getCertificate();
+        X509Certificate certificate = given == null ? null : given.getX509Certificate();
+        try {
+            return pair != null && certificate != null && error.getUrl().startsWith(home() + "/")
+                    && Link.same(pair.print, Link.print(certificate));
+        } catch (CertificateException e) {
+            return false;
+        }
     }
 
     private final class Pages extends WebViewClient {
@@ -159,16 +206,9 @@ public final class Home extends Activity {
         /** Atom's certificate is its own, so Android always asks. Only the exact one from pairing gets a yes. */
         @Override
         public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            SslCertificate given = error.getCertificate();
-            X509Certificate certificate = given == null ? null : given.getX509Certificate();
-            try {
-                if (pair != null && certificate != null && error.getUrl().startsWith(home() + "/")
-                        && Link.same(pair.print, Link.print(certificate))) {
-                    handler.proceed();
-                    return;
-                }
-            } catch (CertificateException e) {
-                // refused below
+            if (trusts(error)) {
+                handler.proceed();
+                return;
             }
             handler.cancel();
             show("lost");
@@ -209,7 +249,7 @@ public final class Home extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
-        if (asking == null) return;
+        if (code != 1 || asking == null) return;
         if (answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED) asking.grant(asking.getResources());
         else asking.deny();
         asking = null;
@@ -223,8 +263,24 @@ public final class Home extends Activity {
         }
 
         @JavascriptInterface
+        public void pace(double wanted) {
+            voice.pace(wanted);
+        }
+
+        @JavascriptInterface
         public void hush() {
             voice.hush();
+        }
+
+        /** Keep the screen on, during a call or a recording. */
+        @JavascriptInterface
+        public void awake(boolean on) {
+            main.post(() -> { if (!isDestroyed()) Home.this.awake(on && !setup); });
+        }
+
+        @JavascriptInterface
+        public void reminders(String list) {
+            main.post(() -> remind(list));
         }
 
         /** The Mac has stopped answering. */

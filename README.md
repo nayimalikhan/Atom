@@ -79,7 +79,7 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 - Promises and decisions are found by common English wording, then checked by the AI on the Mac. It will miss some, and may list one you didn't mean. You can change or remove any of them.
 - The check for claimed work looks for common English phrases, so it can miss some.
 - Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
-- The tablet app shows nothing while it is closed. Alerts come through Telegram.
+- The tablet rings for your reminders by itself, also while the app is closed or the Mac sleeps. It knows the ones from the last time the app was open, and forgets them if the tablet restarts. Other alerts come through Telegram.
 - The night shift works from your files and what you told it. It can't browse. It runs only while the Mac is plugged in with the lid open, and steps aside when you use Atom.
 - Talk understands English only and needs a one-time 480 MB download.
 - Telegram messages pass through Telegram's servers. Atom sends only a "look on your Mac" for anything that looks private.
