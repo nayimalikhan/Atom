@@ -45,9 +45,11 @@ _OPENING = re.compile(
     rf"^\W*(?:(?:hey|hi|ok|okay|atom|please|now|i|i['’]d|like|want|need|would|let|lets|let['’]s|can|could|you|us|me|have|has|had|get|ask|a|an|the|to|with|between|and|or|of|both|"
     rf"two|three|all|them|ais?|models?|explicitly|claude|{_GPT}|discuss(?:ion|ing)?|debate|brainstorm(?:ing)?|ideat(?:e|ing)|talk|together|over|about|on|heads|put|your)\b[\s,:;-]*)+", re.IGNORECASE)
 NEEDS = """A person called the owner wants advice. Read what is known. Reply with JSON only.
-target: the result the owner named, copied from their words, or "". by: the date or time span they named, or "". limits: the time, money or other limits they named, or "".
-ask: the one short question whose answer would change the advice most, about the owner's own situation. Never ask what is already known, or for an opinion on the advice itself. "" if nothing is missing.
-Example: "The owner asked: Which laptop should I buy for under $900?" gives {"target": "", "by": "", "limits": "under $900", "ask": "What will you mostly use it for?"}"""
+target: what must be true in the end, copied from their words, or "". The subject alone is not a target. by: the date or time span they named, or "". limits: the time or money they can give, or "".
+ask: the one question whose answer would change the advice most, about the owner's own situation. One thing only, in everyday words, at most 12 words. Never ask what is already known, or for an opinion on the advice itself. "" if nothing is missing.
+Example: "The owner asked: Which laptop should I buy for under $900?" gives {"target": "", "by": "", "limits": "under $900", "ask": "What will you mostly use it for?"}
+Example: "The owner asked: How do I grow my bakery? The owner added: 50 orders a day by spring, I have 2 hours a week" gives {"target": "50 orders a day", "by": "spring", "limits": "2 hours a week", "ask": "How many orders do you get now?"}"""
+_STIFF = re.compile(r"\b(?:constraints?|preferences?|regarding|primary|specific)\b", re.IGNORECASE)  # a question like a form hands the work back to the owner
 NEEDS_SHAPE = {"type": "object", "additionalProperties": False, "required": ["target", "by", "limits", "ask"], "properties": {k: {"type": "string"} for k in ("target", "by", "limits", "ask")}}
 # Getting more of something. Without a target and a starting point, any advice fits anyone, so these two are always worth asking.
 _AIMS = re.compile(r"\b(?:grow(?:ing|th)?|increas\w+|improv\w+|boost\w*|scal(?:e|ing)|launch\w*|earn\w*|monetis\w+|monetiz\w+|sell\w*|reach|learn(?:ing)?|lose|gain\w*|save (?:more|money|time)|"
@@ -186,22 +188,27 @@ class Discussion:
         """At most two, and only what would change the answer. Code knows when a target is missing. The AI on this Mac looks for the rest."""
         known = "\n".join(part for part in (self.background, f"Known about the owner: {' '.join(self.facts)}" if self.facts else "", f"The owner asked: {self.text}",
                                             f"The owner added: {self.answer}" if self.answer else "") if part)
-        ask = ""
+        ask, found = "", {}
         try:
             found = await small_answer(self.atom.local, NEEDS, known[-6_000:], NEEDS_SHAPE, 250)
-            self.target, self.by, self.limits = (self._told(found.get(k)) for k in ("target", "by", "limits"))
             ask = _line(found.get("ask"), 200)
         except BrainError:
             pass
-        # What is plainly written there is known, even if the AI on this Mac missed it.
+        # Dates, time and money are found by code first. The AI on this Mac tends to put them in the wrong place.
         own = f"{self.text} {self.answer}"
-        self.by = self.by or (found[0] if (found := _BY.search(own)) else "")
-        self.by = re.sub(r"^by (?:the )?", "", self.by, flags=re.IGNORECASE)
-        self.limits = self.limits or ", ".join(m[0] for m in list(_LIMIT.finditer(own))[:2])
+        before = " ".join(f for f in self.facts if f.startswith(ANSWERED))
+        when = next((m for part in (own, before, f"by {self._told(found.get('by'))}") if (m := _BY.search(part))), None)
+        self.by = re.sub(r"^by (?:the )?", "", when[0], flags=re.IGNORECASE) if when else ""
+        self.limits = next((", ".join(m[0] for m in ms[:2]) for part in (own, before) if (ms := list(_LIMIT.finditer(part)))), "") or self._told(found.get("limits"))
+        target = self._told(found.get("target"))
+        # The subject said again is no target.
+        self.target = target if re.search(r"\d", _LIMIT.sub(" ", _BY.sub(" ", target))) or stems(target) - stems(self.text) else ""
+        if self.limits and stems(self.limits) <= stems(self.target):  # nor is the target a limit
+            self.limits = ""
         aimed = bool(self.target or re.search(r"\d", _LIMIT.sub(" ", _BY.sub(" ", own))))
         if self.answer or any(f.startswith(ANSWERED) for f in self.facts):
             return []
-        if not ask.endswith("?") or ask.count("?") > 1 or len(ask.split()) > 25 or _THE_AIS.search(ask) and not _THE_AIS.search(_OPENING.sub("", self.text)):
+        if not ask.endswith("?") or ask.count("?") > 1 or len(ask.split()) > 14 or _STIFF.search(ask) or _THE_AIS.search(ask) and not _THE_AIS.search(_OPENING.sub("", self.text)):
             ask = ""
         if not _AIMS.search(self.text):
             return [ask] if ask else []

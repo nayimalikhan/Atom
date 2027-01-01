@@ -266,6 +266,26 @@ def test_what_is_plainly_written_is_never_asked_for(atom):
     assert asyncio.run(vague.questions()) == [discuss.TARGET]
 
 
+@pytest.mark.parametrize("asked, facts, answer, found, want", [  # what the AI on the Mac really gave back
+    ("how I should grow my YouTube channels", [], "10k subscribers on the main one by June. n8n makes the videos, 5 hours a week",
+     {"target": "grow my YouTube channels", "by": "10k subscribers on the main one by June", "limits": "10k subscribers on the main one, 5 hours a week"}, ("", "June", "5 hours a week")),
+    ("how I should grow my YouTube channels", [], "10k subscribers on the main one by June", {"target": "10k subscribers on the main one", "by": "June", "limits": "10k subscribers"},
+     ("10k subscribers on the main one", "June", "")),
+    ("how I should learn Spanish", ["For “Learn Spanish”: to chat on a trip in May, 20 minutes a day."], "", {"target": "Learn Spanish", "by": "chat on a trip"}, ("", "in May", "20 minutes a day")),
+    ("which camera I should buy for under $600", [], "", {"target": "which camera"}, ("", "", "under $600")),
+])
+def test_each_thing_the_owner_named_lands_in_its_own_place(atom, ai, asked, facts, answer, found, want):
+    ai.replies = [needs(**found)]
+    talk = discuss.Discussion(atom, f"Discuss with GPT and Claude {asked}", facts, answer=answer)
+    asyncio.run(talk.questions())
+    assert (talk.target, talk.by, talk.limits) == want
+
+
+def test_a_question_that_sounds_like_a_form_is_not_asked(atom, ai):
+    ai.replies = [needs(ask="What are your specific constraints or preferences regarding filming?")]
+    assert asyncio.run(discuss.Discussion(atom, "Discuss with GPT and Claude whether I should film in the morning", []).questions()) == []
+
+
 def test_how_the_owner_chooses_goes_along_but_is_not_obeyed_blindly(with_both, ai):
     from types import SimpleNamespace
     with_both.traits = SimpleNamespace(confirmed=lambda text: ["You usually pick the simple way."])
