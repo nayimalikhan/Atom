@@ -345,15 +345,16 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return JSONResponse({"ok": True})
 
     async def night(request: Request):
-        """The night shift's jobs, or the finished text of one."""
+        """The Night Shift screen, or what one job has written."""
         if "id" in request.query_params:
-            return JSONResponse({"text": atom.night.text(request.query_params["id"])})
-        begin, end = settings["night"]["hours"]
-        return JSONResponse({"jobs": atom.night.look(), "hours": [begin, end], "usd": settings["night"]["usd"], "helpers": list(atom.night.helpers())})
+            return JSONResponse({"parts": atom.night.parts(request.query_params["id"])})
+        return JSONResponse({"jobs": atom.night.look(), "earlier": atom.night.look(earlier=True), **settings["night"], "night": atom.night.is_night,
+                             "most": settings["monthly_usd"]["stop"], "helpers": list(atom.night.helpers())})
 
     async def change_night(request: Request):
         data = await body(request)
-        what, job, text = data.get("what"), str(data.get("id", "")), data.get("text")
+        what, job, text, shift = data.get("what"), str(data.get("id", "")), data.get("text"), atom.night
+        simple = {"now": shift.begin_now, "pause": shift.pause, "carry-on": shift.carry_on, "cancel": shift.cancel, "forget": shift.forget}
         if what == "add":
             if not isinstance(text, str) or len(text.split()) < 3:
                 raise Refused("Tell me a little more about the job.")
@@ -361,8 +362,16 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
                 raise Refused("That is too long. Save it as a file in the Atom folder and name the file here.")
             if store.stopped:
                 raise Refused("The stop switch is on. Turn it off first.")
-            atom.night.add(text, data.get("private") is True)
-        elif what not in ("now", "cancel") or not (atom.night.begin_now(job) if what == "now" else atom.night.cancel(job)):
+            shift.add(text, data.get("private") is True)
+        elif what == "plan":
+            shift.edit(job, data.get("steps"))
+        elif what == "change":
+            shift.ask_for_change(job, data.get("step"), str(text or ""))
+        elif what == "hours":
+            if request.scope.get("tablet"):
+                raise Refused("That can only be changed on your Mac.")
+            shift.set_hours(data.get("hours"), data.get("usd"))
+        elif what not in simple or not simple[what](job):
             raise Refused("That job is no longer open.")
         return JSONResponse({"ok": True})
 

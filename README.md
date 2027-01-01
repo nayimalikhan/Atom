@@ -22,7 +22,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **Checked results.** After every change, Atom looks at the real file. If an AI claims work it didn't do, Atom sends it back, then says so.
 - **A monthly spending limit.** The most a request could cost is set aside before it is sent. One limit covers Claude and GPT, and both stay off until you choose it.
 - **It speaks up, but not often.** Reminders, a morning report, an evening summary and failure alerts are written by code, not AI. Alerts stop at ten a day and wait at night, unless it is an emergency.
-- **A night shift.** Give Atom a big writing or thinking job before bed. A cloud AI plans it, the free AI on your Mac does most of the steps, and the cloud AI helps with the hard ones and gives feedback at the end. In the morning there is one new file and a list of what to check.
+- **A night shift.** Give Atom a big writing or thinking job before bed. A cloud AI plans it, the free AI on your Mac does most of the steps, and the cloud AI helps with the hard ones and gives feedback at the end. In the morning there is one new file and a list of what to check. The moon button opens Night Shift, its own screen: give it jobs, change the plan, start, pause or cancel, read the result, and ask for a change to any part. It hasn't had a full night with the real AI on a Mac yet.
 - **Backups that are tried out.** Each night an encrypted copy goes to a drive you choose, and Atom opens it again to check it.
 - **One stop switch.** It halts all work, and stays on after a restart until you turn it off.
 

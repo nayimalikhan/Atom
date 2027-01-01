@@ -9,6 +9,7 @@ import pytest
 
 from atom import night as night_file
 from atom.night import _pieces, wanted
+from atom.tools import ToolError
 
 GOOD = '{"ok": true, "problems": []}'
 
@@ -88,7 +89,7 @@ def test_a_whole_night(with_claude, night, ai, folder, store):
     assert "about hooks" in sent(ai, "local")[2]["messages"][1]["content"]
     saved = folder / done["plan"]["report"]["file"]
     assert saved.parent.name == "Night shift" and "## Hook" in saved.read_text() and "about strategy" in saved.read_text()
-    assert night.held == ["Night shift: “Ten video scripts” is done. Read it on my home screen."] and night.said == []
+    assert night.held == ["Night shift: “Ten video scripts” is done. Open Night Shift to read it."] and night.said == []
     assert all("tools" not in body or not body["tools"] for _, body in ai.requests)  # no AI can act at night
 
 
@@ -304,6 +305,96 @@ def test_the_page_can_hand_over_start_and_clear_a_job(atom, night, ai):
         assert page.post("/api/night", json={"what": "now", "id": job["id"]}).status_code == 200
         ai.replies = [plan(step()), words("it"), GOOD]
         tick(night)
-        assert "about it" in page.get("/api/night", params={"id": job["id"]}).json()["text"]
+        assert "about it" in page.get("/api/night", params={"id": job["id"]}).json()["parts"][0]["text"]
         page.post("/api/night", json={"what": "cancel", "id": job["id"]})
-        assert page.get("/api/night").json()["jobs"] == []
+        assert page.get("/api/night").json()["jobs"] == [] and len(page.get("/api/night").json()["earlier"]) == 1
+        assert page.post("/api/night", json={"what": "forget", "id": job["id"]}).status_code == 200
+        assert page.get("/api/night").json()["earlier"] == []
+        assert page.post("/api/night", json={"what": "hours", "hours": [22, 6], "usd": 0.5}).status_code == 200
+        assert atom.settings["night"] == {"hours": [22, 6], "usd": 0.5}
+        assert page.post("/api/night", json={"what": "hours", "hours": [22, 22], "usd": 0.5}).status_code == 400
+
+
+def rows(job):
+    return [{"was": n, "title": s["title"], "do": s["do"], "need": s["need"]} for n, s in enumerate(job["plan"]["steps"])]
+
+
+def test_pausing_keeps_what_is_done_and_waits_for_the_owner(night, ai):
+    ai.replies = [plan(step("A"), step("B")), words("a"), GOOD, "slow"]
+    job = night.add("Write something long for me")
+
+    async def pause():
+        asyncio.get_running_loop().call_later(0.5, night.pause, job)
+        await night.tick()
+        await night.tick()
+    asyncio.run(pause())
+    half = night.job(job)
+    assert half["status"] == "paused" and [s["by"] for s in half["plan"]["steps"]] == ["local", ""] and len(ai.requests) == 4
+    assert night.carry_on(job) and not night.carry_on(job)
+    ai.replies = [words("b"), GOOD]
+    tick(night)
+    assert night.job(job)["status"] == "done"
+
+
+def test_the_owner_changes_the_plan(night, ai, folder):
+    (folder / "facts.md").write_text("The launch is in May.")
+    ai.replies = [plan(step("A"), step("B", uses=[1]), step("C"), step("D", uses=[3])), *[words(w) if n % 2 == 0 else GOOD for w in "abcd" for n in range(2)]]
+    job = night.add("Write something long for me")
+    asyncio.run(night.plan(job))
+    night.pause(job)
+    done = night.job(job)
+    for s in done["plan"]["steps"]:
+        s.update(text=words(s["title"]), by="local")
+    night.store.db.execute("UPDATE night SET plan=? WHERE id=?", (json.dumps(done["plan"]), job))
+    mine = rows(night.job(job))
+    mine[0]["do"] = "Write a new beginning with facts.md."
+    mine = [mine[2], mine[0], mine[1], mine[3], {"was": None, "title": "", "do": "Sum up step 1 in one line.", "need": "mac"}]
+    night.edit(job, mine)
+    after = night.job(job)["plan"]["steps"]
+    assert [s["title"] for s in after] == ["C", "A", "B", "D", "Sum up step 1 in one"]
+    assert [bool(s["by"]) for s in after] == [True, False, False, True, False]  # B was built on A, which changed
+    assert after[1]["files"] == ["facts.md"] and after[2]["uses"] == [1] and after[3]["uses"] == [0] and after[4]["uses"] == [0]
+    for bad in ([], [{"was": 0, "do": " "}], "no", [{"do": "x"}] * 17):
+        with pytest.raises(ToolError):
+            night.edit(job, bad)
+
+
+def test_a_plan_cannot_change_under_running_work(night, ai):
+    ai.replies = [plan(step())]
+    job = night.add("Write something long for me")
+    asyncio.run(night.plan(job))
+    night.store.db.execute("UPDATE night SET status='working'")
+    with pytest.raises(ToolError, match="Pause"):
+        night.edit(job, rows(night.job(job)))
+
+
+def test_a_change_after_reading_goes_to_whoever_wrote_it(with_both, night, ai, folder):
+    ai.replies = [plan(step("A", need="claude"), step("B")), words("a"), words("b"), GOOD, review(), review()]
+    job = night.add("Write the code guide for my app")
+    tick(night)
+    assert night.job(job)["status"] == "done"
+    before = len(ai.requests)
+    night.clock = night.clock.replace(hour=15)  # by day too, because the owner asked
+    night.ask_for_change(job, 0, "Make it shorter")
+    ai.replies = [words("less")]
+    tick(night)
+    after = night.job(job)
+    assert after["status"] == "done" and [k for k, _ in ai.requests[before:]] == ["claude"]
+    assert "about less" in after["plan"]["steps"][0]["text"] and "about b" in after["plan"]["steps"][1]["text"]
+    assert len(list((folder / "Night shift").iterdir())) == 2
+    night.ask_for_change(job, 0, "Mention my salary of 100")  # private words stay on this Mac, so this AI does it
+    ai.replies, before = [words("pay"), GOOD], len(ai.requests)
+    tick(night)
+    assert [k for k, _ in ai.requests[before:]] == ["local", "local"] and night.job(job)["status"] == "done"
+
+
+def test_asking_how_the_night_went_needs_no_ai(atom, night, ai):
+    async def ask(text):
+        return "".join([e["text"] async for e in atom.ask(text) if e["type"] == "text"])
+    assert "nothing on the night shift" in asyncio.run(ask("How did the night shift go?"))
+    ai.replies = [plan(step()), words("it"), GOOD]
+    night.add("Write something long for me")
+    tick(night)
+    before = len(ai.requests)
+    assert "“Ten video scripts” is done" in asyncio.run(ask("What did you do overnight?")) and len(ai.requests) == before
+    assert night.answer("How did the night go for the team in the final?") is None

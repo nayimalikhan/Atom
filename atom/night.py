@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from .brains import START_AGAIN, BrainError, LocalSession, Turn, lost
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .spending import LimitReached, Spending
+from .tools import ToolError
 
 STEPS, GUESSES = 16, 4          # the most steps in a plan, and guesses shown with it
 ROOM, CLOUD_ROOM = 8_000, 24_000  # characters of material beside one step, for the AI on this Mac and for a cloud AI
@@ -80,6 +81,11 @@ _AT_THE_START = re.compile(r"\W*(?:(?:hey|hi|ok|okay|atom|please)\W+)*(?:tonight
 _NOT_A_JOB = re.compile(r"\W*(?:(?:hey|hi|ok|okay|so|and|atom|please)\W+)*(?:what|how|why|when|who|which|where|did|do i|does|is|are|was|were|has|have|had|"
                         r"remind|remember|cancel|stop|don['’]?t|i |i['’]|my |it |the |you )", re.IGNORECASE)
 _LEFTOVERS = re.compile(r"^(?:\W|(?:hey|hi|ok|okay|atom|please|(?:can|could|will|would) you)\b|(?:work on|do|take care of) (?:this|it)\b)+", re.IGNORECASE)
+
+_ASKS_HOW_IT_WENT = re.compile(
+    r"(?:(?:hey|hi|ok|okay|so|and|atom|please|good morning)[\s,.!]+)*(?:how (?:did|is|was|has) (?:the |my |your |last )*night(?:['’]s)?(?: ?shift)?(?: go| going| doing| been)*"
+    r"|what (?:did|have) you (?:do|done|finish|get done|make|work on) (?:over ?night|last night|during the night|while i (?:slept|was (?:asleep|sleeping)))"
+    r"|what(?:['’]s| is) (?:on|in|up with) (?:the |my |your )?night ?shift|(?:is|did) (?:the |my |your )?night ?shift (?:done|finished|ready|finish))(?: (?:tonight|now|so far|last night|yet))*[\s?.!]*", re.IGNORECASE)
 
 
 def wanted(text: str) -> str | None:
@@ -236,11 +242,11 @@ class Night:
         return next(iter(self._rows("id=?", job_id)), None)
 
     def _set(self, job: dict, **changes) -> None:
-        """Remembers where a job is. A job the owner cancelled meanwhile stays cancelled."""
+        """Remembers where a job is. A job the owner cancelled or paused meanwhile stays that way."""
         job.update(changes)
         names = [*changes, "plan"]
         values = [json.dumps(job[n]) if n == "plan" else job[n] for n in names]
-        self.store.db.execute(f"UPDATE night SET {', '.join(f'{n}=?' for n in names)} WHERE id=? AND status!='cancelled'", (*values, job["id"]))
+        self.store.db.execute(f"UPDATE night SET {', '.join(f'{n}=?' for n in names)} WHERE id=? AND status NOT IN ('cancelled','paused')", (*values, job["id"]))
 
     def add(self, goal: str, private: bool = False) -> str:
         job_id = uuid.uuid4().hex[:12]
@@ -251,15 +257,36 @@ class Night:
         self._new.set()
         return job_id
 
-    def begin_now(self, job_id: str) -> bool:
-        """The owner pressed Start now, so it doesn't wait for the night."""
-        changed = self.store.db.execute("UPDATE night SET now=1, note='' WHERE id=? AND status IN ('new','ready','working')", (job_id,)).rowcount
+    # What the owner does on the Night Shift screen
+
+    def _wake(self) -> None:
         self._again = 0.0
         self._new.set()
+
+    def begin_now(self, job_id: str) -> bool:
+        """The owner pressed Start now, so it doesn't wait for the night."""
+        changed = self.store.db.execute("UPDATE night SET now=1, note='', status=CASE status WHEN 'paused' THEN 'ready' ELSE status END "
+                                        "WHERE id=? AND status IN ('new','ready','working','paused')", (job_id,)).rowcount
+        self._wake()
+        return bool(changed)
+
+    def pause(self, job_id: str) -> bool:
+        """It stops at once and waits until the owner says go on. Every finished step is kept."""
+        job = self.job(job_id)
+        if not job or job["status"] not in ("ready", "working"):
+            return False
+        self.store.db.execute("UPDATE night SET status='paused', note='' WHERE id=?", (job_id,))
+        if job["status"] == "working":
+            self.halt()
+        return True
+
+    def carry_on(self, job_id: str) -> bool:
+        changed = self.store.db.execute("UPDATE night SET status='ready' WHERE id=? AND status='paused'", (job_id,)).rowcount
+        self._wake()
         return bool(changed)
 
     def cancel(self, job_id: str) -> bool:
-        """Ends a job, or clears a finished one away. A finished file stays in the folder."""
+        """Ends a job, or moves a finished one to the earlier nights. A finished file stays in the folder."""
         job = self.job(job_id)
         if not job or job["status"] in ("cancelled", "cleared"):
             return False
@@ -268,25 +295,105 @@ class Night:
             self.halt()
         return True
 
+    def forget(self, job_id: str) -> bool:
+        """Removes an earlier night from Atom. Its file stays in the folder."""
+        return bool(self.store.db.execute("DELETE FROM night WHERE id=? AND status='cleared'", (job_id,)).rowcount)
+
     def halt(self) -> None:
-        """The stop switch, or a cancelled job."""
+        """The stop switch, or a job that was paused or cancelled."""
         if self._job and not self._job.done():
             self._job.cancel()
 
-    def look(self) -> list[dict]:
-        """What the home screen shows."""
+    def edit(self, job_id: str, rows) -> None:
+        """The owner's own version of the plan. Steps that didn't change keep their text, and whatever was built on a changed one is done again."""
+        job = self.job(job_id)
+        if not job or job["status"] not in ("ready", "paused") or not job["plan"].get("steps"):
+            raise ToolError("Pause this job first, then change its plan." if job and job["status"] == "working" else "That plan can't be changed any more.")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= STEPS:
+            raise ToolError(f"A plan needs between 1 and {STEPS} steps.")
+        old, names, steps, came_from = job["plan"]["steps"], self._names(bool(job["private"])), [], []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("do"), str) or not row["do"].strip():
+                raise ToolError("Every step needs a line that says what to write.")
+            was = row.get("was") if type(row.get("was")) is int and 0 <= row["was"] < len(old) and row["was"] not in came_from else None
+            do, need = hide_secrets(row["do"].strip())[:2_000], row.get("need") if row.get("need") in ("claude", "gpt") else "mac"
+            title = " ".join(str(row.get("title") or "").split())[:100] or " ".join(do.split()[:6])
+            step = dict(old[was]) if was is not None else self._step(title, do, [], [], need, True)
+            if was is None or (step["do"], step["need"]) != (do, need):
+                named = [n for n in names if re.search(rf"(?<![\w./-]){re.escape(n)}(?![\w-])", do, re.IGNORECASE)]
+                step = {**self._step(title, do, list(dict.fromkeys([*step["files"], *named])), step["uses"], need, step["keep"]), "changed": True}
+            steps.append({**step, "title": title})
+            came_from.append(was)
+        now_at = {was: n for n, was in enumerate(came_from) if was is not None}
+        for n, step in enumerate(steps):
+            gone = [u for u in step["uses"] if now_at.get(u, n) >= n] if came_from[n] is not None else []
+            uses = [now_at[u] for u in step["uses"] if now_at.get(u, n) < n]
+            if step.pop("changed", False):  # "use step 2" in the owner's words
+                uses += [int(m) - 1 for m in re.findall(r"\bsteps? (\d{1,2})\b", step["do"], re.IGNORECASE) if 0 < int(m) <= n]
+            step["uses"] = list(dict.fromkeys(uses))
+            if gone or any(not steps[u]["by"] for u in step["uses"]):
+                step.update(text="", by="", flag="", notes={})
+        if not any(s["keep"] for s in steps):
+            steps[-1]["keep"] = True
+        job["plan"]["steps"] = steps
+        job["plan"].pop("review", None)
+        self.store.db.execute("UPDATE night SET plan=? WHERE id=? AND status=?", (json.dumps(job["plan"]), job_id, job["status"]))
+        self._wake()
+
+    def ask_for_change(self, job_id: str, number, words: str) -> None:
+        """The owner read a finished job and wants one part changed. Whoever wrote that part changes it, and a new file is saved."""
+        job = self.job(job_id)
+        if not job or job["status"] not in ("done", "cleared"):
+            raise ToolError("That job isn't finished, so change its plan instead.")
+        if type(number) is not int or not 0 <= number < len(job["plan"]["steps"]) or not words.strip():
+            raise ToolError("Tell me which part to change, and how.")
+        job["plan"]["review"].update(summary="", fixes=[*job["plan"]["review"]["fixes"], {"step": number, "problem": hide_secrets(words.strip())[:1_000]}])
+        job["plan"].pop("report", None)
+        self.store.db.execute("UPDATE night SET plan=?, status='ready', now=1, note='', finished=NULL WHERE id=?", (json.dumps(job["plan"]), job_id))
+        self._wake()
+
+    def set_hours(self, hours, usd) -> None:
+        if not isinstance(usd, (int, float)) or isinstance(usd, bool) or usd > self.settings["monthly_usd"]["stop"] > 0:
+            raise ToolError("The nightly limit can't be more than your monthly stop amount.")
+        self.settings.update({"night": {"hours": hours, "usd": usd}})
+        self._wake()
+
+    def look(self, earlier: bool = False) -> list[dict]:
+        """What the Night Shift screen shows."""
         out = []
-        for job in self._rows("status IN ('new','ready','working','done')"):
+        for job in self._rows("status='cleared'")[-20:][::-1] if earlier else self._rows("status IN ('new','ready','working','paused','done')"):
             steps, report = job["plan"].get("steps", []), job["plan"].get("report")
             out.append({"id": job["id"], "title": job["plan"].get("title") or job["goal"][:120], "goal": job["goal"], "private": bool(job["private"]),
                         "status": job["status"], "now": bool(job["now"]), "note": job["note"], "guesses": job["plan"].get("guesses", []),
-                        "steps": [{"title": s["title"], "help": s["need"] != "mac", "done": bool(s.get("by")), "by": s.get("by", ""), "flag": s.get("flag", "")} for s in steps],
+                        "changing": [f["step"] for f in job["plan"].get("review", {}).get("fixes", [])],
+                        "steps": [{"title": s["title"], "do": s["do"], "need": s["need"], "done": bool(s.get("by")), "by": s.get("by", ""), "flag": s.get("flag", "")} for s in steps],
                         "report": report, "finished": job["finished"]})
         return out
 
-    def text(self, job_id: str) -> str:
+    def parts(self, job_id: str) -> list[dict]:
+        """What is written so far, one step at a time."""
         job = self.job(job_id)
-        return self._file(job) if job and job["status"] == "done" else ""
+        return [{"step": n, "title": s["title"], "text": s["text"], "by": s["by"], "flag": s["flag"], "keep": s["keep"]}
+                for n, s in enumerate(job["plan"].get("steps", [])) if s["by"]] if job and job["status"] != "cancelled" else []
+
+    def answer(self, text: str) -> str | None:
+        """"How did the night shift go?" The record knows, so no AI has to."""
+        if not _ASKS_HOW_IT_WENT.fullmatch(text.strip()):
+            return None
+        said = []
+        for job in self.look():
+            steps, title = job["steps"], "A private job" if job["private"] else f"“{job['title']}”"
+            done = sum(s["done"] for s in steps)
+            if job["status"] == "done":
+                count = len(job["report"]["check"])
+                said.append(f"{title} is done" + (f", with {count} thing{'s' if count > 1 else ''} for you to check." if count else "."))
+            elif job["status"] == "working":
+                said.append(f"I'm working on {title} now, {done} of {len(steps)} steps done.")
+            elif job["status"] == "paused":
+                said.append(f"{title} is paused, {done} of {len(steps)} steps done.")
+            else:
+                said.append(f"{title} is waiting, {done} of {len(steps)} steps done. {job['note']}".strip() if steps else f"I still have to plan {title}.")
+        return " ".join(said) + " It's all in Night Shift." if said else "There's nothing on the night shift. Give me a big job with the word “overnight”, or open Night Shift."
 
     def doing(self) -> tuple[str, str] | None:
         """One line for the home screen while it is really working."""
@@ -516,7 +623,7 @@ class Night:
         guesses = ("\n\nI'm assuming:\n" + "\n".join(f"- {g}" for g in plan["guesses"])) if plan["guesses"] else ""
         cost = "It is private, so all of it stays on this Mac." if job["private"] else f"{names} can cost at most ${self.settings['night']['usd']:.2f} tonight." if helpers else "It costs nothing."
         return (f"**{plan['title']}** is on tonight's shift. {when}, and it will be ready in the morning.\n\n{steps}{guesses}\n\n"
-                f"Leave your Mac plugged in with the lid open. {cost} Nothing gets sent, published, deleted or bought. You can cancel it on the home screen.")
+                f"Leave your Mac plugged in with the lid open. {cost} Nothing gets sent, published, deleted or bought. You can change, pause or cancel it in Night Shift.")
 
     # Working
 
@@ -551,7 +658,7 @@ class Night:
         """One step: write it, check it, try again if it isn't right, then ask for help."""
         step, steps = job["plan"]["steps"][number], job["plan"]["steps"]
         sources, missing = await self._sources(job, step)
-        step["private"] = bool(job["private"]) or any(s["private"] for s in sources)
+        step["private"] = bool(job["private"]) or any(s["private"] for s in sources) or looks_private(problem)
         helpers, by = {} if step["private"] else self.helpers(), "local"
         helper = self._for(step["need"] if step["need"] != "mac" else job["plan"]["lead"], helpers)
         outline = "\n".join(f"{n}. {s['title']}" for n, s in enumerate(steps, 1))
@@ -561,7 +668,7 @@ class Night:
         if problem:
             task += f"\n\nThis is your last version:\n{step['text'][:6_000]}\n\nWrite the step again in full, with this put right: {problem}"
         text, wrong = "", []
-        if problem and step["by"] != "local":  # whoever wrote it changes it, or nobody does
+        if problem and step["by"] != "local" and not step["private"]:  # whoever wrote it changes it, or nobody does
             text = await self._cloud(job, step["by"], WRITER, f"{task}\n\n{await self._beside(job, step, sources, CLOUD_ROOM)}") or ""
             if not text or unfinished(text):
                 step["flag"] = f"{step['flag']} Still to put right: {problem}".strip()[:400]
@@ -719,9 +826,9 @@ class Night:
         """For the morning report. Put together by code, so it says only what is true."""
         report = job["plan"]["report"]
         if job["private"] or any(s["private"] for s in job["plan"]["steps"]):
-            return "The private job you gave me for the night is done. Read it on my home screen."
+            return "The private job you gave me for the night is done. Open Night Shift to read it."
         look = f" {len(report['check'])} thing{'s' if len(report['check']) > 1 else ''} to check." if report["check"] else ""
-        return f"Night shift: “{job['plan']['title']}” is done.{look} Read it on my home screen."
+        return f"Night shift: “{job['plan']['title']}” is done.{look} Open Night Shift to read it."
 
     async def _announce(self, text: str) -> None:
         """At night it waits for the morning."""
@@ -743,4 +850,4 @@ class Night:
             done, title = sum(bool(s["by"]) for s in steps), "A private night job" if job["private"] else f"“{job['plan']['title']}”"
             why = job["note"] if job["note"] and "start after" not in job["note"] else "Your Mac was asleep or in use, or the night was too short."
             self._set(job, told=day)
-            self.keep(f"Night shift: {title} isn't finished, {done} of {len(steps)} steps are done. {why} I'll carry on tonight, or press Start now.")
+            self.keep(f"Night shift: {title} isn't finished, {done} of {len(steps)} steps are done. {why} I'll carry on tonight, or open Night Shift and press Start now.")

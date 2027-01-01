@@ -307,7 +307,7 @@ class Coordinator:
                     did=(), call=False) -> AsyncIterator[dict]:
         run = _Run(task, message_id, text, private, given, did)
         run.call = call
-        if answer := self.promises.reply(text, message_id) or self._just_did(text) or self._abilities(text):
+        if answer := self.promises.reply(text, message_id) or self._just_did(text) or self._abilities(text) or self.night.answer(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
             self.store.add_message("atom", answer, private or looks_private(answer), "atom", task)
