@@ -70,13 +70,13 @@ function drawDay() {
   }
   $("times").replaceChildren(...rows);
   const notes = [];
-  if (!day.calendar) notes.push(rows.length ? "Your calendar isn’t connected yet." : "Connect your calendar and your day appears here.");
+  if (!day.calendar) notes.push(rows.length ? "Your calendar isn’t connected yet." : `Connect your calendar${TABLET ? " on your Mac" : ""} and your day appears here.`);
   else if (day.trouble) notes.push(day.trouble);
   else if (day.reading && !rows.length) notes.push("Reading your calendar…");
   else if (!rows.length) notes.push("Nothing is planned.");
   if (day.undated) notes.push(`${day.undated} more on your list without a date.`);
   $("day-note").replaceChildren(notes.join(" "));
-  if (!day.calendar) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
+  if (!day.calendar && !TABLET) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
 
   const jobs = day.doing.map((d) => {
     const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon(d.state === "ok" ? "check" : "close"));
