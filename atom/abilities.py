@@ -47,6 +47,7 @@ def answer(claude: bool, gpt: bool, connections) -> str:
                 "- **Remind** you on time, and keep your list\n"
             "- **Pick up where you left off**: ask “Where was I?”, also about one project\n"
             "- **Keep your promises and decisions**: I ask about what you said you’d do, and weeks later how a decision turned out\n"
+            "- **Learn how you choose**: I notice what you pick, guess your taste, and use it once you say I’m right\n"
                 "- **Find, read, write and tidy** files in your Atom folder\n"
                 "- **Talk** with you on a call, or write down what you say\n"
                 "- **Work the night shift**: give me a big job with the word “overnight” and read the result in the morning\n"

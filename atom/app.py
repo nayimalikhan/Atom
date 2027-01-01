@@ -160,7 +160,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             filing = asyncio.create_task(atom.sort_memories())
             greeting.add(filing)
             filing.add_done_callback(greeting.discard)
-        return JSONResponse({**atom.map.look(), "summary": summary})
+        return JSONResponse({**atom.map.look(), "summary": summary, "traits": atom.traits.look()})
 
     async def earlier(request: Request):
         before = request.query_params.get("before", "")
@@ -325,6 +325,19 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         """The owner's own changes to what Atom knows. These need no gate, because the owner is making them."""
         data = await body(request)
         what, number = data.get("what"), data.get("id")
+        if str(what).startswith("trait-"):
+            key, text = str(data.get("key", "")), str(data.get("text", ""))
+            if what == "trait-yes":
+                atom.traits.confirm(key)
+            elif what == "trait-no":
+                atom.traits.reject(key)
+            elif what == "trait-correct":
+                atom.traits.correct(key, text)
+            elif what == "trait-add":
+                atom.traits.add(text)
+            else:
+                raise Refused("Atom doesn't know that change.")
+            return JSONResponse({"ok": True})
         if type(number) is not int:
             raise Refused("Atom couldn't read that.")
         if what == "forget":
@@ -346,6 +359,8 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             atom.memory.later(number, time.time() + 600)
         elif what == "rename":
             atom.map.rename(number, str(data.get("text", "")))
+        elif what == "not-a-choice":
+            atom.traits.not_a_choice(number)
         elif what == "drop":
             atom.map.drop(number)
         else:

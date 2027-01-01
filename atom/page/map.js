@@ -189,6 +189,56 @@ function drawSummary() {
     : "I know too little for a summary yet. What I remember is on the map.";
 }
 
+// How the owner chooses: first what they said is right, then Atom's guesses with the choices behind them.
+const unfolded = new Set();
+function traitWriter(label, value, save) {
+  const { box, input } = field(label, { value, maxLength: 300 }), done = act("Save", "small", () => save(input.value));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done.click(); } });
+  return { nodes: [box, done, act("Cancel", "small", drawTraits)], input };
+}
+function traitRow(t, guess) {
+  const row = el("li"), tools = el("div", "", "actions"), correct = act("Correct", "small", () => {
+    const { nodes, input } = traitWriter("How would you say it?", t.text, (text) => edit({ what: "trait-correct", key: t.key, text }));
+    row.replaceChildren(...nodes);
+    input.focus();
+  });
+  row.append(el("span", t.text));
+  if (!guess) {
+    if (t.doubt) row.append(el("small", "Lately you’ve chosen the other way, so I’m not using this. Is it still right?"), tools);
+    else row.append(tools);
+    if (t.doubt) tools.append(act("Still right", "small", () => edit({ what: "trait-yes", key: t.key })));
+    tools.append(correct, act("Remove", "small bad", () => edit({ what: "trait-no", key: t.key })));
+    return row;
+  }
+  const why = el("details"), list = el("ul");
+  why.open = unfolded.has(t.key);
+  why.addEventListener("toggle", () => { if (why.open) unfolded.add(t.key); else unfolded.delete(t.key); });
+  why.append(el("summary", `${t.sure}, from ${t.choices.length} choices${t.other ? `. ${t.other} went the other way` : ""}`), list);
+  for (const c of t.choices) {
+    const line = el("li");
+    line.append(el("span", `“${c.text.replace(/\.$/, "")}”`), el("small", new Date(c.at * 1000).toLocaleDateString([], { dateStyle: "medium" })),
+      act("Doesn’t count", "small", () => edit({ what: "not-a-choice", id: c.id })));
+    list.append(line);
+  }
+  tools.append(act("That’s right", "small", () => edit({ what: "trait-yes", key: t.key })), correct, act("Not true", "small bad", () => edit({ what: "trait-no", key: t.key })));
+  row.append(why, tools);
+  return row;
+}
+function drawTraits() {
+  const { yes, guesses } = map.traits, box = $("traits"), list = (rows) => { const ul = el("ul", "", "list"); ul.append(...rows); return ul; };
+  const add = act("Add one yourself", "small", () => {
+    const { nodes, input } = traitWriter("How do you like to choose?", "", (text) => edit({ what: "trait-add", text }));
+    const form = el("div", "", "changing");
+    form.append(...nodes);
+    add.replaceWith(form);
+    input.focus();
+  });
+  box.replaceChildren(el("h3", "How you choose"),
+    yes.length ? list(yes.map((t) => traitRow(t, false))) : el("p", "Nothing confirmed yet. I only use what you say is right.", "note"), add,
+    el("h3", "My guesses"),
+    guesses.length ? list(guesses.map((t) => traitRow(t, true))) : el("p", "None right now. I need three choices that point the same way.", "note"));
+}
+
 // Notes that are on no topic still have a place on the map, so every one can be reached.
 const LOOSE = -1;
 function gatherLoose() {
@@ -210,6 +260,7 @@ async function lookAtMap() {
   if (!$("memory").open) return;
   drawMap();
   drawSummary();
+  if (!$("traits").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTraits();
   if (!$("topic").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTopic();
   if (map.waiting || map.summary.stale && !state.stopped && tries++ < 40) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
 }

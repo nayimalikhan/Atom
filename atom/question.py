@@ -1,7 +1,7 @@
 """One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
 
-Code picks it, in this order: how an earlier decision turned out, why the owner decided something, then a gap in what
-Atom knows. A question that was answered or skipped doesn't come back.
+Code picks it, in this order: how an earlier decision turned out, why the owner decided something, whether a guess about
+how they choose is right, then a gap in what Atom knows. A question that was answered or skipped doesn't come back.
 """
 
 import json
@@ -47,8 +47,8 @@ ABOUT = {
 
 
 class Questions:
-    def __init__(self, store, memory: Memory, diary: Decisions, settings):
-        self.store, self.memory, self.diary, self.settings = store, memory, diary, settings
+    def __init__(self, store, memory: Memory, diary: Decisions, settings, traits=None):
+        self.store, self.memory, self.diary, self.settings, self.traits = store, memory, diary, settings, traits
 
     def _past(self) -> list[str]:
         return json.loads(self.store.note("questions-past") or "[]")
@@ -80,6 +80,8 @@ class Questions:
         if now["kind"] in ("why", "outcome"):
             entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
             return bool(entry and not entry[now["kind"]])
+        if now["kind"] == "trait":
+            return any(g["key"] == now["trait"] for g in self.traits.guesses())
         if now["kind"] == "about":
             return any(f"thing-{t['id']}" == now["key"] and len(t["notes"]) == 1 for t in self.memory.map.things())
         return not self._known(now["key"])
@@ -96,6 +98,8 @@ class Questions:
             return {"key": f"why-{entry['id']}", "kind": "why", "memory": entry["id"],
                     "text": f"You told me: “{entry['text'].rstrip('.')}”. What was the main reason?"}
         past = set(self._past())
+        if self.traits and (guess := self.traits.to_ask(past)):
+            return guess
         private = {m["id"] for m in self.memory.all() if m["private"]}
         things = [t for t in self.memory.map.things() if t["kind"] in ABOUT and len(t["notes"]) == 1 and f"thing-{t['id']}" not in past
                   and not private & set(t["notes"]) and not looks_private(t["name"])]
@@ -134,6 +138,9 @@ class Questions:
             self.diary.write(now["memory"], now["kind"], text)
             self.store.log("remember", "done", {})
             told = "It’s in your decision diary. I’ll bring it up when you face something like it."
+        elif now["kind"] == "trait":
+            told = self.traits.answered(now["trait"], text)
+            self._done(now["key"])
         else:
             self.memory.add(f"{now['about']}: {text.rstrip('.')}.", "fact", "You answered my question")
             self.store.log("remember", "done", {})

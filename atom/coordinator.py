@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 from datetime import date, datetime
 from types import SimpleNamespace
 
-from . import abilities, discuss, plan, review
+from . import abilities, discuss, plan, review, traits
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, GPTBrain, LocalBrain, Turn
 from .decisions import Decisions
 from .gate import Gate, Result
@@ -178,7 +178,8 @@ class Coordinator:
         self.portrait = Portrait(store, self.memory, self.local, settings)
         self.promises = Promises(store, self.memory)
         self.decisions = self.memory.diary = Decisions(self.memory)
-        self.questions = Questions(store, self.memory, self.decisions, settings)
+        self.traits = traits.Traits(store, self.decisions, self.gate, self.local)
+        self.questions = Questions(store, self.memory, self.decisions, settings, self.traits)
         self.recall = Recall(store, self.memory, self.decisions, self.local)
         self.learn = Learn(store, self.memory, self.gate, self.local)
         self.learn.notice = Notice(store, self.gate, self.local, self.promises, self.decisions)
@@ -203,11 +204,12 @@ class Coordinator:
             await asyncio.wait(set(self.jobs))
 
     async def sort_memories(self) -> None:
-        """Puts new notes on the map, then writes the summary of the owner again if it changed. The owner always goes first."""
+        """Puts new notes on the map, writes the summary of the owner again if it changed, then reads new choices. The owner always goes first."""
         def busy():
             return bool(self.jobs) or self.store.stopped
         await self.map.catch_up(busy)
         await self.portrait.catch_up(busy)
+        await self.traits.catch_up(busy)
 
     def stop(self) -> None:
         self.store.set_stopped(True)
@@ -318,6 +320,12 @@ class Coordinator:
         if (topic := self.recall.asked(text)) is not None:
             async for event in self._where_was_i(run, topic, began, ack_ms):
                 yield event
+            return
+        if traits.ASKED.fullmatch(text.strip()):
+            said = self.traits.told()
+            yield {"type": "text", "text": said}
+            self.store.set_task(task, "done")
+            self.store.add_message("atom", said, True, "atom", task, ack_ms)  # guesses stay on this Mac
             return
         if call := self._plain(text):
             async for event in self._without_ai(run, call):
@@ -642,6 +650,8 @@ class Coordinator:
         if earlier := not run.research and self.decisions.near(run.text, brain.cloud):
             history[-1]["content"] += ("\n\n(The owner decided this before. If it is about the same kind of choice, remind them of it in one short sentence, with how it turned out if "
                                        "that is given, and never guess how it turned out. Otherwise leave it out. Don't mention this note. " + " ".join(f"[{e}]" for e in earlier) + ")")
+        if not run.research:
+            history[-1]["content"] += self.traits.beside(run.text, brain.cloud)
         if name := self._named_file(run.text):
             event, answer, _, sensitive = await self._use_tool(Call("own", "read_file", {"name": name}), run, brain)
             if event["status"] == "done":
