@@ -12,8 +12,9 @@ from ..tools import ToolError
 from ..watch import Watch
 from .channels import Channels
 from .diary import Diary
+from .drive import Drive
 from .flows import Flows
-from .google import Google
+from .google import OFFERED, SIDES, Google
 from .mail import Mail
 
 
@@ -23,7 +24,8 @@ class Links:
         self.google = Google(settings, keys, hosts)
         self.mail, self.diary, self.channels = Mail(self.google), Diary(self.google), Channels(self.google)
         self.flows = Flows(settings, keys)
-        self.all = [self.mail, self.diary, self.channels, self.flows]
+        self.drive = Drive(self.google)
+        self.all = [self.mail, self.diary, self.drive, self.channels, self.flows]
 
     def attach(self, atom, ears: Ears) -> None:
         self.atom = atom
@@ -39,7 +41,7 @@ class Links:
         note = self.atom.store.note
         return {
             "google": {"files": self.google.files(), "accounts": self.settings["google"]["accounts"],
-                       "leave_out": self.settings["mail"]["leave_out"], "practice": self.inbox.practice()},
+                       "leave_out": self.settings["mail"]["leave_out"], "practice": self.inbox.practice(), "folders": self.settings["drive"]["folders"]},
             "n8n": {"on": self.flows.ready, "url": self.settings["n8n"]["url"], "admin": bool(self.keys.get("n8n-admin-url"))},
             "telegram": {"on": self.phone.ready, "bot": self.settings["telegram"]["bot"], "link": self.phone.link},
             "tablet": self.tablets.state(),
@@ -56,12 +58,21 @@ class Links:
         if what == "google-file":
             self.google.set_client(text("file"))
         elif what == "google":
-            if text("kind") not in ("mail", "mail-calendar", "youtube"):
+            if text("kind") not in (*OFFERED, "youtube"):
                 raise ToolError("I don't know that kind of account.")
-            return {"open": self.google.begin(text("kind"), text("file"), back)}
+            if text("kind") != "youtube" and text("side") not in SIDES:
+                raise ToolError("Say first whether this account is Personal or Business.")
+            return {"open": self.google.begin(text("kind"), text("file"), back, text("side"))}
+        elif what == "google-side":
+            self.google.set_side(text("id"), text("side"))
         elif what == "google-off":
             self.google.sign_out(text("id"))
             self.inbox.forget(text("id"))
+            self.drive.remove(account=text("id"))
+        elif what == "drive-add":
+            self.drive.add(text("link"))
+        elif what == "drive-remove":
+            self.drive.remove(text("id"))
         elif what == "leave-out":
             self.settings.update({"mail": {"leave_out": [w.strip().lower().lstrip("@") for w in re.split(r"[\s,;]+", text("text")) if w.strip()]}})
             self.inbox.forget()

@@ -17,6 +17,7 @@ ASKED = re.compile(
 OPENS = {
     "Gmail": "show which emails seem to need you, and which I’m not sure about. I only read",
     "Google Calendar": "see your day and spot clashes",
+    "Google Drive": "find and read Docs, Sheets and Slides, in the folders you pick",
     "YouTube": "tell you how every channel is doing and which videos went out",
     "n8n": "watch your workflows and tell you what broke, where and how to fix it",
     "Telegram": "reach you on your phone with reminders, and take voice notes",

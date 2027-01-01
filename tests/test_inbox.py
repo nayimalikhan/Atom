@@ -9,7 +9,7 @@ import pytest
 
 from atom.app import build_app
 from atom.links import Links
-from atom.links.google import SCOPES
+from atom.links.google import OFFERED, SCOPES
 from atom.privacy import stays_shut
 from atom.tools import ToolError
 from tests.fake_services import FakeGoogle, FakeN8n
@@ -58,7 +58,7 @@ def opened(web, one):
 # Reading only, from Google's side and from Atom's
 
 def test_the_sign_in_atom_offers_can_only_read():
-    for kind in ("mail", "mail-calendar", "youtube"):
+    for kind in (*OFFERED, "youtube"):
         assert all(s.endswith("readonly") for s in SCOPES[kind])
 
 
@@ -103,7 +103,7 @@ def test_a_money_email_is_never_opened_and_no_ai_hears_its_subject(links, web, a
     assert sorted(names(seen["shut"])) == ["HDFC Bank", "Sam"] and not opened(web, "a1")
     assert not any("subject" in r for r in seen["shut"])
     for query in ("needs me", "in:inbox"):
-        said = atom.gate.request("find_email", {"query": query}).text
+        said = atom.gate.request("find_email", {"query": query, "account": ""}).text
         assert "5,000" not in said and "HDFC" not in said and "signing in" in said
     for one in ("a1", "a2"):
         result = atom.gate.request("read_email", {"id": f"{ME}/{one}"})
@@ -245,6 +245,84 @@ def test_the_home_screen_shows_it_and_takes_the_owners_word(links, web, atom):
         assert names(after["mail"]["needs"]) == ["Ravi"] and "One email seems to need you." in after["brief"]
         assert client.post("/api/mail", json={"id": "nope", "needs": True}).status_code == 400
     assert web.mail["a1"]["labelIds"] == ["INBOX", "UNREAD"]
+
+
+# Personal and Business, side by side
+
+def test_personal_and_business_stay_apart(links, web, atom):
+    with pytest.raises(ToolError, match="Personal or Business"):
+        links.change("google", {"kind": "mail", "file": "id"}, "http://x")
+    sign_in(links.google, web, "mail-calendar", "Personal")
+    web.who = "studio@example.com"
+    sign_in(links.google, web, "mail-calendar", "Business")
+    web.add_mail("a1", "Sana <sana@x.com>", "Dinner", "Are you free?")
+    links.google.accounts("mail")
+    seen = piles(links)  # the stand-in gives both mailboxes the same email
+    assert [r["side"] for r in seen["needs"] + seen["unsure"]] == ["Personal", "Business"]
+    for query in ("needs me", "in:inbox"):
+        said = atom.gate.request("find_email", {"query": query, "account": "business"}).text
+        assert "Account: Business" in said and "Account: Personal" not in said
+        assert atom.gate.request("find_email", {"query": query, "account": "personal and business"}).text.count("Account: ") == 2
+    links.change("google-side", {"id": ME, "side": "Business"}, "")
+    assert [a["side"] for a in links.google.accounts("mail")] == ["Business", "Business"]
+
+
+def test_an_event_says_whose_calendar_it_is_in(links, web, atom):
+    sign_in(links.google, web, "mail-calendar", "Personal")
+    atom.refresh_tools()
+    for one, who in (("e1", "sana@x.com"), ("e2", "boss@bigcorp.com")):
+        web.events[one] = {"id": one, "iCalUID": one, "summary": f"Meet {one}", "organizer": {"email": who},
+                           "start": {"dateTime": "2027-01-02T10:00:00+00:00"}, "end": {"dateTime": "2027-01-02T11:00:00+00:00"}}
+    links.change("leave-out", {"text": "bigcorp.com"}, "")
+    ask = {"first_day": "2027-01-02", "last_day": "", "account": ""}
+    said = atom.gate.request("see_calendar", ask).text
+    assert "Meet e1 [Personal]" in said.replace(", with", "") and "e2" not in said
+    assert "Meet" not in atom.gate.request("see_calendar", {**ask, "account": "business"}).text
+
+
+# Drive
+
+@pytest.fixture
+def drive(links, web, atom):
+    sign_in(links.google, web, "mail-drive", "Personal")
+    web.add_file("folder-scripts", "Scripts", "root", kind="folder")
+    web.add_file("folder-inside", "2027", "folder-scripts", kind="folder")
+    web.add_file("folder-taxes", "Taxes", "folder-scripts", kind="folder")
+    web.add_file("d1", "Mars script", "folder-inside", "Mars is red.")
+    web.add_file("d2", "Diary", "root", "Secret thoughts")
+    web.add_file("d3", "Passwords_list", "folder-scripts", "x")
+    web.add_file("d4", "Notes", "folder-scripts", "My bank account number is 12345")
+    web.add_file("d5", "Roadmap", "folder-scripts", "Plans", owner="boss@bigcorp.com")
+    web.add_file("d6", "Return", "folder-taxes", "x")
+    web.add_file("s1", "Video plan", "folder-scripts", kind="spreadsheet")
+    links.change("leave-out", {"text": "bigcorp.com"}, "")
+    return links
+
+
+def test_drive_opens_nothing_until_a_folder_is_picked(drive, web, atom):
+    assert not drive.drive.ready and "find_in_drive" not in {t.name for t in atom._offered()}
+    drive.change("drive-add", {"link": "https://drive.google.com/drive/folders/folder-scripts?usp=sharing"}, "")
+    assert drive.drive.ready and [f["name"] for f in drive.state()["google"]["folders"]] == ["Scripts"]
+    for bad in ("https://drive.google.com/drive/my-drive", "https://drive.google.com/drive/folders/folder-taxes"):
+        with pytest.raises(ToolError):
+            drive.change("drive-add", {"link": bad}, "")
+    drive.change("google-off", {"id": ME}, "")
+    assert drive.settings["drive"]["folders"] == []
+
+
+def test_drive_shows_and_reads_only_what_it_may(drive, web, atom):
+    drive.change("drive-add", {"link": "https://drive.google.com/drive/folders/folder-scripts"}, "")
+    atom.refresh_tools()
+    said = atom.gate.request("find_in_drive", {"words": "it's", "account": ""}).text
+    assert "Mars script" in said and "Video plan" in said and "1 more about money" in said
+    assert not any(w in said for w in ("Diary", "Passwords_list", "Roadmap", "Return"))
+
+    def read(one):
+        return atom.gate.request("read_drive_file", {"id": f"{ME}/{one}"})
+    web.opened.clear()
+    assert "Mars is red." in read("d1").text and "Mars | 7" in read("s1").text
+    assert [read(one).status for one in ("d2", "d3", "d4", "d5", "d6", "../about")] == ["failed"] * 6
+    assert web.opened == ["d1", "d4"] and "12345" not in read("d4").text
 
 
 # n8n
