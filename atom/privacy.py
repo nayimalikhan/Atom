@@ -24,6 +24,23 @@ _PRIVATE = re.compile(
     """,
     re.VERBOSE | re.IGNORECASE,
 )
+# Email that stays shut: money, and anything that opens an account. Judged by who sent it and its subject.
+_SHUT = re.compile(
+    r"""
+    \b\w*bank\w*\b | \b(?:paypal|razorpay|stripe|paytm|phonepe|gpay|google\ pay|zerodha|groww|upstox|visa|mastercard|amex|amazon\ pay)\b
+    | \b(?:e-?)?statements?\b(?!\ of\ work) | \b(?:credit|debit)\ card\b | \bcard\ ending\b | \b(?:net\ ?banking|upi|iban|ifsc|neft|rtgs|imps|cvv|cibil)\b
+    | \b(?:invoices?|payments?|receipts?|transactions?|refunds?|billing|your\ bill|balance|loan|emi|salary|pay\ ?slips?|wire\ transfer|withdrawals?|deposits?)\b
+    | \b(?:tax|itr|form\ 16|gst|demat|mutual\ funds?|investments?|dividends?|insurance)\b | \b(?:debited|credited)\b
+    | \b(?:otp|pin|pass(?:word|code|key)s?|api\ key|access\ token|one-time|two-factor|2fa)\b
+    | \b(?:verification|security|login|log-in|sign-in|access|confirmation|recovery|backup)\ (?:codes?|link)\b | \bverify\ your\b | \breset\ your\b
+    """, re.VERBOSE | re.IGNORECASE)
+# Signs inside an ordinary-looking email. Merely mentioning an invoice doesn't shut it.
+_SHUT_INSIDE = re.compile(
+    r"""
+    \b(?:account|a/c)\ (?:number|no\b|ending|balance) | \b(?:available|outstanding|closing)\ balance\b | \b(?:debited|credited)\b
+    | \bifsc\b | \biban\b | \bcvv\b | \bcard\ (?:number|ending) | \bbank\ (?:statement|details|account) | \bupi\ (?:id|pin|ref)
+    | \b(?:otp|one-time\ (?:code|password|pin)|(?:verification|security|login|sign-in)\ code)\b
+    """, re.VERBOSE | re.IGNORECASE)
 _CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 _SECRETS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL),
@@ -42,6 +59,12 @@ def _is_card(match: re.Match) -> bool:
 
 def looks_private(text: str) -> bool:
     return REMOVED in text or HIDDEN in text or any(p.search(text) for p in _SECRETS) or bool(_PRIVATE.search(text.replace("_", " "))) or any(_is_card(m) for m in _CARD.finditer(text))
+
+
+def stays_shut(about: str, inside: str = "") -> bool:
+    """Is this email about money or a way into an account? `about` is the sender and the subject."""
+    return bool(_SHUT.search(about.replace("_", " ")) or _SHUT_INSIDE.search(inside)) or any(p.search(about + " " + inside) for p in _SECRETS) \
+        or any(_is_card(m) for m in _CARD.finditer(inside))
 
 
 def hide_secrets(text: str) -> str:

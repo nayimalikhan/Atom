@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..privacy import hide_secrets
 from ..settings import Settings
 from ..tools import BETWEEN, Tool, ToolError, Unsure
 
@@ -30,9 +31,21 @@ class Flows:
         if parts.scheme != "https" and parts.hostname not in ("127.0.0.1", "localhost"):
             raise ToolError("The n8n address must start with https://.")
         base = f"{parts.scheme}://{parts.netloc}"
-        self._call("/workflows", {"limit": 1}, base, key.strip())
+        for path in ("/workflows", "/executions"):
+            self._call(path, {"limit": 1}, base, key.strip())
+        if self._can_more(base, key.strip()):
+            raise ToolError("That key can do more than read your workflows and their runs, so I haven't kept it. In n8n, make one with only "
+                            "these permissions: workflow:list, execution:list and execution:read.")
         self.keys.set(key.strip(), "n8n-key")
         self.settings.update({"n8n": {"url": base}})
+
+    def _can_more(self, base: str, key: str) -> bool:
+        """A key made for everything also opens the list of tags, which Atom never needs. Looking is harmless."""
+        try:
+            self._call("/tags", {"limit": 1}, base, key)
+        except ToolError:
+            return False
+        return True
 
     def disconnect(self) -> None:
         self.keys.drop("n8n-key")
@@ -79,7 +92,7 @@ class Flows:
                 step, error = name, error or tries[-1]["error"]
         node = error.get("node")
         return {"step": (node.get("name") if isinstance(node, dict) else node) or step or "an unknown step",
-                "why": error.get("message") or "n8n gave no reason", "more": error.get("description") or "",
+                "why": hide_secrets(error.get("message") or "n8n gave no reason"), "more": hide_secrets(error.get("description") or ""),
                 "name": (run.get("workflowData") or {}).get("name", ""), "status": run.get("status", "")}
 
     def _see(self, args: dict) -> str:

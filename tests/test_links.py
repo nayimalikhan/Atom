@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from atom.coordinator import Coordinator
+from atom.inbox import Inbox
 from atom.links.channels import Channels
 from atom.links.diary import Diary
 from atom.links.flows import Flows
@@ -31,7 +32,7 @@ def google(settings, keys, web):
     return Google(settings, keys, web.hosts)
 
 
-def sign_in(google, web, kind="mail"):
+def sign_in(google, web, kind="mail-full"):
     google.set_client(FILE)
     web.scopes = " ".join(SCOPES[kind])
     asked = parse_qs(urlsplit(google.begin(kind, "id", "http://127.0.0.1:8765/google/done")).query)
@@ -52,7 +53,10 @@ def flows(settings, keys):
 def linked(settings, store, ai, keys, google, web):
     sign_in(google, web)
     settings.update({"local": {"url": ai.base + "/v1"}})
-    return Coordinator(settings, store, keys, claude_url=ai.base, connections=[Mail(google), Diary(google), Channels(google)])
+    mail = Mail(google)
+    atom = Coordinator(settings, store, keys, claude_url=ai.base, connections=[mail, Diary(google), Channels(google)])
+    mail.inbox = Inbox(mail, store, atom.local)
+    return atom
 
 
 def do(atom, name, **args):
@@ -83,7 +87,7 @@ def test_a_sign_in_that_atom_did_not_start_is_refused(google, web):
 def test_missing_permissions_are_explained(google, web):
     google.set_client(FILE)
     asked = parse_qs(urlsplit(google.begin("mail", "id", "http://x")).query)
-    web.scopes = SCOPES["mail"][0]
+    web.scopes = "openid"
     with pytest.raises(ToolError, match="tick all the boxes"):
         google.finish(asked["state"][0], "code")
 

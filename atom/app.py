@@ -315,7 +315,8 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
                 raise ToolError("Google says you didn't allow it, so nothing was connected.")
             account = await asyncio.to_thread(links.google.finish, request.query_params.get("state", ""), request.query_params.get("code", ""))
             atom.refresh_tools()
-            title, text = "Connected", f"Atom can now use {account['name']}."
+            links.watch.look_again("mail")
+            title, text = "Connected", f"Atom can now read {account['name']}. It can’t send or change anything there."
         except (ToolError, KeyringError) as e:
             title, text = "Not connected", str(e)
         return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>Atom</title><link rel="stylesheet" href="/page.css">'
@@ -409,6 +410,12 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("Keep that answer under 400 letters, or tell me in the chat.")
         return JSONResponse({"text": atom.questions.answer(key, text, links.watch.day)})
 
+    async def mail(request: Request):
+        """The owner says whether an email needs them. It only moves it between Atom's own piles."""
+        data = await body(request)
+        links.inbox.put(str(data.get("id", "")), data.get("needs") is True)
+        return JSONResponse({"ok": True})
+
     async def refused(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, 400)
 
@@ -420,7 +427,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "step-in": step_in, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
-                "hello": hello, "connect": connect, "memory": memory, "question": question, "hear": hear, "listen": listen, "get-speech": get_speech,
+                "hello": hello, "connect": connect, "memory": memory, "question": question, "mail": mail, "hear": hear, "listen": listen, "get-speech": get_speech,
             }.items()],
         ],
         exception_handlers={Refused: refused, EarsError: refused, ToolError: refused, SettingsError: refused},

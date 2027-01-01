@@ -17,11 +17,15 @@ import httpx
 from ..settings import Settings
 from ..tools import ToolError, Unsure
 
+LISTS = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 SCOPES = {
-    "mail": ["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar.events",
-             "https://www.googleapis.com/auth/calendar.calendarlist.readonly"],
+    # For now Settings offers only the reading ones, so Google itself refuses anything that sends or changes.
+    "mail": ["https://www.googleapis.com/auth/gmail.readonly"],
+    "mail-calendar": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events.readonly", LISTS],
+    "mail-full": ["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar.events", LISTS],
     "youtube": ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"],
 }
+OPENS = {"mail": ["mail"], "mail-calendar": ["mail", "calendar"], "mail-full": ["mail", "calendar", "write"], "youtube": []}
 HOSTS = {
     "signin": "https://accounts.google.com/o/oauth2/v2/auth", "token": "https://oauth2.googleapis.com/token",
     "gmail": "https://gmail.googleapis.com/gmail/v1/users/me", "calendar": "https://www.googleapis.com/calendar/v3",
@@ -38,8 +42,8 @@ class Google:
         self.http = httpx.Client(timeout=httpx.Timeout(30, connect=8), limits=httpx.Limits(max_connections=8))
 
     # Which accounts are signed in
-    def accounts(self, kind: str) -> list[dict]:
-        return [a for a in self.settings["google"]["accounts"] if a["kind"] == kind]
+    def accounts(self, kind: str, can: str = "") -> list[dict]:
+        return [a for a in self.settings["google"]["accounts"] if a["kind"] == kind and (not can or can in a.get("can", []))]
 
     def account(self, account_id: str) -> dict:
         for account in self.settings["google"]["accounts"]:
@@ -98,7 +102,7 @@ class Google:
         temporary = "new-" + secrets.token_hex(4)
         self._passes[temporary] = (given["access_token"], time.time() + given.get("expires_in", 3600) - 60)
         try:
-            if asked["kind"] == "mail":
+            if asked["kind"] != "youtube":
                 name = self.call(temporary, "GET", "gmail", "/profile")["emailAddress"]
                 account = {"id": name.lower(), "kind": "mail", "name": name}
             else:
@@ -109,7 +113,7 @@ class Google:
                 account = {"id": channel["id"], "kind": "youtube", "name": channel["snippet"]["title"]}
         finally:
             self._passes.pop(temporary, None)
-        account["client"] = client["id"]
+        account |= {"client": client["id"], "can": OPENS[asked["kind"]]}
         self.keys.set(given["refresh_token"], f"google:{account['id']}")
         others = [a for a in self.settings["google"]["accounts"] if a["id"] != account["id"]]
         self.settings.update({"google": {"accounts": [*others, account]}})
@@ -160,6 +164,8 @@ class Google:
             return given["access_token"]
 
     def call(self, account_id: str, method: str, service: str, path: str, params=None, body=None) -> dict:
+        if method != "GET" and "write" not in self.account(account_id).get("can", []):
+            raise ToolError("This account is connected for reading only, so I can't change or send anything there.")
         for attempt in range(2):
             token = self._pass(account_id, fresh=attempt > 0)
             try:

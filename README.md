@@ -36,6 +36,7 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 | Delete a file | Asks first, and needs the words "Yes, I confirm". A copy is kept. |
 | Remember a fact, add to your list | Goes ahead, then tells you |
 | Read email, calendar, YouTube and n8n | Goes ahead |
+| Open email about money, passwords or sign-in codes | Never |
 | Send an email, invite, move or answer an event | Asks first |
 | Email someone new, cancel an event | Asks first, and needs "Yes, I confirm" |
 | Payments, banking, passwords, security settings | Never |
@@ -60,6 +61,13 @@ Connections, memory, reports and backups are in Settings and behind the bookmark
 
 To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom`, and the conversation and settings in `~/Library/Application Support/Atom`.
 
+## Connect email and n8n, for reading only
+
+- **Google.** In Settings, Google, open Google's setup page while signed in to the account Atom should read. Create the desktop app there, download the JSON file, choose it in Atom and press "Add a mailbox". Do this once for each Google account. Atom asks Google only for reading, so Google refuses anything else.
+- **n8n.** Make an API key with only `workflow:list`, `execution:list` and `execution:read`, and paste it in Settings, n8n.
+
+The home screen then shows email that seems to need you, a "not sure" list, and how much was set aside. Only the AI on your Mac helps sort it. Atom also guesses what you will do with each email, and checks itself two days later. It keeps no words from your email for this.
+
 ## Use it on an Android tablet
 
 The app in `android/` shows Atom's own window from the Mac, over your own Wi-Fi. The Mac does all the work and has to be awake. It needs Android 10 or later.
@@ -74,6 +82,9 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 ## Known limits
 
 - The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
+- Email sorting reads the last 7 days of the inbox, at most 50 emails in each mailbox. Email about money or signing in is spotted by fixed words, so some will slip through and some harmless ones stay closed.
+- If you ask about your email while Claude or GPT is helping, they may see the emails that don't look private. Tick "Keep on this Mac" to prevent that.
+- Atom turns away an n8n key that can also read tags, a sign that it can do everything. It can't see every permission a key has.
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
 - While GPT searches the web, it can't use your connected accounts or your saved memories, but it does see the message and the recent chat.
 - Promises and decisions are found by common English wording, then checked by the AI on the Mac. It will miss some, and may list one you didn't mean. You can change or remove any of them.
@@ -112,6 +123,7 @@ uv run ruff check .
 | `atom/plan.py` | Plans by the AI on this Mac |
 | `atom/night.py` | The night shift |
 | `atom/links/` | Google, YouTube and n8n |
+| `atom/inbox.py` | Which email needs you, and how well Atom guesses |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
 | `atom/backup.py` | Backups |
 | `atom/tablet.py` | The door for a paired tablet |
