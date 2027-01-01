@@ -20,13 +20,15 @@ For each line give kind:
 - neither: talk about this chat, a wish, a guess, a feeling, a story about the past, somebody else's job, or a job for the assistant
 Also give named: the same words again, but with "it", "them", "that" or "the second one" replaced by what it stands for in the earlier lines. Change nothing else."""
 TURNED = """A person, called the owner, once decided something and said what would change their mind. Now they said something new. Reply with JSON only.
-In a turning point, "it" stands for the thing that was decided on. For each numbered decision give:
-- meant: the thing the turning point is about, by its name. about: the thing the new message is about, by its name. same: "yes" only if these two are the same thing
-- state: has that turning point really happened?
-  happened: the new message plainly says that it is true now
-  not: it is about something else, or says it has not happened, or it is only a plan, a wish, a worry, a question or a maybe
-If you are not sure, say not.
-Example: "Decided: I will keep the red bike. Would change their mind if: it breaks. The owner now says: The washing machine broke." gives {"1": {"meant": "the red bike", "about": "the washing machine", "same": "no", "state": "not"}}"""
+For each numbered decision, say if that turning point has really happened:
+- happened: the new message plainly says that it is true now
+- not: it is about something else, or says it has not happened, or it is only a plan, a wish, a worry, a question or a maybe
+If you are not sure, say not."""
+SAME = """Two sentences. Do they speak of the same thing, or of two different things? Reply with JSON only.
+- same: both are about the same thing, even if one names it in other words or more closely
+- different: what happened in the second sentence happened to another thing, person or place
+Example: "I will keep the red bike, unless it breaks." and "The washing machine broke." gives {"things": "different"}
+Example: "I will keep the red bike, unless it breaks." and "The bike's chain broke today." gives {"things": "same"}"""
 MAYBE = re.compile(r"\b(?:if|unless|whether|might|maybe|perhaps|would|could|hope|hopefully|wish|imagine|suppose)\b", re.IGNORECASE)
 LAST = 2 * 86_400  # what was said longer ago is no longer followed up
 
@@ -103,12 +105,14 @@ class Notice:
             return []
         if not await self.local.find():
             raise BrainError("The AI on this Mac isn't running.")
-        row = {"type": "object", "additionalProperties": False, "required": ["meant", "about", "same", "state"], "properties": {
-            "meant": {"type": "string"}, "about": {"type": "string"}, "same": {"type": "string", "enum": ["yes", "no"]}, "state": {"type": "string", "enum": ["happened", "not"]}}}
+        row = {"type": "string", "enum": ["happened", "not"]}
         shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in near], "properties": {str(n): row for n in near}}
         asked = "\n".join(f"{n}. Decided: {d['text']} Would change their mind if: {d['flip']}" for n, d in near.items()) + f"\n\nThe owner now says: {plain}"
-        said = await answer(self.local, TURNED, asked, shape, 30 + 70 * len(near), busy)
-        return [d for n, d in near.items() if isinstance(a := said.get(str(n)), dict) and a.get("same") == "yes" and a.get("state") == "happened"]
+        said = await answer(self.local, TURNED, asked, shape, 20 + 15 * len(near), busy)
+        # Asked apart, because the small AI gets both wrong when it has to think of them at once.
+        one = {"type": "object", "additionalProperties": False, "required": ["things"], "properties": {"things": {"type": "string", "enum": ["same", "different"]}}}
+        return [d for n, d in near.items() if said.get(str(n)) == "happened" and
+                (await answer(self.local, SAME, f"1. {d['text'].rstrip('.')}, unless {d['flip'].rstrip('.')}.\n2. {plain}", one, 20, busy)).get("things") == "same"]
 
     async def _ask(self, earlier: str, whole: str, lines: dict[int, str], busy) -> dict[int, tuple[str, str]]:
         if not await self.local.find():
@@ -125,7 +129,7 @@ async def answer(local, system: str, text: str, shape: dict, longest: int, busy=
     """One small JSON answer from the AI on this Mac, or nothing if it makes no sense."""
     session, out = await local.start(system, [{"role": "user", "content": text}], []), ""
     session.longest = longest
-    session.extras = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, **session.extras}
+    session.extras = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, **session.extras, "temperature": 0}  # the same question gets the same answer
     async for piece in session.step():
         if busy():
             raise InterruptedError

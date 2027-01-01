@@ -293,8 +293,9 @@ def test_the_question_can_be_switched_off_and_stops_with_atom(atom, settings, st
 
 
 # What would change your mind?
-def turned(*verdicts, same="yes"):
-    return json.dumps({str(n): {"meant": "CapCut", "about": "CapCut", "same": same, "state": v} for n, v in enumerate(verdicts, 1)})
+def turned(*verdicts, things="same"):
+    """What the AI says: whether it happened, then for each that did, whether it is about the same thing."""
+    return [json.dumps({str(n): v for n, v in enumerate(verdicts, 1)}), *[json.dumps({"things": things}) for v in verdicts if v == "happened"]]
 
 
 @pytest.mark.parametrize(("text", "why", "flip"), [
@@ -315,12 +316,12 @@ def test_a_decision_comes_up_once_when_its_turning_point_has_come(atom, ai):
     for harmless in ("Is CapCut crashing for everyone?", "It might start crashing one day.", "I love football."):
         notice(atom, ai, harmless)
         assert not any("turning point" in json.dumps(r) for r in ai.requests)
-    notice(atom, ai, "My old phone keeps crashing.", turned("happened", same="no"))
+    notice(atom, ai, "My old phone keeps crashing.", *turned("happened", things="different"))
     assert not any("still stand" in m["text"] for m in atom.store.messages())
-    notice(atom, ai, "CapCut crashed on me twice today.", turned("happened"))
+    notice(atom, ai, "CapCut crashed on me twice today.", *turned("happened"))
     told = [m["text"] for m in atom.store.messages() if "still stand" in m["text"]]
     assert len(told) == 1 and "it starts crashing" in told[0]
-    notice(atom, ai, "It crashed again.", turned("happened"))
+    notice(atom, ai, "It crashed again.", *turned("happened"))
     assert sum("still stand" in m["text"] for m in atom.store.messages()) == 1
     atom.decisions.write(entry["id"], "flip", "it crashes every day")  # a new turning point counts afresh
     assert atom.decisions.touched("It crashed again.")
@@ -330,7 +331,7 @@ def test_a_private_decision_is_reopened_privately(atom, ai):
     entry = decide(atom, "I decided to edit in CapCut.")
     atom.decisions.write(entry["id"], "flip", "it starts crashing")
     atom.memory.db.execute("UPDATE memories SET private=1")
-    notice(atom, ai, "CapCut crashed on me twice today.", turned("happened"))
+    notice(atom, ai, "CapCut crashed on me twice today.", *turned("happened"))
     assert next(m for m in atom.store.messages() if "still stand" in m["text"])["private"]
 
 

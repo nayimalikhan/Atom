@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from atom import notice
 from atom.coordinator import Coordinator
 from atom.settings import Settings
 from atom.store import Store
@@ -35,6 +36,12 @@ LINES = [
 ]
 
 async def main():
+    asked, heard = notice.answer, []
+
+    async def listen(*a, **k):
+        heard.append(await asked(*a, **k))
+        return heard[-1]
+    notice.answer = listen
     good, wrong, began = 0, 0, time.time()
     for decision, flip, line, want in LINES:
         with tempfile.TemporaryDirectory() as tmp:
@@ -44,8 +51,10 @@ async def main():
             a.decisions.write(entry["id"], "flip", flip)
             a.store.add_message("user", line); a.store.add_message("atom", "Okay.", False, "local")
             await a.learn.catch_up()
+            said = [" ".join(map(str, h.values())) for h in heard if "things" in h or set(h.values()) <= {"happened", "not"}]
+            heard.clear()
             got = any("still stand" in m["text"] for m in a.store.messages())
             good += got == want; wrong += got and not want
-            print("ok   " if got == want else "WRONG" if got else "MISS ", "|", flip, "|", line, flush=True)
+            print("ok   " if got == want else "WRONG" if got else "MISS ", "|", flip, "|", line, "|", ", ".join(said) or "not asked", flush=True)
     print(f"{good} of {len(LINES)} right, {wrong} brought up wrongly (that matters more than a miss), {time.time() - began:.0f} seconds")
 asyncio.run(main())
