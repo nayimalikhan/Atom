@@ -1,4 +1,4 @@
-"""After each message, notices a promise or a decision the owner made in passing.
+"""After each message, notices a promise or a decision the owner made in passing, and when an old decision should be looked at again.
 
 Code finds the lines that could be one, so most messages cost nothing. The AI on this Mac only says which they are, and
 what "it" or "them" stands for. Its words count only if the owner or Atom really used them.
@@ -19,6 +19,12 @@ For each line give kind:
 - decision: the owner has made up their mind between ways to go in their life or work
 - neither: talk about this chat, a wish, a guess, a feeling, a story about the past, somebody else's job, or a job for the assistant
 Also give named: the same words again, but with "it", "them", "that" or "the second one" replaced by what it stands for in the earlier lines. Change nothing else."""
+TURNED = """A person, called the owner, once decided something and said what would change their mind. Now they said something new. Reply with JSON only.
+For each numbered decision, say if that turning point has really happened:
+- happened: the new message plainly says that it is true now
+- not: it is about something else, or says it has not happened, or it is only a plan, a wish, a worry, a question or a maybe
+If you are not sure, say not."""
+MAYBE = re.compile(r"\b(?:if|unless|whether|might|maybe|perhaps|would|could|hope|hopefully|wish|imagine|suppose)\b", re.IGNORECASE)
 LAST = 2 * 86_400  # what was said longer ago is no longer followed up
 
 
@@ -53,6 +59,7 @@ class Notice:
             return set()
         found = self._candidates(message) if time.time() - message["at"] < LAST else {}
         said, done = [], set()
+        reopened = await self._turned(message, busy) if time.time() - message["at"] < LAST else []
         if found:
             earlier = "\n".join(f"{'Owner' if m['role'] == 'user' else 'Assistant'}: {m['text'][:400]}"
                                 for m in self.store.messages_before(message["id"], 6) if m["role"] in ("user", "atom") and message["at"] - m["at"] < 3_600)
@@ -67,6 +74,8 @@ class Notice:
                         said.append(f"In your decision diary: {entry['text']}")
                         if decisions.WHY.match(after):
                             done.add(after)
+                        if entry["flip"]:  # it is in the diary, so it isn't a fact as well
+                            done |= {p.strip(" -*•\t") for p in re.split(r"(?<=[.!?])\s+|\n+", message["text"]) if decisions.FLIP.match(p.strip()) and entry["flip"] in p}
                 elif kind == "promise" and promises.spot(line) and not listed and self._may("list.change"):
                     job = promises.spot(named) if named else ""
                     if promises.only_a_job(line):
@@ -74,9 +83,28 @@ class Notice:
                     if text := self.promises.keep(line, job, message):
                         said.append(f"I’ll hold you to it: {text}")
         self.store.note("noticed", str(message["id"]))
+        private = bool(message["private"]) or any(d["private"] for d in reopened)
+        said += [self.decisions.reopen(d) for d in reopened]
         if said:
-            self.store.add_message("kept", "\n".join(said) if len(said) == 1 else "\n".join("- " + s for s in said), bool(message["private"]))
+            self.store.add_message("kept", "\n".join(said) if len(said) == 1 else "\n".join("- " + s for s in said), private)
         return done
+
+    async def _turned(self, message: dict, busy) -> list[dict]:
+        """Decisions whose turning point this message says has come. Questions and maybes never count."""
+        text = message["text"]
+        if len(text) > 2_000 or PASTED.search(text) or REMOVED in text:
+            return []
+        plain = " ".join(p for p in re.split(r"(?<=[.!?])\s+|\n+", text) if not p.rstrip().endswith("?") and not MAYBE.search(p))
+        near = {n: d for n, d in enumerate(self.decisions.touched(plain), 1) if message["at"] > d["at"]}
+        if not near:
+            return []
+        if not await self.local.find():
+            raise BrainError("The AI on this Mac isn't running.")
+        row = {"type": "string", "enum": ["happened", "not"]}
+        shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in near], "properties": {str(n): row for n in near}}
+        asked = "\n".join(f"{n}. Decided: {d['text']} Would change their mind if: {d['flip']}" for n, d in near.items()) + f"\n\nThe owner now says: {plain}"
+        said = await answer(self.local, TURNED, asked, shape, 20 + 15 * len(near), busy)
+        return [d for n, d in near.items() if said.get(str(n)) == "happened"]
 
     async def _ask(self, earlier: str, whole: str, lines: dict[int, str], busy) -> dict[int, tuple[str, str]]:
         if not await self.local.find():
