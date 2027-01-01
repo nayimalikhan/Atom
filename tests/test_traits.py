@@ -187,3 +187,12 @@ def test_the_memory_screen_can_change_them(atom):
         assert "no longer there" in page.post("/api/memory", json={"what": "trait-yes", "key": "gone"}).json()["error"]
         seen = page.get("/api/map").json()["traits"]
     assert {t["text"] for t in seen["yes"]} == {"You pick the simple way over more features.", "You like calm colours."} and seen["guesses"] == []
+
+
+def test_a_plain_taste_is_not_a_way_to_choose(atom, ai):
+    atom.store.add_message("user", "I'd rather have tea.", False)
+    read(atom, ai, shows("feel")[0])
+    assert atom.traits._choices() == []
+    atom.store.add_message("user", "I'd rather go with what my gut says.", False)
+    read(atom, ai, *shows("feel"))
+    assert [c["side"] for c in atom.traits._choices()] == ["feel"]

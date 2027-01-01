@@ -235,7 +235,7 @@ class Discussion:
         yield {"type": "talk", "who": "goal", "text": self.goal, "good": self.good, "facts": self.facts, "target": self.target, "by": self.by, "limits": self.limits, "habits": self.habits}
         brief = "\n\n".join(part for part in (
             f"Goal: {self.goal}", f"A good answer: {self.good}" if self.good else "", f"Target: {self.target}" if self.target else "",
-            f"By: {self.by}" if self.by else "", f"Limits: {self.limits}" if self.limits else "", f"The owner's own words: {self.text[:2_000]}",
+            f"When: {self.by}" if self.by else "", f"Limits: {self.limits}" if self.limits else "", f"The owner's own words: {self.text[:2_000]}",
             f"The owner's answer when asked what matters: {self.answer[:2_000]}" if self.answer else "",
             f"Earlier in this talk:\n{self.background}" if self.background else "",
             "About the owner, where it matters: " + " ".join(self.facts) if self.facts else "",

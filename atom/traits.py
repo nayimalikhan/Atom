@@ -60,6 +60,7 @@ PICKS = re.compile(
     r"|\bmake (?:it|this|that|them) (?:(?:a (?:bit|little|lot)|much|even) )?(?:\w+er|more|less|simple|short|bold|plain)\b|\btoo (?:long|short|busy|complicated|complex|fancy|flashy|plain|simple|boring|much|many|slow|detailed|wordy|safe)\b"
     r"|\b(?:option|number|version) (?:one|two|three|[a-d1-4])\b|\bthe (?:first|second|third|last|simpler|shorter|longer|other|\w+er) (?:one|option|version)\b|\b(?:instead of|rather than)\b"
     r"|\bkeep (?:it|this|that|things) (?:simple|short|plain|small)\b|\bno need (?:for|to)\b|\bi don['’]t (?:want|need|like)\b|\b(?:skip|drop|leave out|get rid of) the\b|\blet['’]?s (?:just )?(?:start|try|do|use|ship|launch)\b", re.IGNORECASE)
+FEELS = re.compile(r"\b(?:feel\w*|felt|gut|instinct\w*|intuiti\w+|vibe)\b", re.IGNORECASE)
 ADVICE = re.compile(r"\b(?:recommend\w*|suggest\w*|advi[cs]e|ideas?|design\w*|help me|plan\w*|how should|what would you)\b", re.IGNORECASE)
 ASKED = re.compile(
     r"(?:(?:hey|hi|ok|okay|so|atom|please|can you|could you|tell me|and)[\s,.!]+)*(?:what (?:have you|did you|do you) (?:learn(?:ed|t)?|notic(?:e|ed)|know|figured out|think) (?:about|of) "
@@ -179,7 +180,7 @@ class Traits:
         context = (f"The assistant had said: {earlier[:900]}\n\n" if earlier else "") + f"The owner's choice: {line}"
         first = await answer(self.local, WHICH, context, _shape(went_for=None, shows=[*SIDES, "none"], area=["work", "life", "unclear"]), 120, busy)
         side, area = first.get("shows"), first.get("area")
-        if side not in SIDES:
+        if side not in SIDES or side == "feel" and not FEELS.search(line):  # liking tea is a taste, not a way to choose
             return "", ""
         pair = sorted((side, OTHER[side]))  # always the same order, so the first answer gives nothing away
         second = await answer(self.local, AGAIN, f"{context}\n\na: {SIDES[pair[0]][1]}\nb: {SIDES[pair[1]][1]}", _shape(fits=["a", "b", "neither"]), 30, busy)
