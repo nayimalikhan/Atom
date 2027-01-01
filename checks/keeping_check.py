@@ -204,9 +204,9 @@ class Keys:
 
 async def told(line: str) -> tuple[list[str], list[str]]:
     from atom.coordinator import Coordinator
-    from atom.sure import grade
     from atom.settings import Settings
     from atom.store import Store
+    from atom.sure import grade
     with tempfile.TemporaryDirectory() as tmp:
         s = Settings(Path(tmp) / "data", {"files": {"folder": tmp + "/Atom"}})
         a = Coordinator(s, Store(s.data_dir / "atom.db"), Keys())
