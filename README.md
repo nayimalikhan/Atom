@@ -14,12 +14,13 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It reminds you of that when you face something similar.
 - **One question a day.** On the home screen, never as an interruption, about something Atom doesn't know yet. Skip it, or switch it off in Settings.
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
-- **More than one brain.** A free model on the Mac handles small and private things. When you turn Claude on, it gets the bigger work, or anything you ask it for by name. Others can be added without changing the rest.
+- **More than one brain.** A free model on the Mac handles small and private things. Two paid ones are optional. Claude works outwards: building, coding and getting things done. GPT works inwards: your own life, creative direction and research on the web. Ask for either by name, and if one can't answer, the other takes over.
+- **They check each other.** On bigger work, the other AI gets only your request and the result, and gives at most four points. The one that did the work changes just those passages. If they still disagree, Atom asks you. Short answers, calls and private work skip this.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
-- **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
+- **You see it before a cloud AI does.** Text that looks private stays on the Mac. If Claude or GPT needs it, a card shows the exact words, who gets them and why. A yes covers that one time and is logged.
 - **No AI sees a password.** Passwords, keys and card numbers are blanked out before any AI, local or not, reads a file or an email.
 - **Checked results.** After every change, Atom looks at the real file. If an AI claims work it didn't do, Atom sends it back, then says so.
-- **A monthly spending limit.** The most a request could cost is set aside before it is sent. Claude stays off until you choose a limit.
+- **A monthly spending limit.** The most a request could cost is set aside before it is sent. One limit covers Claude and GPT, and both stay off until you choose it.
 - **It speaks up, but not often.** Reminders, a morning report, an evening summary and failure alerts are written by code, not AI. Alerts stop at ten a day and wait at night, unless it is an emergency.
 - **A night shift.** Give Atom a big writing or thinking job before bed. A cloud AI plans it, the free AI on your Mac does most of the steps, and the cloud AI helps with the hard ones and gives feedback at the end. In the morning there is one new file and a list of what to check.
 - **Backups that are tried out.** Each night an encrypted copy goes to a drive you choose, and Atom opens it again to check it.
@@ -49,7 +50,9 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 
 This puts Atom in the Applications folder inside your home folder. It needs Apple's free command line tools. Without them, run `atom` to use it in your browser. Either way, only that Mac can reach it until you pair a tablet. Control-Option-Space shows and hides the app.
 
-To use Claude as well, open Settings and add a [Claude API key](https://platform.claude.com) and a monthly limit in US dollars. Claude API use is billed by Anthropic, separately from a Claude subscription. The key is kept in the Mac's Keychain.
+To use Claude as well, open Settings and add a [Claude API key](https://platform.claude.com) and a monthly limit in US dollars. Claude API use is billed by Anthropic, separately from a Claude subscription.
+
+For GPT, add an [OpenAI API key](https://platform.openai.com) in the same place. It is billed by OpenAI, separately from a ChatGPT plan. Both keys are kept in the Mac's Keychain.
 
 Connections, memory, reports and backups are in Settings and behind the bookmark button. To bring back a backup, quit Atom and run `atom --restore` with the file.
 
@@ -70,6 +73,7 @@ To build it, install the Android SDK and run `./gradlew assembleRelease` in `and
 
 - The check for private text uses fixed patterns (ID numbers, and medical, tax and money words). It will miss things. Tick "Keep on this Mac" for anything sensitive.
 - Prices in `atom/defaults.toml` are fixed figures before tax, so the monthly total is an estimate. A prepaid balance with auto-reload off is the firm limit.
+- While GPT searches the web, it can't use your connected accounts or your saved memories, but it does see the message and the recent chat.
 - Promises and decisions are found by common English wording, then checked by the AI on the Mac. It will miss some, and may list one you didn't mean. You can change or remove any of them.
 - The check for claimed work looks for common English phrases, so it can miss some.
 - Anyone holding your unlocked tablet can use Atom, as with your unlocked Mac. Important actions still ask, but don't check who is there.
@@ -92,7 +96,8 @@ uv run ruff check .
 | `atom/gate.py` | The permission gate |
 | `atom/tools.py` | What Atom can do, and how each result is checked |
 | `atom/coordinator.py` | One request from start to finish, and Atom's personality |
-| `atom/brains.py` | The local AI and Claude |
+| `atom/brains.py` | The local AI, Claude and GPT |
+| `atom/review.py` | How Claude and GPT check each other |
 | `atom/truth.py` | Compares what an AI says with what really happened |
 | `atom/memory.py` | Memories and the open list |
 | `atom/map.py` | How memories belong together |

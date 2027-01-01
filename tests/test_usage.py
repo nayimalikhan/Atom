@@ -105,4 +105,4 @@ def test_the_page_can_ask_but_nobody_else(atom):
         assert client.get("/api/usage").status_code == 403
         client.get("/?t=t0ken")
         seen = client.get("/api/usage").json()
-        assert seen["atom_gb"] > 0 and seen["mac_gb"] > 0 and seen["claude"]["month"] == 0
+        assert seen["atom_gb"] > 0 and seen["mac_gb"] > 0 and seen["cloud"]["month"] == 0

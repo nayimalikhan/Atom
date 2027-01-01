@@ -426,7 +426,7 @@ def test_atom_shows_what_it_can_do_as_itself_and_for_free(with_claude, ai, text)
     events = ask(with_claude, text)
     answer = said(events)
     assert not ai.requests and with_claude.store.messages()[-1]["brain"] == "atom"
-    assert "With Claude’s help, now" in answer and "GPT" in answer and "isn’t connected yet" in answer
+    assert "With help from Claude, now" in answer and "| GPT |" in answer and "Waiting for its key in Settings" in answer
 
 
 def test_what_atom_can_do_follows_what_is_really_set_up(atom):
@@ -436,7 +436,7 @@ def test_what_atom_can_do_follows_what_is_really_set_up(atom):
     atom.phone = SimpleNamespace(name="Telegram", ready=False)
     answer = said(ask(atom, "What can you do?"))
     state = {row.split(" | ")[0].strip("| "): row.split(" | ")[-1].strip("| ") for row in answer.splitlines() if row.startswith("| ")}
-    assert "Once Claude is added" in answer
+    assert "Once Claude or GPT is added" in answer
     assert state["Gmail"] == "Connected" and state["n8n"] == state["Telegram"] == "Waiting for your sign-in"
 
 

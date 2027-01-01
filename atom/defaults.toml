@@ -71,6 +71,14 @@ model = "claude-sonnet-5-6"
 effort = "low"
 max_tokens = 16000
 
+[gpt]
+model = "gpt-6.2-sol"
+effort = "low"
+max_tokens = 16000
+research_effort = "medium"   # for research on the web
+research_tokens = 25000
+searches = 8                 # at most this many web searches in one step
+
 [local]
 # Any local AI app with an OpenAI-style address works. Empty means: look for Ollama, then LM Studio.
 url = ""
@@ -78,8 +86,11 @@ model = ""
 
 [prices]
 # US dollars per million tokens, checked December 2026. A model without a price is never used.
+search = 0.01        # one web search by GPT
 
 [prices.models]
+"gpt-6.2-sol" = { input = 2.0, cached = 0.1, output = 10.0 }
+"gpt-6.1-terra" = { input = 1.0, cached = 0.05, output = 5.0 }
 "claude-sonnet-5-6" = { input = 2.0, output = 10.0 }
 "claude-sonnet-5-5" = { input = 2.0, output = 10.0 }
 "claude-sonnet-5" = { input = 2.0, output = 10.0 }

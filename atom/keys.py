@@ -4,6 +4,7 @@ import keyring
 from keyring.errors import KeyringError
 
 CLAUDE = "claude-api-key"
+GPT = "openai-api-key"
 
 
 class Keychain:

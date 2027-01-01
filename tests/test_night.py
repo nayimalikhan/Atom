@@ -1,7 +1,6 @@
 """The night shift: what starts it, who does which step, what it may spend, and when it has to stop."""
 
 import asyncio
-import copy
 import json
 import time
 from datetime import datetime, timedelta
@@ -175,27 +174,25 @@ def test_what_it_spends_counts_for_the_month_too(with_claude, night, ai):
     assert 0 < night.spending.used_tonight() == pytest.approx(with_claude.spending.month_total())
 
 
-def test_claude_and_gpt_check_each_other_and_the_writer_makes_the_change(with_claude, night, ai):
-    gpt = copy.copy(with_claude.claude)
-    gpt.name, gpt.ready = "gpt", True
-    with_claude.gpt = gpt
+def test_claude_and_gpt_check_each_other_and_the_writer_makes_the_change(with_both, night, ai):
     fix = review(fixes=[{"step": 1, "problem": "Say who it is for."}, {"step": 3, "problem": "Not mine to change."}])
     ai.replies = [plan(step("Build", need="claude"), step("Feel", need="gpt"), step("C"), step("D"), step("E"), step("F")),
                   words("build"), words("feel"), *[words("rest"), GOOD] * 4, review(), fix, words("better build")]
-    job = night.add("Write something long for me")
-    who = []
-    real = night._cloud
-
-    async def noted(job, name, system, text):
-        who.append((name, "review" if system == night_file.REVIEWER else "plan" if system == night_file.PLANNER else "write", "Say who it is for" in text))
-        return await real(job, name, system, text)
-    night._cloud = noted
+    job = night.add("Write the code guide for my app")
     tick(night)
     done = night.job(job)
-    assert who == [("claude", "plan", False), ("claude", "write", False), ("gpt", "write", False), ("claude", "review", False), ("gpt", "review", False), ("claude", "write", True)]
+    assert [kind for kind, _ in ai.requests if kind != "local"] == ["claude", "claude", "gpt", "claude", "gpt", "claude"]
     assert "better build" in done["plan"]["steps"][0]["text"] and done["plan"]["report"]["fixed"] == 1
-    read_by_gpt = sent(ai, "claude")[4]["messages"][0]["content"]
-    assert "about build" in str(read_by_gpt) and "about feel" not in str(read_by_gpt)
+    assert [s["by"] for s in done["plan"]["steps"]][:3] == ["claude", "gpt", "local"] and done["plan"]["report"]["reviewed"] == ["claude", "gpt"]
+    read_by_gpt = json.dumps(sent(ai, "gpt")[1])
+    assert "about build" in read_by_gpt and "about feel" not in read_by_gpt and "Say who it is for" in json.dumps(sent(ai, "claude")[-1])
+
+
+def test_gpt_leads_what_is_about_the_owner(with_both, night, ai):
+    ai.replies = [plan(step()), words("it"), GOOD, review()]
+    job = night.add("Write me a guide to my own life goals and how I feel about them")
+    tick(night)
+    assert night.job(job)["status"] == "done" and [kind for kind, _ in ai.requests] == ["gpt", "local", "local", "gpt"]
 
 
 def test_a_restart_goes_on_from_the_same_step(atom, night, ai):
