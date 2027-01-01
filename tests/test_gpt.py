@@ -119,7 +119,7 @@ def test_research_uses_the_web_and_shows_every_source(with_both, ai):
 def test_the_checker_only_gives_points_and_the_worker_changes_only_those_passages(with_both, ai, store):
     draft = LONG + "Then tell a friend."
     ai.replies = [draft, POINTS, edits("Then tell a friend.", "Today, write that one thing down.")]
-    events = ask(with_both, "I feel overwhelmed")
+    events = ask(with_both, "I feel overwhelmed. Should I cancel the trip?")
     assert kinds(ai) == ["gpt", "claude", "gpt"]
     check, change = ai.requests[1][1], ai.requests[2][1]
     assert not check["tools"] and len(check["messages"]) == 1 and check["max_tokens"] == 4_000 and "cache_control" not in check
@@ -139,19 +139,19 @@ def test_good_work_costs_one_short_look(with_both, ai, store):
                                     [POINTS, edits("Start with the one thing", "x")], [POINTS, [("list_files", {})]]])
 def test_if_the_check_goes_wrong_the_first_answer_stands(with_both, ai, store, broken):
     ai.replies = [LONG, *broken]
-    events = ask(with_both, "I feel overwhelmed")
+    events = ask(with_both, "I feel overwhelmed. Should I cancel the trip?")
     assert store.messages()[-1]["text"] == LONG.strip() and not any(e["type"] in ("redo", "error") for e in events)
 
 
 def test_a_change_that_claims_something_untrue_is_left_out(with_both, ai, store):
     ai.replies = [LONG + "Bye.", POINTS, edits("Bye.", "I've sent the email to your boss.")]
-    ask(with_both, "I feel overwhelmed")
+    ask(with_both, "I feel overwhelmed. Should I cancel the trip?")
     assert "sent the email" not in store.messages()[-1]["text"]
 
 
 def test_what_they_cannot_agree_on_goes_to_the_owner(with_both, ai):
     ai.replies = [LONG + "Bye.", POINTS, edits("Bye.", "Soon.", "One view is to start today, the other is to rest first.")]
-    assert "**Your call:** One view is to start today" in said(ask(with_both, "I feel overwhelmed"))
+    assert "**Your call:** One view is to start today" in said(ask(with_both, "I feel overwhelmed. Should I cancel the trip?"))
 
 
 def test_a_file_is_checked_before_it_is_saved_once(with_both, ai, folder, store):
@@ -167,7 +167,7 @@ def test_no_check_when_it_is_not_worth_it_or_not_allowed(with_both, ai, settings
     if how == "warned":
         with_both.spending.reserve("claude-sonnet-5-6", 0, 510_000)
     ai.replies = ["Rest." if how == "short" else LONG + ("My passport is there." if how == "private" else "")]
-    ask(with_both, "I feel overwhelmed", call=how == "call")
+    ask(with_both, "I feel overwhelmed. Should I cancel the trip?", call=how == "call")
     assert kinds(ai) == ["gpt"]
 
 
@@ -181,3 +181,21 @@ def test_the_owner_can_ask_for_the_others_opinion(with_both, ai):
 
 def test_edits_touch_nothing_else():
     assert review.put_in("one two two", [{"find": "two", "replace": "x"}, {"find": "one", "replace": "1"}, {"find": ""}, 7]) == "1 two two"
+
+
+@pytest.mark.parametrize(("asked", "length", "worth"), [
+    ("Reply to the sponsor that we accept", 200, True), ("Should I take the second offer?", 300, True), ("Draft an email to Tom", 40, False),
+    ("Plan my week", 400, False), ("Plan my week", 1_300, True), ("Write a script that sorts my files", 1_300, True),
+    ("Tell me a story about a kite", 3_000, False), ("Tell me a story about a kite", 4_100, True)])
+def test_what_is_at_stake_decides_whether_it_is_checked(asked, length, worth):
+    assert review.worth(asked, "x" * length) is worth
+
+
+def test_a_short_email_is_checked_but_a_long_chat_is_not(with_both, ai):
+    ai.replies = ["Hi Tom, thank you for the kind offer and the clear terms. " * 4, FINE]
+    ask(with_both, "Write a short email that thanks the sponsor")
+    assert sorted(kinds(ai)) == ["claude", "gpt"]
+    ai.requests.clear()
+    ai.replies = [LONG]
+    ask(with_both, "I feel overwhelmed")
+    assert kinds(ai) == ["gpt"]

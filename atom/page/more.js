@@ -180,6 +180,7 @@ function memoryRow(m) {
   const row = el("li"), tools = el("div", "", "actions");
   row.append(el("span", m.text));
   if (m.why && !m.text.includes(m.why)) row.append(el("small", `Why: ${m.why}`));
+  if (m.flip && !m.text.includes(m.flip)) row.append(el("small", `Would change my mind: ${m.flip}`));
   if (m.outcome) row.append(el("small", `How it turned out: ${m.outcome}`));
   row.append(el("small", `${m.kind === "habit" ? "How I behave · " : m.kind === "decision" ? "Decision · " : ""}${m.source} · ${new Date(m.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}${m.private ? " · stays on this Mac" : ""}`), tools);
   const page = (name, what, label) => act(name, "small", () => {
@@ -189,7 +190,7 @@ function memoryRow(m) {
     row.replaceChildren(box, save, act("Cancel", "small", drawTopic));
     input.focus();
   });
-  if (m.kind === "decision") tools.append(page("Reason", "why", "Why you decided this"), page("Outcome", "outcome", "How it turned out"));
+  if (m.kind === "decision") tools.append(page("Reason", "why", "Why you decided this"), page("Change my mind", "flip", "What would change your mind"), page("Outcome", "outcome", "How it turned out"));
   tools.append(
     act("Correct", "small", () => {
       const { box, input } = field("Correct this memory", { value: m.text, maxLength: 500 });

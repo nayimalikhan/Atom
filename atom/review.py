@@ -13,7 +13,14 @@ from .brains import BrainError, Turn
 from .privacy import looks_private
 from .spending import LimitReached
 
-WORTH = 1_200  # characters. Anything shorter isn't worth a second opinion
+TINY, SOLID, LONG = 150, 1_200, 4_000  # characters. A line or two has nothing to check, and work this long always has
+# What the owner could regret: it goes to someone else, binds them, costs money, is hard to undo, or is what they will act on.
+STAKES = re.compile(
+    r"\b(?:e-?mails?|repl(?:y|ies)|messages?|letters?|proposals?|contracts?|agreements?|offers?|quot(?:e|ation)s?|invoices?|clients?|customers?|sponsors?|complain\w*|apolog\w*|"
+    r"appl(?:y|ication)s?|negotiat\w*|accept\w*|declin\w*|resign\w*|cancel\w*|terms|deadlines?|legal|law|tax(?:es)?|visa|"
+    r"publish\w*|post(?:ing)?|announce\w*|launch\w*|delet\w*|remov\w*|migrat\w*|deploy\w*|permissions?|"
+    r"invest\w*|buy(?:ing)?|purchas\w*|pric(?:e|es|ing)|budgets?|hir(?:e|ing)|decid\w*|decision|should (?:i|we))\b"
+    r"|(?-i:\bCV\b)|\bresum(?:e|é)s?\b", re.IGNORECASE)
 LONGEST = 24_000
 
 CHECKER = """\
@@ -39,6 +46,14 @@ class Checked:
     text: str
     by: str | None = None  # who checked it, or None if nobody could
     open: str = ""  # what the two couldn't agree on, for the owner
+
+# What gets built on, so a slip in it costs time. Worth a look once there is something to it.
+BUILT_ON = re.compile(r"\b(?:plan(?:s|ning)?|strateg\w*|roadmaps?|research\w*|reports?|analy[sz]\w*|compar\w*|code|scripts?|apps?|websites?|workflows?|automat\w*|build(?:ing)?|fix\w*|designs?)\b", re.IGNORECASE)
+
+
+def worth(asked: str, work: str) -> bool:
+    """What is at stake decides, not how much was written. The request tells, because long work touches on everything."""
+    return len(work) >= (TINY if STAKES.search(asked) else SOLID if BUILT_ON.search(asked) else LONG)
 
 
 def _json(said: str) -> dict:

@@ -1,6 +1,7 @@
 """One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
 
-Code picks it, in this order: how an earlier decision turned out, why the owner decided something, whether a guess about
+Code picks it, in this order: how an earlier decision turned out, why the owner decided something and what would change
+their mind, whether a guess about
 how they choose is right, then a gap in what Atom knows. A question that was answered or skipped doesn't come back.
 """
 
@@ -8,7 +9,7 @@ import json
 import re
 from datetime import datetime
 
-from .decisions import Decisions
+from .decisions import NOTHING, Decisions
 from .memory import Memory
 from .privacy import hide_secrets, looks_private
 from .tools import ToolError
@@ -77,7 +78,7 @@ class Questions:
 
     def _stands(self, now: dict) -> bool:
         """The note it is about may have been forgotten, or the answer given in a chat meanwhile."""
-        if now["kind"] in ("why", "outcome"):
+        if now["kind"] in ("why", "outcome", "flip"):
             entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
             return bool(entry and not entry[now["kind"]])
         if now["kind"] == "trait":
@@ -98,6 +99,9 @@ class Questions:
             return {"key": f"why-{entry['id']}", "kind": "why", "memory": entry["id"],
                     "text": f"You told me: “{entry['text'].rstrip('.')}”. What was the main reason?"}
         past = set(self._past())
+        if entry := self.diary.without_flip(past):
+            return {"key": f"flip-{entry['id']}", "kind": "flip", "memory": entry["id"],
+                    "text": f"You told me: “{entry['text'].rstrip('.')}”. What would change your mind?"}
         if self.traits and (guess := self.traits.to_ask(past)):
             return guess
         private = {m["id"] for m in self.memory.all() if m["private"]}
@@ -138,6 +142,11 @@ class Questions:
             self.diary.write(now["memory"], now["kind"], text)
             self.store.log("remember", "done", {})
             told = "It’s in your decision diary. I’ll bring it up when you face something like it."
+        elif now["kind"] == "flip":
+            self.diary.write(now["memory"], "flip", text)
+            self.store.log("remember", "done", {})
+            self._done(now["key"])
+            told = "Good to know. If you tell me that has happened, I’ll bring this decision up again." if not NOTHING.fullmatch(text) else "Then it’s settled, and I won’t ask again."
         elif now["kind"] == "trait":
             told = self.traits.answered(now["trait"], text)
             self._done(now["key"])

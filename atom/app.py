@@ -128,7 +128,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return FileResponse(PAGE / FILES[request.url.path])
 
     async def state(request: Request):
-        pages = {d["id"]: {k: d[k] for k in ("why", "outcome")} for d in atom.decisions.all()}
+        pages = {d["id"]: {k: d[k] for k in ("why", "flip", "outcome")} for d in atom.decisions.all()}
         return JSONResponse({
             "name": settings["name"], "stopped": store.stopped, "busy": bool(running),
             "messages": store.messages(), "approvals": store.pending_approvals(), "shares": list(atom.shares.values()),
@@ -352,7 +352,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             atom.memory.drop_item(number)
         elif what == "reword":
             atom.memory.reword(number, str(data.get("text", "")))
-        elif what in ("why", "outcome"):
+        elif what in ("why", "flip", "outcome"):
             if atom.memory.one(number)["kind"] != "decision":
                 raise Refused("That isn't a decision.")
             atom.decisions.write(number, what, str(data.get("text", "")))
