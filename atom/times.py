@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "a couple of": 2, "three": 3, "a few": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "ten": 10}
-MORNING = 10  # when a day without a time begins
+MORNING, EVENING = 10, 19  # when a day without a time begins, and when it is fair to ask if it is done
 PART = {"morning": 10, "afternoon": 15, "evening": 19, "night": 20}
 _COUNT = "|".join(sorted(NUMBERS, key=len, reverse=True))
 _DAY = (rf"(?:day after tomorrow|tomorrow|tonight|today|this (?:morning|afternoon|evening|weekend|week)|next week|(?:this |next |coming )?(?:{'|'.join(DAYS)})"
@@ -30,13 +30,13 @@ def _clock(text: str | None, hour: int) -> tuple[int, int]:
     return (at, minute) if at < 24 and minute < 60 else (hour, 0)
 
 
-def read(text: str, now: datetime) -> tuple[datetime | None, str]:
-    """The moment this names, if it is still ahead, and the text without those words."""
+def read(text: str, now: datetime, end: bool = False) -> tuple[datetime | None, str]:
+    """The moment this names, if it is still ahead, and the text without those words. With `end`, a day or week without a time means when it is over."""
     found = WHEN.search(text)
     if not found:
         return None, text
     day, part = (found["day"] or found["day2"] or "today").lower(), (found["part"] or found["part2"] or "").lower()
-    clock, hour = found["clock"] or found["clock2"], PART.get(part, MORNING)
+    clock, hour = found["clock"] or found["clock2"], PART.get(part, EVENING if end else MORNING)
     left = " ".join(f"{text[:found.start()]} {text[found.end():]}".split())
     left = re.sub(r" ([.,;:!?])", r"\1", left).strip(" ,;:-")
     if ahead := re.fullmatch(rf"in (\d+|{_COUNT}) (minute|hour|day|week)s?", day):
@@ -57,9 +57,10 @@ def read(text: str, now: datetime) -> tuple[datetime | None, str]:
     elif day == "this week":
         days = max(0, 4 - now.weekday())  # its Friday
     elif day == "next week":
-        days = 7 - now.weekday()
+        days = 7 - now.weekday() + (4 if end else 0)  # its Friday, once it is nearly over
     elif "weekend" in day:
         days = (5 - now.weekday()) % 7 if now.weekday() != 6 else 0
+        days += end and now.weekday() != 6
     else:
         days = (DAYS.index(day.split()[-1]) - now.weekday()) % 7 or 7
         if day.startswith("next ") and days < 7 and now.weekday() + days < 7:
@@ -80,3 +81,7 @@ def _at(day: datetime, clock: str | None, hour: int) -> datetime:
 
 def morning_after(now: datetime) -> datetime:
     return _at(now + timedelta(days=1), None, MORNING)
+
+
+def evening_after(now: datetime) -> datetime:
+    return _at(now + timedelta(days=1), None, EVENING)

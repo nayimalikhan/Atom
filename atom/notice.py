@@ -47,12 +47,12 @@ class Notice:
         pairs = zip(lines, [*lines[1:], ""], strict=True)
         return {n: (line, after) for n, (line, after) in enumerate(pairs, 1) if len(line) <= 400 and (promises.spot(line) or decisions.spot(line))}
 
-    async def read(self, message: dict, before: dict | None, busy=lambda: False) -> None:
-        """Called for each message, oldest first. Raises BrainError if the AI isn't there, so the message waits."""
+    async def read(self, message: dict, before: dict | None, busy=lambda: False) -> set[str]:
+        """Called for each message, oldest first. Returns the lines that need no note of their own. Raises BrainError if the AI isn't there, so the message waits."""
         if message["id"] <= int(self.store.note("noticed") or 0):
-            return
+            return set()
         found = self._candidates(message) if time.time() - message["at"] < LAST else {}
-        said = []
+        said, done = [], set()
         if found:
             earlier = "\n".join(f"{'Owner' if m['role'] == 'user' else 'Assistant'}: {m['text'][:400]}"
                                 for m in self.store.messages_before(message["id"], 6) if m["role"] in ("user", "atom") and message["at"] - m["at"] < 3_600)
@@ -62,16 +62,21 @@ class Notice:
                 kind, named = sorted_out.get(n, ("neither", ""))
                 named = trusted(named, line, f"{earlier} {message['text']}")
                 # The wording has to agree with the AI, so neither can make one up alone.
-                if kind == "decision" and decisions.spot(line) and self._may("memory.facts"):
+                if kind == "decision" and decisions.spot(line) and not decisions.ABOUT_THE_CHAT.search(named or line) and self._may("memory.facts"):
                     if entry := self.decisions.keep(line, after, named, message):
                         said.append(f"In your decision diary: {entry['text']}")
+                        if decisions.WHY.match(after):
+                            done.add(after)
                 elif kind == "promise" and promises.spot(line) and not listed and self._may("list.change"):
                     job = promises.spot(named) if named else ""
+                    if promises.only_a_job(line):
+                        done.add(line)
                     if text := self.promises.keep(line, job, message):
                         said.append(f"I’ll hold you to it: {text}")
         self.store.note("noticed", str(message["id"]))
         if said:
             self.store.add_message("kept", "\n".join(said) if len(said) == 1 else "\n".join("- " + s for s in said), bool(message["private"]))
+        return done
 
     async def _ask(self, earlier: str, whole: str, lines: dict[int, str], busy) -> dict[int, tuple[str, str]]:
         if not await self.local.find():

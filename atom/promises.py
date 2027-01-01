@@ -21,6 +21,11 @@ NO_JOB = re.compile(r"(?:not|never|have|be|been|see|think|wait|know|say|admit|as
                     r"probably|love|like|miss|hate|feel|get (?:it|sick|tired)|remember|understand|agree|pass|use (?:that|it|this))\b", re.IGNORECASE)
 IF = re.compile(r"^(?:if|unless|when|once|maybe|perhaps)\b", re.IGNORECASE)
 REST = re.compile(r",? (?:but|because|since|so that|so i|otherwise|though|if|unless)\b.*$", re.IGNORECASE)
+SOMEONE = re.compile(r"\b(?:him|her|hers|his|them|their|theirs|he|she|they)\b", re.IGNORECASE)
+NAME = re.compile(r"\b[A-Z][a-z]+")
+# A habit, health or family in the same line is worth remembering after the job is done.
+LASTS = re.compile(r"\b(?:every|each|always|usually|daily|weekly|allerg\w*|medicines?|medication|tablets|pills|insulin|doctor|birthday|"
+                   r"my (?:\w+ )?(?:sister|brother|mother|mom|mum|father|dad|wife|husband|partner|son|daughter|friend|boss))\b", re.IGNORECASE)
 VAGUE = re.compile(r"\b(?:it|that|this|them|him|her|they|those|these|one)\b", re.IGNORECASE)
 
 _YES = r"(?:(?:yes|yep|yeah|ok|okay|atom|thanks|thank you|all|just)[\s,.!]*)*"
@@ -40,6 +45,18 @@ def spot(line: str) -> str:
         return ""
     job = REST.sub("", line[found.end():]).strip(" .,!;:-")
     return "" if not job or NO_JOB.match(job) or re.search(r"\b(?:you|your)\b", job, re.IGNORECASE) else job
+
+
+def nameless(job: str) -> bool:
+    """ "Visit her" says nothing in a week. "Call Sam and send him the file" does."""
+    found = SOMEONE.search(job)
+    return bool(found) and not NAME.search(job[1:found.start()])
+
+
+def only_a_job(line: str) -> bool:
+    """Nothing in this promise stays true once it is kept, so it needs no note of its own."""
+    found = START.search(line)
+    return bool(found) and len(line[:found.start()].split()) < 3 and not LASTS.search(line)
 
 
 def waiting(item: dict) -> bool:
@@ -62,18 +79,18 @@ class Promises:
     def keep(self, line: str, named: str, message: dict) -> str | None:
         """Puts it on the open list. `named` is the same job with its names filled in, if that could be trusted."""
         said = datetime.fromtimestamp(message["at"])
-        moment, job = times.read(spot(line), said)
-        _, named = times.read(named, said)
+        moment, job = times.read(spot(line), said, end=True)
+        _, named = times.read(named, said, end=True)
         text = named or job
-        if not named and not stems(VAGUE.sub("", job)):
-            text = f"“{line.strip().rstrip('.')}”"  # "I'll do it tomorrow", and nobody knows what "it" is
+        if nameless(text) or not named and not stems(VAGUE.sub("", job)):
+            text = f"“{line.strip()[:190].rstrip(' .')}”"  # "I'll do it tomorrow", and nobody knows what "it" is
         text = text[:1].upper() + text[1:200].rstrip(" .")
-        words = stems(text)
+        words = stems(named or job)  # without the time, which many promises share
         for item in self.memory.items():
             if words and words <= stems(item["text"]):
                 return None
-        moment = moment or times.morning_after(said)
-        moment = moment if moment > self.now() else times.morning_after(self.now())
+        moment = moment or times.evening_after(said)
+        moment = moment if moment > self.now() else times.evening_after(self.now())
         self.memory.add_item(text, moment.timestamp(), SOURCE, bool(message["private"]))
         self.store.log("add_to_list", "done", {})
         return f"{text} ({told(moment.timestamp())})"

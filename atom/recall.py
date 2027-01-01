@@ -26,6 +26,8 @@ NOT_A_TOPIC = re.compile(r"(?:the )?(?:\d{4}|mon|tues|wednes|thurs|fri|satur|sun
                          r"december|last (?:week|month|year|night)|this morning|time|life|my life)(?: \w+)?", re.IGNORECASE)
 DOUBT = re.compile(r"\b(?:not sure|unsure|haven['’]t decided|can['’]t decide|undecided|torn between|don['’]t know (?:if|whether|which|what|how)|still (?:need|have) to decide|"
                    r"no idea (?:if|whether|which|how)|should (?:i|we)|wondering|stuck on|can['’]t (?:choose|pick))\b", re.IGNORECASE)
+PICKS = re.compile(r"(?:choose|pick|select|decide|go with|settle|use|finali[sz]e)\b", re.IGNORECASE)
+BETWEEN = re.compile(r"\bbetween (.+? (?:and|or) .+?)[\s.!?]*$", re.IGNORECASE)
 GAP, LONG, BACK = 3 * 3600, 600, 1_500  # a new sitting begins after three hours. What follows within ten minutes belongs to it
 SYSTEM = """You help a person, called the owner, pick up where they left off. Reply with JSON only.
 - open: the numbers of the doubts that the later lines have not settled
@@ -176,6 +178,9 @@ class Recall:
         if isinstance(said.get("open"), list):
             doubts = [d for n, d in enumerate(doubts, 1) if n in said["open"]]
         step = " ".join(str(said.get("next") or "").split()).strip(" .\"“”")
+        if doubts and PICKS.match(step) and not re.search(r"\b(?:or|between)\b", step):  # the choice is the owner's
+            between = BETWEEN.search(doubts[-1])
+            return doubts, f"Decide between {between[1]}." if between else f"Settle this one: “{_quote(doubts[-1], 120)}”."
         if self._sound(step, " ".join(material)):
             found["helped"] = True
             return doubts, step[:1].upper() + step[1:] + "."
