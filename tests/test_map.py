@@ -119,3 +119,10 @@ def test_an_answer_in_a_call_is_meant_to_be_heard(atom, ai):
     assert "This is a voice call" in json.dumps(ai.requests[0][1])
     ask(atom, "Explain tides")
     assert "This is a voice call" not in json.dumps(ai.requests[1][1])
+
+
+def test_a_comparison_and_a_plan_are_asked_for_as_a_table(atom, ai):
+    for number, text in enumerate(("Compare trains and flights", "Plan my week", "Explain tides")):
+        ai.replies = ["Monday 9:00 and Tuesday 10:00."]
+        ask(atom, text)
+        assert ("Markdown table" in ai.requests[number][1]["messages"][-1]["content"]) == (number < 2)

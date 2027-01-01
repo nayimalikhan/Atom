@@ -19,8 +19,9 @@ SYSTEM = f"""You file one note about a person called the owner. "I" and "my" in 
 Reply with JSON only, in this shape:
 {{"things": [{{"name": "...", "kind": "..."}}], "ties": [["first name", "two or three words", "second name"]], "same_as": null}}
 - things: one to four real things the note names, such as a person, project, channel, app, place or what the owner likes. Short names, copied \
-from the note. Never the owner. Use a known name if it is the same thing.
+from the note. Include every person, app and tool it names. Never the owner. Use a known name if it is the same thing.
 - kind: one of {", ".join(KINDS)}.
+- like: anything the owner likes, dislikes or prefers, such as window seats.
 - ties: how two things in this note belong together, such as ["Meera", "designs", "Blue Kite"]. Leave it empty if the note doesn't say. Every name in a tie is also in things.
 - same_as: the number of an older note that says the same thing, or null."""
 ANSWER = {"type": "json_schema", "json_schema": {"name": "filed", "strict": True, "schema": {

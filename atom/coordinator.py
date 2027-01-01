@@ -116,6 +116,7 @@ POINTS_BACK = re.compile(r"\b(?:it|that|this|them|those|these|shorter|longer|aga
 CANT_ASKED = re.compile(r"\b(?:book|reserve|buy|order|pay|purchase|call|phone|ring|send|e-?mail|calendar)\b", re.IGNORECASE)
 PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)?day|week|weekend|month|"
                    r"morning|afternoon|evening|tomorrow|today|tonight)\b", re.IGNORECASE | re.DOTALL)
+COMPARES = re.compile(r"\b(?:compare|comparison|versus|vs|pros and cons|differences? between|(?:as|in) a table)\b", re.IGNORECASE)
 IN_A_PLAN = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:mon|tue|wed|thu|fri|sat|sun)\b|\b(?:week|day) \d\b|\b\d{1,2}(?::\d\d)? ?[ap]m\b"
                        r"|\b\d{1,2}:\d\d\b|\b(?:morning|midday|afternoon|evening)\b(?=[^\w\n]{0,4}[:–-])", re.IGNORECASE)
 PLAN_NOW = ("(Note from Atom's own checks: that had no plan in it. Write the whole plan now with concrete days or times, and fill every gap with "
@@ -393,7 +394,10 @@ class Coordinator:
             history[-1]["content"] += ("\n\n(This is a voice call, so your answer is heard, not read. Say it in one to four short spoken sentences. No list, table, "
                                        "heading or symbols. If it truly needs more, give the gist and offer the rest. Don't mention this note.)")
         if PLANS.search(run.text):
-            history[-1]["content"] += self._for_a_plan(brain, run.text)
+            history[-1]["content"] += self._for_a_plan(brain, run.text, run.call)
+        elif COMPARES.search(run.text) and not run.call:
+            history[-1]["content"] += ("\n\n(Answer with your verdict in one or two sentences, then one Markdown table that sets them side by side, with short cells. "
+                                       "End there, with no offer or question. Don't mention this note.)")
         if fits := self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
             history[-1]["content"] += "\n\n(The owner told you this earlier, in their own words, so use it if it fits: " + " ".join(f'"{f}"' for f in fits) + ")"
         if name := self._named_file(run.text):
@@ -475,17 +479,19 @@ class Coordinator:
         run.said += facts
         yield {"type": "text", "text": facts}
 
-    def _for_a_plan(self, brain, asked: str) -> str:
+    def _for_a_plan(self, brain, asked: str, call: bool) -> str:
         """Everything a first plan needs, beside the question, so no AI has to ask for it."""
         when = _plan_days(asked, time.time())
         items = [r["text"] + (f" (due {time.strftime('%a %d %b, %H:%M', time.localtime(r['due']))})" if r["due"] else "")
                  for r in self.memory.items(brain.cloud)[:25]]
         known = [r["text"] for r in self.memory.relevant("plan", 1_000, brain.cloud)][:8]
         look = "Look at the calendar first. " if any(t.name == "see_calendar" for t in self._offered()) else ""
+        shape = ("in a few spoken sentences that name the day or time of each thing" if call else
+                 "then a Markdown table with the columns Day, Time and What, one row for each thing")
         return (f"\n\n(For this plan. The plan covers exactly: {when}. On the owner's open list: {'; '.join(items) or 'nothing yet'}. "
                 f"The owner told you: {' '.join(known) or 'nothing that matters here'}\n{look}Write the plan now, in your reply: one short warm "
-                "line first, then short lines that start with the day or the time. Give each real thing one day and one time, never twice and "
-                "never overlapping. Put all empty days in one last line, such as \"Sunday to Thursday: free\". Add no filler. Mark guesses "
+                f"line first, {shape}. Give each real thing one day and one time, never twice and "
+                "never overlapping. Put all empty days in one last line under it, such as \"Sunday to Thursday: free\". Add no filler. Mark guesses "
                 "as guesses, and never say the owner mentioned something that isn't here. A habit you remember says when to do a job, and isn't a job itself. Don't ask for more first or "
                 "say what is missing. At most one question, on the last line.)")
 
