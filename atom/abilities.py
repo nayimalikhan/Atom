@@ -56,7 +56,8 @@ def answer(claude: bool, gpt: bool, connections) -> str:
     rows += [f"| {n} | {what} | {'Connected' if on else 'Waiting for its key in Settings'} |" for n, what, on in (
         ("Claude", "Building, coding and getting work done", claude), ("GPT", "Your own life, creative direction and research on the web", gpt))]
     if claude and gpt:
-        said.append("On bigger work, each of them checks the other’s and I bring you the better version.")
+        said.append("On bigger work, each of them checks the other’s and I bring you the better version. "
+                    "Say “discuss this with GPT and Claude” and the three of us work out one recommendation.")
     said.append("## Your accounts\n| Account | What it opens | Now |\n|---|---|---|\n" + "\n".join(rows))
     said.append("**Try:** “Plan my launch and save it as a file”, “Here’s my idea, find the holes”, or “Remind me at 6 to call home”.")
     return "\n\n".join(said)

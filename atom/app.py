@@ -182,6 +182,14 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("That message is too long. Save it as a file in the Atom folder and ask me to read it.")
         return stream(atom.ask(text.strip(), choice, call=data.get("call") is True))
 
+    async def step_in(request: Request):
+        text = (await body(request)).get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise Refused("There was no message.")
+        if why := atom.step_in(hide_secrets(text.strip())):
+            raise Refused(why)
+        return JSONResponse({"ok": True})
+
     async def approve(request: Request):
         data = await body(request)
         return stream(atom.approve(str(data.get("id", "")), str(data.get("phrase", ""))))
@@ -395,7 +403,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             Route("/api/state", state), Route("/api/usage", usage), Route("/api/day", day), Route("/api/earlier", earlier),
             Route("/api/map", whole_map), Route("/api/night", night), Route("/api/night", change_night, methods=["POST"]), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
-                "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
+                "chat": chat, "step-in": step_in, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
                 "hello": hello, "connect": connect, "memory": memory, "question": question, "hear": hear, "listen": listen, "get-speech": get_speech,
             }.items()],
