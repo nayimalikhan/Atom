@@ -6,8 +6,9 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import date, datetime
 
-from . import abilities
+from . import abilities, plan
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, LocalBrain, Turn
 from .gate import Gate, Result
 from .map import Map
@@ -17,7 +18,7 @@ from .settings import Settings
 from .spending import LimitReached, Spending
 from .store import Store
 from .tidy import Tidy
-from .tools import BETWEEN, Tool, build_tools
+from .tools import BETWEEN, Tool, ToolError, build_tools
 from .truth import MEANS, Screen, Truth
 
 MAX_STEPS = 10
@@ -116,6 +117,10 @@ POINTS_BACK = re.compile(r"\b(?:it|that|this|them|those|these|shorter|longer|aga
 CANT_ASKED = re.compile(r"\b(?:book|reserve|buy|order|pay|purchase|call|phone|ring|send|e-?mail|calendar)\b", re.IGNORECASE)
 PLANS = re.compile(r"^(?!.*\b(?:cancel|delete|change)\b).*?\bplan(?:ning)?\b.{0,25}\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)?day|week|weekend|month|"
                    r"morning|afternoon|evening|tomorrow|today|tonight)\b", re.IGNORECASE | re.DOTALL)
+JUST_A_PLAN = re.compile(  # nothing in it but which days to plan
+    r"\W*(?:(?:hey|hi|ok|okay|atom|claude|ask|get|to|please|can|could|would|you|help|me|let['’]?s|i want you|now)\W+)*plan(?:ning)?(?: out)?"
+    r"(?:\s+(?:for|me|my|the|our|this|next|coming|whole|rest|of|a|week|weekend|day|morning|afternoon|evening|today|tomorrow|tonight|please|atom|now|"
+    r"(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b,?)+\W*", re.IGNORECASE)
 COMPARES = re.compile(r"\b(?:compare|comparison|versus|vs|pros and cons|differences? between|(?:as|in) a table)\b", re.IGNORECASE)
 IN_A_PLAN = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:mon|tue|wed|thu|fri|sat|sun)\b|\b(?:week|day) \d\b|\b\d{1,2}(?::\d\d)? ?[ap]m\b"
                        r"|\b\d{1,2}:\d\d\b|\b(?:morning|midday|afternoon|evening)\b(?=[^\w\n]{0,4}[:–-])", re.IGNORECASE)
@@ -385,7 +390,34 @@ class Coordinator:
         self.store.set_task(run.task, "waiting" if self._still_waiting(run.task) else "done")
         self.store.add_message("atom", run.said, run.private or looks_private(run.said), "atom", run.task, record=_record(run.did))
 
+    async def _plan_here(self, brain, run: "_Run") -> str:
+        """A plain "plan my week" for the AI on this Mac. Anything that says more than that is left to the usual way."""
+        if brain.cloud or not PLANS.search(run.text) or not JUST_A_PLAN.fullmatch(run.text):
+            return ""
+        days = [date(d.tm_year, d.tm_mon, d.tm_mday) for d in _days(run.text, time.time())]
+        items, events = self.memory.items(False), []
+        diary = next((c for c in self.connections if c.ready and hasattr(c, "between")), None)
+        if diary:
+            try:
+                events = await asyncio.to_thread(diary.between, *plan.until(days))
+            except ToolError:
+                return ""
+        if not items and not events:
+            return ""
+        known = [r["text"] for r in self.memory.relevant("plan", 1_000, False)][:12]
+        rows = await plan.plan(self.local, days, items, events, known, datetime.now())
+        run.outside = run.outside or bool(events)
+        run.private = run.private or bool(events) or any(i["private"] for i in items)
+        return plan.written(rows, days, run.call) if rows else ""
+
     async def _loop(self, brain, run: "_Run") -> AsyncIterator[dict]:
+        if ready := await self._plan_here(brain, run):
+            yield {"type": "brain", "name": brain.name}
+            yield {"type": "text", "text": ready}
+            run.said = ready
+            self.store.set_task(run.task, "done")
+            self.store.add_message("atom", ready, run.private or looks_private(ready), brain.name, run.task)
+            return
         history = self._history(brain, run)
         if run.named:
             history[-1]["content"] += ("\n\n(Atom has already brought Claude in for this, so do the task itself now. Answer as Atom, in the first person.)" if brain.cloud else
@@ -616,7 +648,7 @@ class Coordinator:
         return merged
 
 
-def _plan_days(asked: str, now: float) -> str:
+def _days(asked: str, now: float) -> list[time.struct_time]:
     """The exact dates a plan is for, so no AI has to work them out. A week asked for in the evening starts tomorrow."""
     asked, today = asked.lower(), time.localtime(now)
 
@@ -629,8 +661,8 @@ def _plan_days(asked: str, now: float) -> str:
     start = 1 if today.tm_hour >= 17 else 0
     ahead = [day(n) for n in range(start, start + 7)]
     if says("month"):
-        return f"{time.strftime('%A %d %B', ahead[0])} to {time.strftime('%A %d %B', day(start + 29))}, week by week"
-    if says("next week"):
+        days = [day(n) for n in range(start, start + 30)]
+    elif says("next week"):
         days = [day(7 - today.tm_wday + n) for n in range(7)]
     elif says("weekend"):
         days = [d for d in ahead if d.tm_wday >= 5]
@@ -643,6 +675,14 @@ def _plan_days(asked: str, now: float) -> str:
     else:  # today, tonight, this evening, the rest of my day, or a morning that has already gone
         gone = says("morning") and today.tm_hour >= 12 or says("afternoon") and today.tm_hour >= 17
         days = [day(1 if gone else 0)]
+    return days
+
+
+def _plan_days(asked: str, now: float) -> str:
+    """The same dates in words."""
+    days, today = _days(asked, now), time.localtime(now)
+    if len(days) == 30:
+        return f"{time.strftime('%A %d %B', days[0])} to {time.strftime('%A %d %B', days[-1])}, week by week"
     when = ", ".join(time.strftime("%A %d %B", d) for d in days)
     if days[0].tm_yday == today.tm_yday:
         when += f". Today, only the time after {time.strftime('%H:%M', today)} is left"

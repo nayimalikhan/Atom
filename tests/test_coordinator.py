@@ -521,7 +521,7 @@ def test_a_plan_comes_before_any_questions(atom, ai):
     atom.memory.add("I like filming in the morning.", "fact", "test")
     plan = "Friday: record the first video.\nSaturday: rest.\nSunday: record the second.\nShall I put these on your list?"
     ai.replies = ["What are your priorities? Which days suit you?", plan]
-    events = ask(atom, "Plan my week")
+    events = ask(atom, "Plan my week, I am travelling on Monday")
     first = ai.requests[0][1]["messages"][-1]["content"]
     assert "Record two videos" in first and "filming in the morning" in first
     assert "redo" in kinds(events) and atom.store.messages()[-1]["text"] == plan

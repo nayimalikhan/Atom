@@ -89,6 +89,7 @@ uv run ruff check .
 | `atom/truth.py` | Compares what an AI says with what really happened |
 | `atom/memory.py` | Memories and the open list |
 | `atom/map.py` | How memories belong together |
+| `atom/plan.py` | Plans by the AI on this Mac |
 | `atom/links/` | Google, YouTube and n8n |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
 | `atom/backup.py` | Backups |
