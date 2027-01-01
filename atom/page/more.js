@@ -49,16 +49,16 @@ function googleSection(google) {
   box.append(el("p", "Reading only. Google itself stops Atom from sending, deleting or changing anything.", "note"));
   for (const account of google.accounts) {
     const row = el("div", "", "account");
-    row.append(el("span", account.name), el("small", `${account.kind !== "mail" ? "YouTube" : account.can?.includes("calendar") ? "Gmail and Calendar" : "Gmail"}, reading only`), act("Sign out", "small", () => change("google-off", { id: account.id })));
+    row.append(el("span", account.name), el("small", `${account.kind !== "mail" ? "YouTube" : [account.side, "Gmail", account.can?.includes("calendar") && "Calendar", account.can?.includes("drive") && "Drive"].filter(Boolean).join(", ")}, reading only`), account.kind !== "mail" ? "" : act(account.side === "Business" ? "Make it Personal" : "Make it Business", "small", () => change("google-side", { id: account.id, side: account.side === "Business" ? "Personal" : "Business" })), act("Sign out", "small", () => change("google-off", { id: account.id })));
     box.append(row);
   }
-  const start = (kind, file) => async () => { const answer = await change("google", { kind, file: file.id }); if (answer) location.href = answer.open; };
+  const start = (kind, file, side = "") => async () => { const answer = await change("google", { kind, file: file.id, side }); if (answer) location.href = answer.open; };
   if (google.practice.checked) {
     const { checked, right, enough } = google.practice;
     box.append(el("p", enough ? `I quietly guess what you’ll do with each email from a person. I was right ${right} times out of ${checked}.`
       : `I quietly guess what you’ll do with each email from a person. ${checked} checked so far, too few to judge.`, "note"));
   }
-  const skip = field("Never open email from or to (such as your employer: company.com)", { value: google.leave_out.join(", "), placeholder: "company.com" });
+  const skip = field("Never open anything from or to (such as your employer: company.com)", { value: google.leave_out.join(", "), placeholder: "company.com" });
   box.append(skip.box, act("Save", "plain", () => change("leave-out", { text: skip.input.value })));
   const setup = () => {
     const link = el("a", "Open Google’s setup page", "plain button");
@@ -67,12 +67,34 @@ function googleSection(google) {
   };
   for (const file of google.files) {
     const buttons = el("div", "", "row");
-    buttons.append(act("Add a mailbox", "plain", start("mail", file)), act("Mailbox and calendar", "plain", start("mail-calendar", file)), act("Add a YouTube channel", "plain", start("youtube", file)));
-    box.append(el("p", `Sign in with “${file.name}”`, "note file"), buttons);
+    const ticks = [["calendar", "Calendar"], ["drive", "Drive, Docs and Sheets"]].map(([part, name]) => {
+      const label = el("label", "", "check"), input = el("input");
+      Object.assign(input, { type: "checkbox", checked: true });
+      label.append(input, name);
+      return { part, input, label };
+    });
+    const pick = el("label", "This account is"), side = el("select");
+    const taken = google.accounts.map((a) => a.side);
+    side.append(...["Personal", "Business"].map((name) => { const o = el("option", name); o.value = name; return o; }));
+    side.value = taken.includes("Personal") && !taken.includes("Business") ? "Business" : "Personal";
+    pick.append(side);
+    const kind = () => ["mail", ...ticks.filter((t) => t.input.checked).map((t) => t.part)].join("-");
+    buttons.append(act("Sign in to Gmail and these", "plain", () => start(kind(), file, side.value)()), act("Add a YouTube channel", "plain", start("youtube", file)));
+    box.append(el("p", `Sign in with “${file.name}”`, "note file"), pick, ...ticks.map((t) => t.label), buttons);
   }
   const { box: label, input } = field(google.files.length ? "Add a sign-in file for another Google account" : "Google sign-in file", { type: "file", accept: ".json,application/json" });
   input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
   label.className = "file";
+  if (google.accounts.some((a) => a.can?.includes("drive"))) {
+    box.append(el("p", "Drive folders I may read, with what is inside them. I never look in any others.", "note file"));
+    for (const folder of google.folders) {
+      const row = el("div", "", "account");
+      row.append(el("span", folder.name), el("small", google.accounts.find((a) => a.id === folder.account)?.side || folder.account), act("Remove", "small", () => change("drive-remove", { id: folder.id })));
+      box.append(row);
+    }
+    const folder = field("Link of a Drive folder", { placeholder: "https://drive.google.com/drive/folders/…" });
+    box.append(folder.box, act("Add folder", "plain", () => change("drive-add", { link: folder.input.value })));
+  }
   setup();
   return rows(box, label);
 }

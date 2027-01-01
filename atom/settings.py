@@ -104,7 +104,7 @@ class Settings:
                 raise SettingsError("The night shift needs two different whole hours, such as 23 and 8.")
             if not _amount(values["night"]["usd"]):
                 raise SettingsError("The nightly limit must be a number, zero or more.")
-            if type(values["telegram"]["owner"]) is not int or not isinstance(values["google"]["accounts"], list):
+            if type(values["telegram"]["owner"]) is not int or not isinstance(values["google"]["accounts"], list) or not isinstance(values["drive"]["folders"], list):
                 raise SettingsError("The settings are not in a form Atom understands.")
             out = values["mail"]["leave_out"]
             if not isinstance(out, list) or not all(isinstance(w, str) and re.fullmatch(r"[^\s@\"(){}]+(@[^\s@\"(){}]+)?", w) and "." in w for w in out):

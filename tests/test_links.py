@@ -32,10 +32,10 @@ def google(settings, keys, web):
     return Google(settings, keys, web.hosts)
 
 
-def sign_in(google, web, kind="mail-full"):
+def sign_in(google, web, kind="mail-full", side=""):
     google.set_client(FILE)
     web.scopes = " ".join(SCOPES[kind])
-    asked = parse_qs(urlsplit(google.begin(kind, "id", "http://127.0.0.1:8765/google/done")).query)
+    asked = parse_qs(urlsplit(google.begin(kind, "id", "http://127.0.0.1:8765/google/done", side)).query)
     return google.finish(asked["state"][0], "code")
 
 

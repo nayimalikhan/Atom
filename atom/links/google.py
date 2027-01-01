@@ -17,18 +17,21 @@ import httpx
 from ..settings import Settings
 from ..tools import ToolError, Unsure
 
-LISTS = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
-SCOPES = {
-    # For now Settings offers only the reading ones, so Google itself refuses anything that sends or changes.
-    "mail": ["https://www.googleapis.com/auth/gmail.readonly"],
-    "mail-calendar": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events.readonly", LISTS],
-    "mail-full": ["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar.events", LISTS],
-    "youtube": ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"],
+SIDES = ("Personal", "Business")
+WHICH = "personal or business, or empty for both"
+GIVES = "https://www.googleapis.com/auth/"
+PARTS = {"mail": ["gmail.readonly"], "calendar": ["calendar.events.readonly", "calendar.calendarlist.readonly"], "drive": ["drive.readonly"]}
+# For now Settings offers only reading, so Google itself refuses anything that sends or changes.
+OFFERED = {"-".join(parts): parts for parts in (["mail"], ["mail", "calendar"], ["mail", "drive"], ["mail", "calendar", "drive"])}
+OPENS = {**OFFERED, "mail-full": ["mail", "calendar", "write"], "youtube": []}
+SCOPES = {kind: [GIVES + s for part in parts for s in PARTS[part]] for kind, parts in OFFERED.items()} | {
+    "mail-full": [GIVES + s for s in ("gmail.modify", "calendar.events", "calendar.calendarlist.readonly")],
+    "youtube": [GIVES + s for s in ("youtube.readonly", "yt-analytics.readonly")],
 }
-OPENS = {"mail": ["mail"], "mail-calendar": ["mail", "calendar"], "mail-full": ["mail", "calendar", "write"], "youtube": []}
 HOSTS = {
     "signin": "https://accounts.google.com/o/oauth2/v2/auth", "token": "https://oauth2.googleapis.com/token",
     "gmail": "https://gmail.googleapis.com/gmail/v1/users/me", "calendar": "https://www.googleapis.com/calendar/v3",
+    "drive": "https://www.googleapis.com/drive/v3", "sheets": "https://sheets.googleapis.com/v4/spreadsheets",
     "youtube": "https://www.googleapis.com/youtube/v3", "analytics": "https://youtubeanalytics.googleapis.com/v2",
 }
 
@@ -42,8 +45,26 @@ class Google:
         self.http = httpx.Client(timeout=httpx.Timeout(30, connect=8), limits=httpx.Limits(max_connections=8))
 
     # Which accounts are signed in
-    def accounts(self, kind: str, can: str = "") -> list[dict]:
-        return [a for a in self.settings["google"]["accounts"] if a["kind"] == kind and (not can or can in a.get("can", []))]
+    def accounts(self, kind: str, can: str = "", which: str = "") -> list[dict]:
+        """`which` is Personal or Business, in any spelling an AI may use. Anything else means both."""
+        wanted = next((side for side in SIDES if side.lower() in which.lower()), "") if not all(s.lower() in which.lower() for s in SIDES) else ""
+        return [a for a in self.settings["google"]["accounts"] if a["kind"] == kind and (not can or can in a.get("can", []))
+                and (not wanted or a.get("side") == wanted)]
+
+    def side(self, account_id: str) -> str:
+        """Which part of the owner's life this account belongs to."""
+        return next((a.get("side", "") for a in self.settings["google"]["accounts"] if a["id"] == account_id), "")
+
+    def set_side(self, account_id: str, side: str) -> None:
+        self.account(account_id)
+        if side not in SIDES:
+            raise ToolError("An account is either Personal or Business.")
+        self.settings.update({"google": {"accounts": [{**a, "side": side} if a["id"] == account_id else a for a in self.settings["google"]["accounts"]]}})
+
+    def left_out(self, people: list[str]) -> bool:
+        """Is anyone here on the owner's leave-out list, such as an employer? Nothing from them comes into Atom."""
+        found = [(p.lower(), p.lower().rpartition("@")[2]) for p in people if p]
+        return any(w in (p, home) or "@" not in w and home.endswith("." + w) for p, home in found for w in self.settings["mail"]["leave_out"])
 
     def account(self, account_id: str) -> dict:
         for account in self.settings["google"]["accounts"]:
@@ -75,11 +96,11 @@ class Google:
         self.keys.set(json.dumps({**self._clients(), client["id"]: client}), "google-clients")
 
     # Signing in
-    def begin(self, kind: str, client_id: str, back: str) -> str:
+    def begin(self, kind: str, client_id: str, back: str, side: str = "") -> str:
         """The address of Google's own sign-in page. `back` is where Google returns the owner to."""
         client, state, proof = self._client(client_id), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         self._asked = {k: v for k, v in self._asked.items() if time.time() - v["at"] < 900}
-        self._asked[state] = {"kind": kind, "client": client_id, "proof": proof, "back": back, "at": time.time()}
+        self._asked[state] = {"kind": kind, "client": client_id, "proof": proof, "back": back, "side": side, "at": time.time()}
         challenge = base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).rstrip(b"=").decode()
         return self.hosts["signin"] + "?" + urlencode({
             "client_id": client["id"], "redirect_uri": back, "response_type": "code", "scope": " ".join(SCOPES[kind]),
@@ -113,7 +134,7 @@ class Google:
                 account = {"id": channel["id"], "kind": "youtube", "name": channel["snippet"]["title"]}
         finally:
             self._passes.pop(temporary, None)
-        account |= {"client": client["id"], "can": OPENS[asked["kind"]]}
+        account |= {"client": client["id"], "can": OPENS[asked["kind"]], "side": asked["side"]}
         self.keys.set(given["refresh_token"], f"google:{account['id']}")
         others = [a for a in self.settings["google"]["accounts"] if a["id"] != account["id"]]
         self.settings.update({"google": {"accounts": [*others, account]}})
@@ -163,7 +184,7 @@ class Google:
             self._passes[account_id] = (given["access_token"], time.time() + given.get("expires_in", 3600) - 60)
             return given["access_token"]
 
-    def call(self, account_id: str, method: str, service: str, path: str, params=None, body=None) -> dict:
+    def call(self, account_id: str, method: str, service: str, path: str, params=None, body=None, raw=False):
         if method != "GET" and "write" not in self.account(account_id).get("can", []):
             raise ToolError("This account is connected for reading only, so I can't change or send anything there.")
         for attempt in range(2):
@@ -194,4 +215,6 @@ class Google:
             off = "has not been used" in reason or "is disabled" in reason
             raise ToolError("This Google service isn't switched on in your Google Cloud project yet." if off
                             else f"Google refused this ({response.status_code}).")
+        if raw:
+            return response.content.decode("utf-8", "replace")
         return response.json() if response.content else {}

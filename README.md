@@ -35,8 +35,8 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 | Replace a file | Asks first |
 | Delete a file | Asks first, and needs the words "Yes, I confirm". A copy is kept. |
 | Remember a fact, add to your list | Goes ahead, then tells you |
-| Read email, calendar, YouTube and n8n | Goes ahead |
-| Open email about money, passwords or sign-in codes | Never |
+| Read email, calendar, chosen Drive folders, YouTube and n8n | Goes ahead |
+| Open email or Drive files about money, passwords or sign-in codes | Never |
 | Send an email, invite, move or answer an event | Asks first |
 | Email someone new, cancel an event | Asks first, and needs "Yes, I confirm" |
 | Payments, banking, passwords, security settings | Never |
@@ -63,7 +63,8 @@ To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom
 
 ## Connect email and n8n, for reading only
 
-- **Google.** In Settings, Google, open Google's setup page while signed in to the account Atom should read. Create the desktop app there, download the JSON file, choose it in Atom and press "Add a mailbox". Do this once for each Google account. Atom asks Google only for reading, so Google refuses anything else.
+- **Google.** In Settings, Google, open Google's setup page while signed in to the account Atom should read. Create the desktop app there, download the JSON file, choose it in Atom, say whether the account is Personal or Business, tick what Atom may read besides Gmail, and sign in. Email, events and files then show which account they belong to. Do this once for each Google account. Atom asks Google only for reading, so Google refuses anything else.
+- **Drive.** Google's reading permission covers all of Drive. Atom looks only in the folders you add by link in Settings, and there it leaves files about money, passwords or identity papers closed. It reads Docs, Sheets, Slides and plain text.
 - **n8n.** Make an API key with only `workflow:list`, `execution:list` and `execution:read`, and paste it in Settings, n8n.
 
 The home screen then shows email that seems to need you, a "not sure" list, and how much was set aside. Only the AI on your Mac helps sort it. Atom also guesses what you will do with each email, and checks itself two days later. It keeps no words from your email for this.

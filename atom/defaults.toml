@@ -25,6 +25,7 @@ folder = "~/Atom"    # the only folder Atom can touch
 "mail.send" = "ask"
 "mail.send_new" = "confirm"  # the first message to someone new
 "calendar.read" = "go"
+"drive.read" = "go"
 "calendar.add" = "tell"      # with no other guests
 "calendar.invite" = "ask"
 "calendar.move" = "ask"
@@ -39,6 +40,9 @@ accounts = []
 
 [mail]
 leave_out = []       # addresses or domains whose email Atom never opens, such as an employer's
+
+[drive]
+folders = []         # the only Google Drive folders Atom may look in. None until you pick one
 
 [telegram]
 owner = 0            # the one Telegram account Atom answers
