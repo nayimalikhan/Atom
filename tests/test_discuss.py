@@ -44,7 +44,8 @@ def test_plain_words_start_a_discussion(text):
 
 
 @pytest.mark.parametrize("text", ["What is the difference between Claude and GPT?", "How do Claude and GPT work together?", "Ask GPT to brainstorm names",
-                                  "Discuss my launch", "Should I use Claude and GPT together?", "Don't discuss this with GPT and Claude",
+                                  "Discuss my launch", "I need to come up with gift ideas for both of them", "Let's discuss the two models of the camera",
+                                  "Help me talk to both of them about the rent", "Write a post about how Claude and GPT work together", "Should I use Claude and GPT together?", "Don't discuss this with GPT and Claude",
                                   "Add discuss names with Claude and GPT to my list", "I had a discussion with Claude and GPT yesterday"])
 def test_nothing_else_does(text):
     assert not discuss.asked(text)

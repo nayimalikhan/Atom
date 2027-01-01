@@ -18,11 +18,13 @@ MOST = 4    # and with the owner stepping in
 ROUND, ENDING = 0.10, 0.05  # dollars that one more exchange, and the last answer, could need
 
 _GPT = r"(?:chat\s?)?g\.?\s?p\.?\s?t\b"
-_BOTH = re.compile(rf"(?=.*\bclaude\b)(?=.*\b{_GPT})|\b(?:both|the two|all three) (?:of (?:them|you)|ais?\b|models?\b)", re.IGNORECASE | re.DOTALL)
+_BOTH = re.compile(rf"(?=.*\bclaude\b)(?=.*\b{_GPT})|\b(?:both|the two|all three) (?:of you\b|ais?\b|ai models?\b)"
+                   # "both of them" may be two people, unless they are told to talk
+                   r"|^\W*(?:(?:atom|please|now|ok|okay|can you|could you)\W+)*(?:get|ask|have|let) (?:both|the two|all three) of them (?:to )?(?:discuss|debate|brainstorm|ideate|talk|think|come up)\b", re.IGNORECASE | re.DOTALL)
 _TALK = re.compile(r"\b(?:discuss(?:ion|ing)?|debate|brainstorm(?:ing)?|ideat(?:e|ing)|heads together|talk (?:(?:it|this|that) )?(?:over|through|with|to|about)|"
                    r"together|conversation|come up with|back and forth|round ?table|think (?:about|of)|(?:ask|get|have) both)\b", re.IGNORECASE)
 _ABOUT_THEM = re.compile(
-    r"\W*(?:(?:hey|hi|ok|okay|so|and|atom|please)\W+)*(?:what(?! (?:do|would) )|how|why|which|who|when|where|is|are|does|did|should|compare|remember|remind|add|i(?:['’]ve| have)? had)\b"
+    r"\W*(?:(?:hey|hi|ok|okay|so|and|atom|please)\W+)*(?:what(?! (?:do|would) )|how|why|which|who|when|where|is|are|does|did|should|write|draft|explain|compare|remember|remind|add|i(?:['’]ve| have)? had)\b"
     r"|.*\b(?:don['’]?t|do not|without)\b.{0,30}\b(?:claude|gpt|both|discuss\w*)\b", re.IGNORECASE | re.DOTALL)
 _ASKING = re.compile(
     rf"\b(?:claude|{_GPT}|atom|both|three|two|them|you|your|their|ais?|models?|discuss(?:ion|ing)?|debate|brainstorm(?:ing)?|ideat(?:e|ing)|heads|together|talk|over|through|"
