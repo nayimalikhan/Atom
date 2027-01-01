@@ -6,8 +6,11 @@
 <title>Atom</title>
 <link rel="stylesheet" href="/page.css">
 <script src="/tablet.js" defer></script>
+<script src="/words.js" defer></script>
 <script src="/page.js" defer></script>
+<script src="/call.js" defer></script>
 <script src="/more.js" defer></script>
+<script src="/map.js" defer></script>
 <script src="/home.js" defer></script>
 <script src="/atom.js" defer></script>
 </head>
@@ -24,23 +27,26 @@
   <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></symbol>
   <symbol id="i-chat" viewBox="0 0 20 20"><path d="M4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H9l-4 3v-3h-.5A1.5 1.5 0 0 1 3 12.5v-7A1.5 1.5 0 0 1 4.5 4z"/></symbol>
   <symbol id="i-back" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 20 20"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5"/></symbol>
+  <symbol id="i-call" viewBox="0 0 20 20"><path d="M4.2 3.5h2.6l1.4 3.6-1.8 1.3a9.6 9.6 0 0 0 5.2 5.2l1.3-1.8 3.6 1.4v2.6a1.5 1.5 0 0 1-1.6 1.5A13.2 13.2 0 0 1 2.700 5.100a1.5 1.5 0 0 1 1.5-1.6z"/></symbol>
   <symbol id="i-dot" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5"/></symbol>
 </svg>
 <aside class="side">
   <h1>Atom</h1>
   <p id="status" role="status"></p>
   <div class="who">
-    <button type="button" class="hero" data-talk data-wait="1" aria-label="Talk to Atom"><canvas id="atom"></canvas></button>
+    <button type="button" class="hero" data-talk data-wait="1" aria-label="Call Atom"><canvas id="atom"></canvas></button>
     <h2 id="hello">Hello.</h2>
     <p id="hint" aria-live="polite"></p>
-    <button id="talk" type="button" data-talk data-wait="1" aria-pressed="false">Talk to Atom</button>
-    <p class="keys">or press Control, Option and Space anywhere</p>
+    <button id="talk" type="button" data-talk data-wait="1" aria-pressed="false"><svg><use href="#i-call"/></svg><span>Call Atom</span></button>
+    <p class="keys">Control, Option, Space opens Atom</p>
   </div>
   <form id="ask">
     <label class="hidden" for="text">Message to Atom</label>
-    <textarea id="text" rows="1" placeholder="Type instead"></textarea>
+    <textarea id="text" rows="1" placeholder="Type a message"></textarea>
+    <button id="record" type="button" class="toggle" data-wait="1" aria-pressed="false" aria-label="Say it, and I write it here" title="Say it, and I write it here. You check it before it’s sent."><svg><use href="#i-mic"/></svg></button>
     <label class="toggle" title="Keep this message on my Mac. No AI outside this Mac will see it."><input id="mac-only" type="checkbox" aria-label="Keep this message on my Mac"><svg><use href="#i-lock"/></svg></label>
-    <label class="toggle" title="Read out the start of each reply"><input id="speak" type="checkbox" aria-label="Speak replies"><svg><use href="#i-sound"/></svg></label>
+    <label class="toggle" title="Read out the start of each reply. On a call I always speak."><input id="speak" type="checkbox" aria-label="Speak replies"><svg><use href="#i-sound"/></svg></label>
     <button id="send" type="submit" class="icon" aria-label="Send" title="Send"><svg><use href="#i-send"/></svg></button>
   </form>
   <button id="usage" type="button" aria-expanded="false" aria-controls="using" title="What Atom is using"></button>
@@ -51,13 +57,14 @@
     <nav>
       <button id="new-chat" type="button" class="icon" data-wait="1" title="Start a new conversation" aria-label="Start a new conversation"><svg><use href="#i-new"/></svg></button>
       <button id="show-chat" type="button" class="icon" title="Conversation" aria-label="Conversation"><svg><use href="#i-chat"/></svg></button>
-      <button id="show-memory" type="button" class="icon" title="Memory and open list" aria-label="Memory and open list"><svg><use href="#i-memory"/></svg></button>
+      <button id="show-memory" type="button" class="icon" title="Memory map and open list" aria-label="Memory map and open list"><svg><use href="#i-memory"/></svg></button>
       <button id="show-activity" type="button" class="icon" title="Activity" aria-label="Activity"><svg><use href="#i-activity"/></svg></button>
       <button id="show-settings" type="button" class="icon" title="Settings" aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
       <button id="stop" type="button">Stop everything</button>
     </nav>
   </header>
   <p id="banner" hidden></p>
+  <p id="muted" class="note" hidden>My reminders can’t appear on your screen yet. <button id="unmute" type="button" class="small">Allow notifications</button></p>
   <main id="home">
     <section id="needs"><h3>Needs you <small id="needs-count"></small></h3><div id="open" class="needs"></div></section>
     <section><h3>Today <small id="date"></small></h3><ul id="times"></ul><p id="day-note" class="note"></p></section>
@@ -99,12 +106,21 @@
   <div id="links"></div>
 </dialog>
 <dialog id="memory">
-  <div class="top"><h2>Open list</h2><button type="button" id="memory-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <ul id="items" class="list"></ul>
-  <h2 class="second">What I remember</h2>
-  <p class="note">All of it is on this Mac, and yours to correct or delete.</p>
-  <p id="memory-error" class="error" role="alert"></p>
-  <ul id="memories" class="list"></ul>
+  <div class="top"><h2>Memory</h2><button type="button" id="memory-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="memory">
+    <section class="map"><div id="map" tabindex="-1"></div><p id="map-note" class="note"></p></section>
+    <section class="notes">
+      <p id="memory-error" class="error" role="alert"></p>
+      <div id="topic" hidden></div>
+      <div id="all-notes">
+        <h3>Open list</h3>
+        <ul id="items" class="list"></ul>
+        <h3>What I remember</h3>
+        <p class="note">All of it is on this Mac, and yours to correct or delete.</p>
+        <ul id="memories" class="list"></ul>
+      </div>
+    </section>
+  </div>
 </dialog>
 <dialog id="activity">
   <div class="top"><h2>Activity</h2><button type="button" id="activity-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

@@ -10,6 +10,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import webbrowser
 from contextlib import suppress
 from importlib.metadata import version
@@ -39,13 +40,15 @@ from .mac import InstallError, install
 from .privacy import hide_secrets
 from .settings import Settings, SettingsError
 from .store import Store
+from .tidy import quick
 from .tools import ToolError
 from .usage import Usage
 
 PORT = 8765
 PAGE = Path(__file__).parent / "page"
 FILES = {"/": "index.html", "/page.css": "page.css", "/page.js": "page.js", "/more.js": "more.js", "/home.js": "home.js",
-         "/atom.js": "atom.js", "/tablet.js": "tablet.js"}
+         "/atom.js": "atom.js",
+         "/tablet.js": "tablet.js", "/words.js": "words.js", "/call.js": "call.js", "/listen.js": "listen.js", "/map.js": "map.js"}
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -148,6 +151,14 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         needs = len(store.pending_approvals()) + len(atom.shares) + interrupted
         return JSONResponse(await asyncio.to_thread(today.look, needs, bool(running), "again" in request.query_params))
 
+    async def whole_map(request: Request):
+        """Looking at the map is also a reason to finish it."""
+        if atom.map.waiting() and not store.stopped and not atom.jobs:
+            filing = asyncio.create_task(atom.map.catch_up(lambda: bool(atom.jobs)))
+            greeting.add(filing)
+            filing.add_done_callback(greeting.discard)
+        return JSONResponse(atom.map.look())
+
     async def earlier(request: Request):
         before = request.query_params.get("before", "")
         return JSONResponse({"messages": store.messages_before(int(before) if before.isdecimal() and len(before) < 16 else 0)})
@@ -166,7 +177,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             raise Refused("There was no message.")
         if len(text) > 50_000:
             raise Refused("That message is too long. Save it as a file in the Atom folder and ask me to read it.")
-        return stream(atom.ask(text.strip(), choice))
+        return stream(atom.ask(text.strip(), choice, call=data.get("call") is True))
 
     async def approve(request: Request):
         data = await body(request)
@@ -197,6 +208,8 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             if len(sound) > LONGEST * RATE * 2:
                 raise Refused("That was over five minutes. Try it in shorter parts.")
         heard = hide_secrets(await asyncio.to_thread(ears.hear, bytes(sound)))
+        if "call" in request.query_params:  # in a call every moment counts, so only the quick clean-up runs
+            return JSONResponse({"text": quick(heard) if heard else ""})
         return JSONResponse({"text": await atom.tidy(heard) if heard else ""})
 
     async def listen(request: Request):
@@ -303,6 +316,12 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             atom.memory.add(str(data.get("text", "")), old["kind"], "Corrected by you", number)
         elif what == "finish":
             atom.memory.finish(number)
+        elif what == "later":
+            atom.memory.later(number, time.time() + 600)
+        elif what == "rename":
+            atom.map.rename(number, str(data.get("text", "")))
+        elif what == "drop":
+            atom.map.drop(number)
         else:
             raise Refused("Atom doesn't know that change.")
         return JSONResponse({"ok": True})
@@ -313,7 +332,8 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
     app = Starlette(
         routes=[
             *[Route(path, page) for path in FILES],
-            Route("/api/state", state), Route("/api/usage", usage), Route("/api/day", day), Route("/api/earlier", earlier), Route("/google/done", google_done),
+            Route("/api/state", state), Route("/api/usage", usage), Route("/api/day", day), Route("/api/earlier", earlier),
+            Route("/api/map", whole_map), Route("/google/done", google_done),
             *[Route(f"/api/{name}", handler, methods=["POST"]) for name, handler in {
                 "chat": chat, "approve": approve, "reject": reject, "keep": keep, "dismiss": dismiss, "stop": stop,
                 "settings": save_settings, "new-chat": new_chat,
@@ -343,6 +363,12 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         await app(scope, receive, send_with_headers)
 
     return guarded
+
+
+def tell_the_app(text: str, item: int | None = None) -> None:
+    """The Mac app shows this as Atom's own notification. Only the app reads what Atom prints here."""
+    with suppress(OSError, ValueError):
+        print(json.dumps({"notify": text[:300], "item": item}), flush=True)
 
 
 def own_token(settings: Settings) -> str:
@@ -406,6 +432,8 @@ def main() -> None:
             await asyncio.sleep(0.05)
         if server.started and chosen.serve:
             print(address, flush=True)  # only the app that started Atom can read this
+
+            links.watch.notify = tell_the_app
 
             def leave_with_the_app():
                 sys.stdin.buffer.read()

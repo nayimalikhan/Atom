@@ -55,12 +55,12 @@ function spinning() {
 }
 
 function inShort(text) {
-  const plain = text.replace(/^\s*(?:\*\*[^*\n]+\*\*|#+ .*)\s*$/gm, "").replace(/[*`#]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
+  const plain = aloud(text.replace(/^\s*(?:\*\*[^*\n]+\*\*|#+ .*)\s*$/gm, "")).replace(/\s+/g, " ").trim();
   return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
 }
 
 function drawDay() {
-  if (!passing && !recorder) tell();
+  if (!passing && !recorder && !call) tell();
   $("date").textContent = new Date(day.now * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   const rows = day.rows.map((r) => timeRow(r, day.now));
   if (rows.length) {
@@ -176,7 +176,7 @@ $("earlier").addEventListener("click", async () => {
 let left = 0;
 window.addEventListener("blur", () => { left = Date.now(); });
 window.addEventListener("focus", () => {
-  if (busy || recorder) return;
+  if (busy || recorder || call) return;
   if (left && Date.now() - left > 600_000 && !$("text").value) show("home");
   lookAtDay();
 });

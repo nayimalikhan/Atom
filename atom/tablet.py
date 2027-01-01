@@ -34,8 +34,8 @@ PORT = 8766
 KEY = "tablet-certificate"
 LETTERS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # none that look alike
 MINUTES, TRIES, ROUNDS = 5, 5, 600_000
-MAY_GET = {"/", "/page.css", "/page.js", "/more.js", "/atom.js", "/tablet.js", "/api/state", "/api/usage", "/home.js",
-           "/api/day", "/api/earlier"}
+MAY_GET = {"/", "/page.css", "/page.js", "/more.js", "/atom.js", "/tablet.js", "/home.js", "/words.js", "/call.js", "/listen.js",
+           "/map.js", "/api/map", "/api/state", "/api/usage", "/api/day", "/api/earlier"}
 MAY_POST = {f"/api/{name}" for name in (
     "chat", "approve", "reject", "keep", "dismiss", "stop", "new-chat", "hello", "memory", "hear", "listen")}
 

@@ -26,6 +26,7 @@ if (window.AtomTablet) {
   const waiting = new Map();
   window.SpeechSynthesisUtterance = class { constructor(text = "") { this.text = text; } };
   Object.defineProperty(window, "speechSynthesis", { value: {
+    get speaking() { return waiting.size > 0; },
     get pending() { return waiting.size > 0; },
     getVoices: () => [{ name: "This tablet’s voice", voiceURI: "tablet", lang: "en", localService: true, default: true }],
     speak(words) {

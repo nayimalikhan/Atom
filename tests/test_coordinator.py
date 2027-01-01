@@ -434,8 +434,10 @@ def test_what_atom_can_do_follows_what_is_really_set_up(atom):
 
     atom.connections = [SimpleNamespace(name="Gmail", ready=True), SimpleNamespace(name="n8n", ready=False)]
     atom.phone = SimpleNamespace(name="Telegram", ready=False)
-    ready, _, later = said(ask(atom, "What can you do?")).partition("Opens when you sign in")
-    assert "Once Claude is added" in ready and "Gmail" in ready and "n8n" not in ready and "n8n" in later and "Telegram" in later
+    answer = said(ask(atom, "What can you do?"))
+    state = {row.split(" | ")[0].strip("| "): row.split(" | ")[-1].strip("| ") for row in answer.splitlines() if row.startswith("| ")}
+    assert "Once Claude is added" in answer
+    assert state["Gmail"] == "Connected" and state["n8n"] == state["Telegram"] == "Waiting for your sign-in"
 
 
 @pytest.mark.parametrize("text", ["What can you do about my rent?", "How can you help me write a speech?", "What can you do with garden.txt", "What do you do when it fails"])

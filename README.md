@@ -7,6 +7,8 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 ## How it works
 
 - **You only talk to Atom.** One coordinator takes each request, picks an AI, and carries the work through. A small line under each reply shows which AI did the work.
+- **Three ways in.** Type, call or record. On a call you just talk: Atom notices when you stop, answers out loud and listens again. Recording puts your words in the box, to check before you send them.
+- **Memory is a map.** The AI on your Mac sorts what you tell it into people, projects and other topics around you, and links what belongs together. Every topic and link comes from a note you can read, correct or delete.
 - **Speech stays on the Mac.** A small model turns your words into text, the AI on your Mac tidies slips and punctuation before you see them, and the Mac's own voices read replies. Code stops the tidying from changing names, numbers, dates or a "no". Sound is never saved or sent.
 - **More than one brain.** A free model on the Mac handles small and private things. When you turn Claude on, it gets the bigger work, or anything you ask it for by name. Others can be added without changing the rest.
 - **A permission gate that AI cannot change.** It is ordinary code, outside any AI. Each kind of action goes ahead, waits for a yes, or is never allowed.
@@ -86,6 +88,7 @@ uv run ruff check .
 | `atom/brains.py` | The local AI and Claude |
 | `atom/truth.py` | Compares what an AI says with what really happened |
 | `atom/memory.py` | Memories and the open list |
+| `atom/map.py` | How memories belong together |
 | `atom/links/` | Google, YouTube and n8n |
 | `atom/phone.py`, `atom/watch.py` | Telegram, and what Atom does without being asked |
 | `atom/backup.py` | Backups |

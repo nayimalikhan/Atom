@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from . import abilities
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, LocalBrain, Turn
 from .gate import Gate, Result
+from .map import Map
 from .memory import Memory, memory_tools
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .settings import Settings
@@ -42,7 +43,10 @@ Never open with a question or hold the work back for an answer. Ask at most one 
 - Bring a proposed fix with every problem, and say which option you would pick.
 - Humour is dry during work and playful in downtime. Never joke about problems, money, health or approvals.
 - Be concise and complete: cover every part of what was asked, once, in as few words as that takes. No preamble, recap, \
-repeated options or closing offer. Use a list only when it is quicker to read.
+repeated options or closing offer.
+- Make a written answer easy to scan, in Markdown. Several things with the same details, such as a schedule, a comparison or prices, go in a \
+table with short cells. Steps and separate points go in a list. An answer with parts gets a short "## " heading for each. A short answer is \
+plain sentences, with none of this.
 - No flattery, drama or long apologies. Own a mistake in one line.
 - When you disagree, say what looks wrong, why, and what you would do instead, and ask for the owner's \
 reason. Hold only that task until there is a reason. Any reason counts, and then you commit. Never argue \
@@ -133,6 +137,7 @@ class Coordinator:
         self.spending = Spending(settings, store)
         self.local = LocalBrain(settings)
         self.tidy = Tidy(self.local)
+        self.map = Map(self.memory, self.local)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.jobs: set[asyncio.Task] = set()
         self.shares: dict[str, dict] = {}  # sharing cards, kept only until Atom quits
@@ -161,8 +166,8 @@ class Coordinator:
         self.store.close_interrupted_actions()
 
     async def ask(self, text: str | None, choice: str = "auto", share: str | None = None,
-                  resume: str | None = None) -> AsyncIterator[dict]:
-        """A message from the owner. `share` is a yes to one sharing card: exactly what it showed, once."""
+                  resume: str | None = None, call: bool = False) -> AsyncIterator[dict]:
+        """A message from the owner. `share` is a yes to one sharing card: exactly what it showed, once. In a `call` the answer is heard."""
         began = time.monotonic()
         if self.store.stopped:
             yield {"type": "error", "text": "The stop switch is on, so I'm not doing anything. Turn it off first."}
@@ -200,7 +205,7 @@ class Coordinator:
             task = self.store.add_task(text, private)
             message = {"id": self.store.add_message("user", text, private, task=task)}
 
-        async for event in self._work(task, message["id"], text, choice, private, given, began, ack_ms):
+        async for event in self._work(task, message["id"], text, choice, private, given, began, ack_ms, call=call):
             yield event
         yield {"type": "done"}
 
@@ -247,8 +252,9 @@ class Coordinator:
     # Inside one request
 
     async def _work(self, task, message_id, text, choice, private, given, began, ack_ms,
-                    did=()) -> AsyncIterator[dict]:
+                    did=(), call=False) -> AsyncIterator[dict]:
         run = _Run(task, message_id, text, private, given, did)
+        run.call = call
         if answer := self._just_did(text) or self._abilities(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
@@ -383,6 +389,9 @@ class Coordinator:
         if run.named:
             history[-1]["content"] += ("\n\n(Atom has already brought Claude in for this, so do the task itself now. Answer as Atom, in the first person.)" if brain.cloud else
                                        "\n\n(Claude can't take this one, and the owner has been told why. Do the task itself now.)")
+        if run.call:
+            history[-1]["content"] += ("\n\n(This is a voice call, so your answer is heard, not read. Say it in one to four short spoken sentences. No list, table, "
+                                       "heading or symbols. If it truly needs more, give the gist and offer the rest. Don't mention this note.)")
         if PLANS.search(run.text):
             history[-1]["content"] += self._for_a_plan(brain, run.text)
         if fits := self.memory.about(run.text, brain.cloud):  # a small AI uses what is beside the question best
@@ -654,4 +663,5 @@ class _Run:
         self.said, self.note, self.progressed = "", "", False
         self.outside = False  # has it read words from other people?
         self.brain, self.model = None, None
+        self.call = False  # is the answer heard rather than read?
         self.named = False  # did the owner ask for Claude by name?

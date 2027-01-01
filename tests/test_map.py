@@ -1,0 +1,107 @@
+"""The map: what the notes are about, how they belong together, and nothing the notes don't say."""
+
+import asyncio
+import json
+
+import pytest
+
+from atom.tools import ToolError
+from tests.test_coordinator import ask
+
+
+def note(atom, ai, text, things=(), ties=(), same=None, kind="fact", private=False):
+    number = atom.memory.add(text, kind, "test", private=private)
+    ai.replies = [json.dumps({"things": [{"name": n, "kind": k} for n, k in things], "ties": ties, "same_as": same})]
+    asyncio.run(atom.map.catch_up())
+    return number
+
+
+def names(atom):
+    return {t["name"]: t["kind"] for t in atom.map.look()["things"]}
+
+
+def test_notes_about_the_same_thing_meet_on_the_map(atom, ai):
+    note(atom, ai, "Meera designs the Blue Kite app.", [("Meera", "person"), ("Blue Kite", "project")], [["Meera", "designs", "Blue Kite"]])
+    note(atom, ai, "blue kite launches in March.", [("Blue Kite", "project")])
+    look = atom.map.look()
+    assert names(atom) == {"Meera": "person", "Blue Kite": "project"} and look["waiting"] == 0
+    assert len(next(t for t in look["things"] if t["name"] == "Blue Kite")["notes"]) == 2 and look["ties"][0]["word"] == "designs"
+
+
+def test_only_what_the_note_says_is_kept(atom, ai):
+    note(atom, ai, "I like window seats.", [("window seat", "like"), ("Lufthansa", "app"), ("I", "person"), ("seats", "spaceship")],
+         [["window seat", "on", "Lufthansa"]])
+    assert names(atom) == {"window seat": "like", "seats": "topic"} and not atom.map.look()["ties"]
+
+
+@pytest.mark.parametrize("reply", ["Sorry, I can't.", '{"things": "x", "ties": 5}', "{broken", '{"things": [5], "ties": [[1]]}', "[1]"])
+def test_a_reply_that_makes_no_sense_costs_nothing(atom, ai, reply):
+    atom.memory.add("I like tea.", "fact", "test")
+    ai.replies = [reply]
+    asyncio.run(atom.map.catch_up())
+    assert atom.map.look()["things"] == [] and not atom.map.waiting() and len(atom.memory.all()) == 1
+
+
+def test_a_question_finds_what_is_one_step_away(atom, ai):
+    note(atom, ai, "Meera designs Blue Kite.", [("Meera", "person"), ("Blue Kite", "project")], [["Meera", "designs", "Blue Kite"]])
+    note(atom, ai, "Blue Kite launches in March.", [("Blue Kite", "project")])
+    note(atom, ai, "I like tea.", [("tea", "like")])
+    assert atom.memory.about("How is Meera?", cloud=False) == ["Meera designs Blue Kite.", "Blue Kite launches in March."]
+    for n in range(200):
+        atom.memory.add(f"Something else entirely, number {n}, with some more words.", "fact", "test")
+    known = atom.memory.as_context("How is Meera?", cloud=False)
+    assert "launches in March" in known and "I like tea" not in known
+
+
+def test_private_notes_never_reach_the_cloud_by_way_of_the_map(atom, ai):
+    note(atom, ai, "Meera designs Blue Kite.", [("Meera", "person"), ("Blue Kite", "project")], [["Meera", "designs", "Blue Kite"]])
+    note(atom, ai, "Blue Kite owes money.", [("Blue Kite", "project")], private=True)
+    assert atom.memory.about("How is Meera?", cloud=True) == ["Meera designs Blue Kite."]
+    assert all(kind == "local" for kind, _ in ai.requests)
+
+
+def test_two_notes_that_say_the_same_become_one(atom, ai):
+    first = note(atom, ai, "I like window seats.", [("window seats", "like")])
+    second = note(atom, ai, "I really like window seats on trains.", [("window seats", "like")], same=first)
+    assert [m["id"] for m in atom.memory.all()] == [second] and atom.map.things()[0]["notes"] == [second]
+    atom.memory.forget(second)
+    assert not atom.store.db.execute("SELECT * FROM memories").fetchall() and atom.map.things() == []
+
+
+@pytest.mark.parametrize("old, new", [("I like window seats.", "I don't like window seats."), ("Rent is due on the 5th.", "Rent is due on the 7th."),
+                                      ("Meera runs sales.", "Meera runs design.")])
+def test_nothing_is_merged_when_something_would_be_lost(atom, ai, old, new):
+    first = note(atom, ai, old)
+    note(atom, ai, new, same=first)
+    assert len(atom.memory.all()) == 2
+
+
+def test_the_owner_can_rename_join_and_take_off(atom, ai):
+    note(atom, ai, "Meera designs Blue Kite.", [("Meera", "person"), ("Blue Kite", "project")], [["Meera", "designs", "Blue Kite"]])
+    note(atom, ai, "BK launches in March.", [("BK", "topic")])
+    ids = {t["name"]: t["id"] for t in atom.map.things()}
+    atom.map.rename(ids["BK"], "blue kite")
+    assert {t["name"]: len(t["notes"]) for t in atom.map.things()} == {"Meera": 1, "Blue Kite": 2}
+    atom.map.drop(ids["Meera"])
+    assert list(names(atom)) == ["Blue Kite"] and not atom.map.look()["ties"] and len(atom.memory.all()) == 2
+    with pytest.raises(ToolError):
+        atom.map.rename(ids["Meera"], "Someone")
+
+
+def test_filing_steps_aside_for_the_owner_and_waits_for_the_ai(atom, ai, settings):
+    atom.memory.add("I like tea.", "fact", "test")
+    asyncio.run(atom.map.catch_up(lambda: True))
+    settings.update({"local": {"url": "http://127.0.0.1:9/v1"}})
+    asyncio.run(atom.map.catch_up())
+    assert len(atom.map.waiting()) == 1 and not ai.requests
+
+
+def test_an_answer_in_a_call_is_meant_to_be_heard(atom, ai):
+    ai.replies = ["Short.", "Long."]
+
+    async def collect():
+        return [e async for e in atom.ask("Explain tides", "local", call=True)]
+    asyncio.run(collect())
+    assert "This is a voice call" in json.dumps(ai.requests[0][1])
+    ask(atom, "Explain tides")
+    assert "This is a voice call" not in json.dumps(ai.requests[1][1])
