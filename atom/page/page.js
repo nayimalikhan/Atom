@@ -188,10 +188,14 @@ function follow() {
 
 // What each side of a discussion thinks, as it goes.
 function talkLine(e) {
-  const line = el("div", "", "line plan"), what = e.who === "goal" ? "The goal" : CLOUD[e.who] || "Where they are";
-  line.append(el("strong", what), el("p", e.text));
+  const line = el("div", "", "line plan"), what = e.who === "goal" ? "The goal" : CLOUD[e.who] || `Round ${e.number}`;
+  line.append(el("strong", what));
+  for (const doubt of e.doubts || []) line.append(el("p", doubt));
+  line.append(el("p", e.text));
+  for (const [name, value] of [["Target", e.target], ["By", e.by], ["Limits", e.limits]]) if (value) line.append(el("p", `${name}: ${value}`));
   if (e.good) line.append(el("p", `A good answer: ${e.good}`));
   if (e.facts?.length) line.append(el("p", `What I told them about you: ${e.facts.join(" ")}`));
+  if (e.habits?.length) line.append(el("p", `How you usually choose: ${e.habits.join(" ")}`));
   return line;
 }
 

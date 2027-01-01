@@ -186,6 +186,8 @@ class Coordinator:
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.gpt = GPTBrain(settings, self.spending, keys, gpt_url)
         self.talk: discuss.Discussion | None = None  # the discussion that is running, so the owner can step in
+        self.traits = None  # how the owner chooses, once attached. `confirmed(text)` gives the sentences the owner agreed to
+        self.before_talk: dict | None = None  # a discussion that waits for the owner's answer to a question or two
         self.jobs: set[asyncio.Task] = set()
         self.night = Night(self)
         self.shares: dict[str, dict] = {}  # sharing cards, kept only until Atom quits
@@ -312,6 +314,10 @@ class Coordinator:
                     did=(), call=False) -> AsyncIterator[dict]:
         run = _Run(task, message_id, text, private, given, did)
         run.call = call
+        if self.before_talk and message_id and choice == "auto" and (before := self._answers_first(text)):
+            async for event in self._discuss(run, began, ack_ms, before):
+                yield event
+            return
         if answer := self.promises.reply(text, message_id) or self._just_did(text) or self._abilities(text) or self.night.answer(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
@@ -440,24 +446,64 @@ class Coordinator:
             return "claude"
         return "gpt" if any(p.search(text) for p in (FEELS, OWN_LIFE, CREATIVE, PLANS)) else "claude"
 
-    async def _discuss(self, run: "_Run", began: float, ack_ms: int) -> AsyncIterator[dict]:
+    def _answers_first(self, text: str) -> dict | None:
+        """Is this the answer Atom asked for before a discussion? A new question or job isn't."""
+        before = self.before_talk
+        if time.time() - before["at"] > 1_800:
+            self.before_talk = None
+            return None
+        # Only straight after the questions. Later it could be about anything, even a "go ahead", and a discussion costs money.
+        last = self._last()
+        if not last or last["id"] != before.get("asked"):
+            self.before_talk = None
+            return None
+        other = text.rstrip().endswith("?") or discuss.asked(text) or SMALL_JOB.match(text.strip()) or ALWAYS_SMALL.match(text) or self._named(text) or wanted(text)
+        return None if other and not discuss.go_ahead(text) and not discuss.dropped(text) else before
+
+    async def _discuss(self, run: "_Run", began: float, ack_ms: int, before: dict | None = None) -> AsyncIterator[dict]:
         """GPT and Claude work something out together, and the owner gets one recommendation."""
         history = [m for m in self._history(self.claude, run)[:-1] if not m["content"].startswith(RECORD)][-4:]
         problem = ""
         if missing := [b.label for b in (self.claude, self.gpt) if not b.ready]:
             problem = "A discussion needs both Claude and GPT, and " + ("neither has a key yet. Add them in Settings." if len(missing) == 2 else f"{missing[0]} has no key yet. Add it in Settings.")
-        elif not discuss.has_topic(run.text) and not history:
+        elif before and discuss.dropped(run.text):
+            problem, self.before_talk = "Okay, no discussion.", None
+        elif before and looks_private(run.text):
+            problem = "That looks private, so I haven't passed it on. Say it without the private part, or say “go ahead” and I'll start with what I know."
+        elif not before and not discuss.has_topic(run.text) and not history:
             problem = "What should the three of us work out? Tell me the goal in a sentence and I'll start."
         if problem:
             yield {"type": "text", "text": problem}
             self.store.set_task(run.task, "done")
-            self.store.add_message("atom", problem, run.private, "atom", run.task)
+            number = self.store.add_message("atom", problem, run.private, "atom", run.task)
+            if before and self.before_talk:
+                self.before_talk["asked"] = number
             return
         background = "\n".join(f"{'Owner' if m['role'] == 'user' else 'Atom'}: {m['content'][:900]}" for m in history)
         if discuss.has_topic(run.text) and not POINTS_BACK.search(run.text):
             background = ""  # it stands on its own, so nothing else needs to be read or paid for
-        facts = [*self.memory.about(run.text, True), *self.decisions.near(run.text, True)][:6]
-        self.talk = talk = discuss.Discussion(self, run.text, facts, background, run.call)
+        text, answer = (before["text"], "" if discuss.go_ahead(run.text) else run.text) if before else (run.text, "")
+        background, self.before_talk = before["background"] if before else background, None
+        facts = [*self.memory.about(text, True), *self.decisions.near(text, True)][:6]
+        talk = discuss.Discussion(self, text, facts, background, run.call, answer, self.traits.confirmed(text) if self.traits else ())
+        questions = await talk.questions()
+        if questions and not before and not run.private:
+            self.before_talk = {"text": text, "background": background, "at": time.time()}
+            said = ("Before I spend anything on this, one quick question:\n\n" + questions[0] if len(questions) == 1 else
+                    "Before I spend anything on this, two quick questions:\n\n" + "\n".join(f"{n}. {q}" for n, q in enumerate(questions, 1)))
+            said += "\n\nA few words are enough, or say “go ahead” and I'll start with what I know."
+            yield {"type": "text", "text": said}
+            self.store.set_task(run.task, "done")
+            self.before_talk["asked"] = self.store.add_message("atom", said, False, "atom", run.task)
+            return
+        await talk.set_goal()
+        kept = []
+        if answer:  # so the next discussion on this starts with it
+            note = {"text": f"{discuss.ANSWERED}{talk.goal[:120].rstrip('.')}”: {' '.join(answer.split())[:400]}", "kind": "fact", "replaces": ""}
+            event, *_ = await self._use_tool(Call("own", "remember", note), run)
+            yield event
+            kept, run.did = run.did, []
+        self.talk = talk
         # Judged line by line like a plan: what they propose is a proposal, and a line that claims something was done is left out.
         screen, status, first_ms = Screen(Truth(run.text, run.did, planning=True)), "interrupted", None
         yield {"type": "brain", "name": "both"}
@@ -488,7 +534,7 @@ class Coordinator:
             self.store.set_task(run.task, status)
             self.store.log("discussion", status, {"name": f"about {talk.goal[:120]}"})
             if said := run.said.strip():
-                self.store.add_message("atom", hide_secrets(said), run.private, "both", run.task, ack_ms, first_ms)
+                self.store.add_message("atom", hide_secrets(said), run.private, "both", run.task, ack_ms, first_ms, _record(kept))
             if run.note:
                 self.store.add_message("note", run.note, run.private, task=run.task)
 
