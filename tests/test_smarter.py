@@ -46,6 +46,37 @@ def test_times_in_plain_words(text, when, rest):
     assert times.read(text, FRIDAY) == (when, rest)
 
 
+@pytest.mark.parametrize(("text", "when"), [
+    ("send it tomorrow", datetime(2027, 1, 2, 19)), ("review it by Sunday", datetime(2027, 1, 3, 19)), ("tidy up this weekend", datetime(2027, 1, 3, 19)),
+    ("visit next week", datetime(2027, 1, 8, 19)), ("call Sam by Friday at 5", datetime(2027, 1, 8, 17)), ("write it on Monday morning", datetime(2027, 1, 4, 10))])
+def test_a_promise_is_asked_about_once_its_time_is_nearly_over(text, when):
+    assert times.read(text, FRIDAY, end=True)[0] == when
+
+
+@pytest.mark.parametrize(("line", "text"), [
+    ("My sister Sara lives in Pune and I'll visit her next week.", "“My sister Sara lives in Pune and I'll visit her next week”"),
+    ("I promised Tom to review his script by Sunday.", "“I promised Tom to review his script by Sunday”"), ("I'll call Sam and send him the file.", "Call Sam and send him the file")])
+def test_a_promise_keeps_the_name_it_is_about(atom, ai, line, text):
+    notice(atom, ai, line, sort(n1=("promise", "")))
+    assert listed(atom) == [text]
+
+
+@pytest.mark.parametrize(("line", "kept"), [("I'll send Meera the logo files tomorrow.", False), ("My sister Sara lives in Pune and I'll visit her next week.", True),
+                                            ("I need to take my tablets every morning.", True)])
+def test_a_promise_is_a_memory_only_if_it_also_holds_a_fact(atom, ai, line, kept):
+    notice(atom, ai, line, sort(n1=("promise", "")), json.dumps({"facts": [{"line": 1, "note": line, "corrects": None}]}))
+    assert len(atom.memory.items()) == 1
+    assert [m["text"] for m in atom.memory.all()] == ([line] if kept else [])
+
+
+def test_picking_an_answer_in_the_chat_is_no_decision_and_a_reason_is_no_fact(atom, ai):
+    notice(atom, ai, "I'll go with the shorter one.", sort(n1=("decision", "")))
+    assert atom.decisions.all() == []
+    notice(atom, ai, "We're going with the blue logo. Because it stands out on a phone.", sort(n1=("decision", "")),
+           '{"facts": [{"line": 2, "note": "Because it stands out on a phone.", "corrects": null}]}')
+    assert [m["text"] for m in atom.memory.all()] == ["We're going with the blue logo."]
+
+
 @pytest.mark.parametrize("line", ["I'll think about it.", "I'll be in Delhi tomorrow.", "I have to say this is good.", "I'll tell you later.", "If it rains I'll stay.",
                                   "Will I send it?", "I have been busy.", "I need to know the price."])
 def test_what_is_not_a_promise(line):
@@ -57,7 +88,7 @@ def test_a_promise_in_passing_goes_on_the_list_with_its_time(atom, ai):
     [item] = atom.memory.items()
     due = datetime.fromtimestamp(item["due"])
     assert item["text"] == "Send Meera the logo files" and item["source"] == SOURCE
-    assert due.date() == datetime.now().date() + timedelta(days=1) and due.hour == 10
+    assert due.date() == datetime.now().date() + timedelta(days=1) and due.hour == 19
     assert "hold you to it" in next(m["text"] for m in atom.store.messages() if m["role"] == "kept")
     notice(atom, ai, "I'll send Meera the logo files tonight.", sort(n1=("promise", "")))
     assert len(atom.memory.items()) == 1  # the same promise, said again
@@ -67,7 +98,7 @@ def test_names_are_filled_in_only_from_what_was_said(atom, ai):
     notice(atom, ai, "I'll send them tomorrow.", sort(n1=("promise", "I'll send the logo files tomorrow.")), before="Did Meera get the logo files?")
     assert listed(atom) == ["Send the logo files"]
     notice(atom, ai, "I'll call him tomorrow.", sort(n1=("promise", "I'll call Rahul tomorrow.")))
-    assert listed(atom)[-1] == "Call him"  # nobody said Rahul
+    assert listed(atom)[-1] == "“I'll call him tomorrow”"  # nobody said Rahul
     notice(atom, ai, "I'll do it tomorrow.", sort(n1=("promise", "")))
     assert "“I'll do it tomorrow”" in listed(atom)
 
@@ -354,3 +385,9 @@ def test_a_decision_keeps_the_day_it_was_made(atom):
     decide(atom, ago=22 * 86_400)
     made = datetime.now() - timedelta(days=22)
     assert f"{made.day} {made:%B}" in atom.questions.today(day(0))["text"]
+
+
+def test_the_next_step_never_makes_the_choice(atom, ai):
+    talk(atom, ("I can't decide between red and green for the podcast cover.", "I'd pick red."))
+    ai.replies = ['{"open": [1], "next": "Choose the color red for the podcast cover"}']
+    assert "**Next small step:** Decide between red and green for the podcast cover." in said(ask(atom, "Where was I with the podcast?"))

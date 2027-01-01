@@ -37,7 +37,7 @@ async def main():
             if before: a.store.add_message("atom", before, False, "local")
             a.store.add_message("user", line); a.store.add_message("atom", "Okay.", False, "local")
             await a.learn.catch_up()
-            got = [("promise", i["text"]) for i in a.memory.items()] + [(m["kind"], m["text"]) for m in a.memory.all()]
+            got = [("promise", i["text"] + time.strftime(" (asks %a %d %b %H:%M)", time.localtime(i["due"]))) for i in a.memory.items()] + [(m["kind"], m["text"]) for m in a.memory.all()]
             ok = any(k == want and all(w in t for w in words.split()) for k, t in got) if want != "neither" else not any(k in ("promise", "decision") for k, _ in got)
             good += ok
             print("ok  " if ok else "MISS", want, "|", line, "->", got, flush=True)

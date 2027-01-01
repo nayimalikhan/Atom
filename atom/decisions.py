@@ -19,6 +19,7 @@ MADE = re.compile(
     rf"|(?:{_I}['’]ll|{_I} will|\blet['’]?s) (?:go|stick) with\b|\b(?:my|our|the) (?:final )?decision (?:is|was)\b", re.IGNORECASE)
 NOT_MADE = re.compile(r"\b(?:not|never|yet to|before|until|if|unless|should|might|maybe|haven['’]t|hasn['’]t|can['’]t|almost)\b[^,.]*\b(?:deci|cho|pick|settl|go(?:ing)? with)",
                       re.IGNORECASE)
+ABOUT_THE_CHAT = re.compile(r"\b(?:go|going|stick|sticking) with (?:it|that|this|(?:the |that |this )?(?:[\w-]+ )?(?:one|version|answer|reply))[\s.!]*$", re.IGNORECASE)
 WHY = re.compile(r"\b(?:because|since|as it|so that|so i can|so we can|the reason (?:is|was)(?: that)?)\b\s*(?P<why>.+)$", re.IGNORECASE)
 CHOOSING = re.compile(r"\b(?:decid\w*|decision|choos\w*|choice|should (?:i|we)|which|or|versus|vs|switch\w*|better|worth|options?|considering|thinking (?:of|about))\b", re.IGNORECASE)
 SMALL = {"decid", "decisi", "going", "chose", "picke", "settl", "final", "becau", "inste", "think", "thing", "choos", "optio", "consi", "bette", "worth", "switc", "stick"}
