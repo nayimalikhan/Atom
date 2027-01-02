@@ -142,12 +142,12 @@ def test_an_ai_cannot_save_what_was_never_said(atom, ai):
     assert [m["text"] for m in atom.memory.all()] == ["My anniversary is 5 May."]
 
 
-@pytest.mark.parametrize("line", ["I'm in Porto for a wedding.", "I'm taking the bus because the bike's at the shop.", "My kitchen is being painted.", "I lost my gloves."])
+@pytest.mark.parametrize("line", ["I'm in Porto for a wedding.", "I'm taking the bus because the bike's at the shop.", "My kitchen is being painted.", "I lost my gloves.", "I keep adding scenes."])
 def test_where_someone_is_now_is_never_a_fact_whatever_the_ai_says(atom, ai, line):
     assert hear(atom, ai, line) == [] and maybes(atom) == [line]
 
 
-@pytest.mark.parametrize("line", ["I sleepwalk.", "I'm left-handed.", "I stay with Meera when I'm in Porto.", "I lost my hearing in one ear years ago."])
+@pytest.mark.parametrize("line", ["I sleepwalk.", "I keep bees.",  "I'm left-handed.", "I stay with Meera when I'm in Porto.", "I lost my hearing in one ear years ago."])
 def test_short_and_settled_facts_are_kept(atom, ai, line):
     assert hear(atom, ai, line) == [line]
 

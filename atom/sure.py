@@ -55,6 +55,7 @@ FOR_A_TIME = re.compile(r"\b(?:this (?P<span>week(?:end)?|month|year)|(?:until|t
 # Where someone is or what is going on. It can sound as settled as an address, so no reading by an AI makes it a fact.
 NOW = re.compile(
     r"\b(?:i|we)(?:['’]m|['’]re| am| are) (?:(?:still|just|also|only|both|\w+ly) )*(?:\w+ing\b|(?:in|at|on|off|away|out|down|up|with|near|over|between)\b)"
+    r"|\b(?:i|we) (?:just )?(?:keep|kept) (?:on )?\w+ing\b"  # "I keep adding scenes" is about the work in hand
     r"|\b(?:is|are|['’]s|['’]re) (?:being|getting|going|coming|staying|visiting|about to|on (?:the|its|his|her|their) way|away|out of)\b"
     r"|\b(?:is|are|['’]s) (?:still )?(?:in|at|with|on) (?:the|a|an|my|his|her|for)\b|\b(?:i|we) (?:lost|found|broke|left|started|stopped)\b(?!.*\b(?:years ago|when i was|in (?:19|20)\d\d)\b)", re.IGNORECASE)
 
