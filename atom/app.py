@@ -416,10 +416,15 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return JSONResponse({"text": atom.questions.answer(key, text, links.watch.day)})
 
     async def mail(request: Request):
-        """The owner says whether an email needs them. It only moves it between Atom's own piles."""
-        data = await body(request)
-        links.inbox.put(str(data.get("id", "")), data.get("needs") is True)
-        return JSONResponse({"ok": True})
+        """What the owner taps about an email or a group. It only changes Atom's own piles, never Gmail."""
+        data, teach = await body(request), links.inbox.teach
+        said, one = str(data.get("said", "")), str(data.get("id", ""))
+        if isinstance(undo := data.get("undo"), int):
+            return JSONResponse(teach.undo(undo))
+        if said == "looked":
+            teach.looked(str(data.get("key", "")))
+            return JSONResponse({"ok": True})
+        return JSONResponse(teach.say(one, said) if one else teach.answer(str(data.get("key", "")), said))
 
     async def refused(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, 400)

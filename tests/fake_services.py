@@ -68,7 +68,10 @@ class FakeGoogle(Server):
         self.revoked.append(dict(parse_qsl((await request.body()).decode()))["token"])
         return Response()
 
-    def add_mail(self, one, sender, subject, text, labels=("INBOX", "UNREAD"), thread=None, extra=()):
+    def add_mail(self, one, sender, subject, text, labels=("INBOX", "UNREAD"), thread=None, extra=(), checked=""):
+        """`checked` is what Gmail found about the sender: pass or fail."""
+        home = sender.rpartition("@")[2].rstrip(">")
+        extra = [*extra, *([{"name": "Authentication-Results", "value": f"mx.google.com; dmarc={checked} (p=REJECT) header.from={home}"}] if checked else [])]
         self.mail[one] = {"id": one, "threadId": thread or one, "labelIds": list(labels), "internalDate": str(int(time.time() * 1000) + len(self.mail)),
                           "snippet": text[:80], "payload": {"mimeType": "text/plain", "body": {"data": b64(text)}, "headers": [
                               {"name": "From", "value": sender}, {"name": "To", "value": "me@example.com"},

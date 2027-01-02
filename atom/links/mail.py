@@ -11,11 +11,12 @@ from urllib.parse import urlencode
 
 from ..lookup import near
 from ..privacy import stays_shut
+from ..senders import address, checked
 from ..tools import BETWEEN, Tool, ToolError, Unsure
 from .google import WHICH, Google
 
 SHOWN = ("From", "To", "Cc", "Subject", "Date", "Reply-To", "Message-ID", "References", "List-Unsubscribe",
-         "Auto-Submitted", "Precedence")
+         "Auto-Submitted", "Precedence", "Authentication-Results")
 
 
 def _headers(message: dict) -> dict:
@@ -105,12 +106,14 @@ class Mail:
                 raise
             head, labels, account = _headers(message), message.get("labelIds", []), email_id.partition("/")[0]
             sender, subject = head.get("from", ""), head.get("subject", "(no subject)")
+            # Gmail puts its own result on top. Any other further down came with the email, so it proves nothing.
+            result = next((h["value"] for h in message["payload"].get("headers", []) if h["name"].lower() == "authentication-results"), "")
             return {
                 "id": email_id, "at": int(message.get("internalDate", 0)) / 1000, "from": sender, "subject": subject, "when": _when(head),
                 "unread": "UNREAD" in labels, "newsletter": "list-unsubscribe" in head, "labels": labels,
                 "automatic": head.get("auto-submitted", "no").lower() != "no" or head.get("precedence", "").lower() in ("bulk", "list", "junk"),
                 "direct": account in [a.lower() for _, a in getaddresses([head.get("to", "")])],
-                "thread": f"{account}/{message.get('threadId')}", "shut": stays_shut(f"{sender}\n{subject}"),
+                "thread": f"{account}/{message.get('threadId')}", "checked": checked(result, address(sender)[1]), "shut": stays_shut(f"{sender}\n{subject}"),
             }
 
         with ThreadPoolExecutor(8) as pool:
