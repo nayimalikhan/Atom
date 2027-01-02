@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 from datetime import date, datetime
 from types import SimpleNamespace
 
-from . import abilities, discuss, plan, review, traits
+from . import abilities, discuss, lookup, plan, review, traits
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, GPTBrain, LocalBrain, Turn
 from .decisions import Decisions
 from .gate import Gate, Result
@@ -335,6 +335,11 @@ class Coordinator:
             self.store.set_task(task, "done")
             self.store.add_message("atom", said, True, "atom", task, ack_ms)  # guesses stay on this Mac
             return
+        if message_id and (said := await self._not_connected(run) or await self._needs_me(run)):
+            yield {"type": "text", "text": said}
+            self.store.set_task(task, "done")
+            self.store.add_message("atom", said, run.private or looks_private(said), "atom", task, ack_ms, record=_record(run.did))
+            return
         if call := self._plain(text):
             async for event in self._without_ai(run, call):
                 yield event
@@ -619,6 +624,27 @@ class Coordinator:
             fits = [n for n in files if n == saved[-1]] if saved else []
         return fits[0] if len(fits) == 1 else None
 
+    async def _not_connected(self, run: "_Run") -> str:
+        """Without a connection there is nothing to look at, and an AI might make it up."""
+        asks = lookup.topics(run.text)
+        off = [c.name for c in self.connections if not c.ready and c.name in ("Gmail", "Google Drive") and {t.name for t in c.tools()} & set().union(*asks.values())]
+        return f"{' and '.join(off)} {'isn’t' if len(off) == 1 else 'aren’t'} connected yet, so I can’t look there. You can connect it in Settings." if off and len(off) == len(asks) else ""
+
+    async def _needs_me(self, run: "_Run") -> str:
+        inbox = next((c.inbox for c in self.connections if c.name == "Gmail" and c.ready), None)
+        if not inbox or not lookup.needs_me(run.text) or self.gate.level("mail.read") not in ("go", "tell"):
+            return ""
+        which = lookup.side(run.text)
+        event, *_ = await self._use_tool(Call("own", "find_email", {"query": "needs me", "account": which}), run)
+        run.private = True  # senders and subjects stay on this Mac
+        return inbox.told(which, run.call) if event["status"] == "done" else lookup.not_looked(["email"], True)
+
+    def _unlooked(self, run: "_Run") -> dict[str, set[str]]:
+        """What this message asks about that no tool has looked at yet, though one could."""
+        offered = {t.name for t in self._offered(run.research)}
+        seen = {tool for tool, _, got in run.did if got.startswith("done")}
+        return {name: tools & offered for name, tools in lookup.topics(run.text).items() if tools & offered and not tools & seen}
+
     async def _where_was_i(self, run: "_Run", topic: str, began: float, ack_ms: int) -> AsyncIterator[dict]:
         """The facts come from the record at once. Only the next step is the AI's, and it is the one on this Mac."""
         said, first_ms, run.note = "", None, "(Stopped before I finished.)"
@@ -789,6 +815,7 @@ class Coordinator:
                                 {t.name for t in self._offered()}, bool(PLANS.search(run.text))), 0
         for _ in range(MAX_STEPS):
             turn, fresh, screen = Turn(), True, Screen(truth)
+            unlooked = {} if truth.planning or run.recheck else self._unlooked(run)
             async for item in session.step():
                 if item == START_AGAIN:
                     screen, run.said, fresh = Screen(truth), "", True
@@ -798,13 +825,23 @@ class Coordinator:
                     turn = item
                 run.progressed = True
                 piece = screen.feed("", last=True) if item is turn else screen.feed(item)
-                if not piece:
+                if not piece or unlooked:  # words about an inbox nobody opened are never shown
                     continue
                 if fresh and run.said:
                     piece = "\n\n" + piece
                 fresh = False
                 run.said += piece
                 yield {"type": "text", "text": piece}
+            if not turn.calls and unlooked:
+                failed = any(tool in tools for tool, *_ in run.did for tools in unlooked.values())
+                if not failed and rechecks < brain.tries:
+                    rechecks += 1
+                    session.retry(lookup.LOOK_FIRST.format(tools=" or ".join(sorted(set().union(*unlooked.values())))))
+                    continue
+                run.said = lookup.not_looked(list(unlooked), failed)
+                yield {"type": "redo"}
+                yield {"type": "text", "text": run.said}
+                return
             if not turn.calls:
                 asks_first = rechecks < min(2, brain.tries) and not truth.changed and not truth.waiting and self._no_plan(run)
                 if not screen.closed and asks_first:

@@ -218,6 +218,23 @@ class Inbox:
             said.append(f"{n} about money or signing in I left closed, so open {'those' if n > 1 else 'that one'} yourself.")
         return " ".join(said)
 
+    def told(self, which: str = "", heard: bool = False) -> str:
+        """The answer to "which emails need me?", told by code, so it is never made up. `heard` is for a voice call."""
+        piles, wanted = self.fresh(), {a["name"].lower() for a in self.mail.google.accounts("mail", which=which)}
+        rows = {name: [r for r in piles[name] if r["id"].partition("/")[0] in wanted] for name in PERSON}
+        where = f" in your {which} inbox" if which else ""
+        if heard:
+            first = [f"{r['from']}, about {r['subject']}" for r in rows["needs"][:3]]
+            more = f", and {len(rows['needs']) - 3} more" if len(rows["needs"]) > 3 else ""
+            said = f"These seem to need you{where}: {'; '.join(first)}{more}." if first else f"I found no email{where} that I’m sure needs you."
+            return said + (f" I’m not sure about {len(rows['unsure'])} more. They’re on the home screen." if rows["unsure"] else "")
+
+        def block(title, name):
+            lines = [f"- **{r['from']}**: {r['subject']}" + (f" ({'. '.join(x for x in (r['why'], r['side']) if x)})" if r["why"] or r["side"] else "") for r in rows[name][:10]]
+            return "\n".join([title, *lines, *([f"- And {len(rows[name]) - 10} more, on the home screen"] if len(rows[name]) > 10 else [])]) if lines else ""
+        return "\n\n".join(p for p in (block(f"These seem to need you{where}:", "needs") or f"I found no email{where} that I’m sure needs you.",
+                                       block("I’m not sure about these:", "unsure"), f"{'Across all your mailboxes: ' if which else ''}{self.rest(piles)}") if p)
+
     def fresh(self, seconds: float = 600) -> dict:
         if self.now() - self.checked > seconds:
             self.look()
