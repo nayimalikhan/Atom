@@ -224,3 +224,12 @@ def test_a_label_filed_before_gets_its_never_back_and_a_bare_one_goes(atom):
     for _ in range(2):
         atom.map.put_right()
         assert names(atom) == {"never drink coffee": "like", "Blue Kite": "project"} and not atom.map.waiting()
+
+
+@pytest.mark.parametrize("text, name, kind, right", [
+    ("I can't stand early meetings.", "early meetings", "health", ("can't stand early meetings", "like")), ("I no longer eat meat.", "meat", "health", ("no longer eat meat", "like")),
+    ("I'm allergic to peanuts.", "peanuts", "health", ("allergic to peanuts", "health")), ("My knee hurts after running.", "knee", "health", ("knee", "health")), ("My teacher paints.", "teacher", "health", ("teacher", "topic")),
+    ("I work at night.", "work", "topic", None), ("I love football.", "love", "like", None),
+])
+def test_health_is_health_and_a_bare_verb_is_nothing(text, name, kind, right):
+    assert placed(name, kind, to_you(text)) == right

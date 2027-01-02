@@ -69,6 +69,12 @@ STRETCH = re.compile(rf"[.;:!?]+(?:\s+|$)|,\s+(?={OWN})|,?\s(?:because|but|so|wh
 BARE = frozenset(["app", "apps", "application", "tool", "website", "site", "channel", "channels", "project", "projects", "podcast", "newsletter", "blog", "shop", "studio", "company", "business", "brand", "game", "book", "film", "show", "series", "band", "team", "video", "videos", "person", "people", "friend", "sister", "brother", "mother", "father", "mum", "mom", "dad", "cousin", "uncle", "aunt", "wife", "husband", "partner", "son", "daughter", "colleague", "boss", "teacher", "neighbour", "neighbor", "cat", "dog", "pet", "city", "town", "country", "place"])
 
 
+# A word on its own that says nothing about the owner.
+EMPTY = frozenset(["work", "working", "works", "live", "lives", "like", "likes", "love", "use", "uses", "go", "best", "thing", "things", "time", "times", "way", "day", "days", "life", "lot", "something", "want", "edit", "listen", "prefer", "think", "start", "stop", "make", "people", "owner"])
+AILING = re.compile(r"(?i)allerg|intoleran|asthma|diabet|\bpain(?:s|ful)?\b|aches?\b|migraine|medic|doctor|dentist|clinic|hospital|therap|illness|\bill\b|\bsick\b|injur|surger|operation|vitamin|insulin|blood|pressure|cholesterol|heart|\bback\b|knee|sleep"
+                    r"|insomnia|anxi|depress|stress|diet|vegan|vegetarian|gluten|lactose|weight|health|fever|symptom|disease|disorder|\bcan(?:'t|not| not) (?:eat|have|drink|tolerate)\b|glasses|hearing|pregnan")
+
+
 def whole(name: str, kind: str, note: str) -> tuple[str, str] | None:
     """The label with the "never", "don't" or "hate" that belongs to it. Nothing if it can't be said in few words."""
     wanted = stems(name) or {name.lower()}
@@ -144,7 +150,13 @@ def habit(name: str, note: str) -> str:
 def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
     """Where something really belongs on the map and what it is called there, judged by the note and not by the AI."""
     right = _placed(name, kind, note)
-    return whole(*right, note) if right and right[1] != "date" else right
+    right = whole(*right, note) if right and right[1] != "date" else right
+    if not right or right[0].lower() in EMPTY:
+        return None
+    name, kind = right
+    if kind == "health" and not AILING.search(note):  # early meetings are no illness
+        kind = "like" if HABIT.search(note) or TURNS.search(note) else "topic"
+    return name, kind
 
 
 def _placed(name: str, kind: str, note: str) -> tuple[str, str] | None:

@@ -51,12 +51,7 @@ async def main() -> None:
         small = Coordinator(settings, Store(settings.data_dir / "atom.db"), NoKeys())
         for text, *_ in NOTES[:some] if some != 6 else NOTES[1:7]:
             small.memory.add(text, "fact", "check")
-        await small.portrait.catch_up()
-        saved, lines = small.portrait._saved(), small.portrait._told(small.portrait._facts())
-        print(f"\n{some} notes, {len({n for p in saved['pieces'] for n in p['from']})} told, written by {small.portrait.by}. It must read as one text, and no opening may say something untrue:\n{small.portrait.look()['text']}")
-        print("  Themes:", "; ".join(f"{lines[int(n)]} [{part}]" for n, part in saved.get("sorted", {}).items()))
-        for why in small.portrait.why:
-            print("  The AI's text wasn't used:", why)
+        print(f"\n{some} notes. It must read as one text, and no opening may say something untrue:\n{small.portrait.look()['text']}")
     print(f"\n{time.time() - began:.0f} seconds")
 
 
