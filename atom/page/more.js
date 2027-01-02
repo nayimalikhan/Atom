@@ -43,6 +43,20 @@ function act(text, className, work) {
 
 function rows(box, ...nodes) { box.append(...nodes); return box; }
 
+// Google signs the owner in on its own page, so look here until the new account arrives.
+let arriving = 0;
+function awaitSignIn() {
+  const accounts = () => JSON.stringify(state.links.google.accounts), before = accounts(), until = Date.now() + 600_000;
+  clearInterval(arriving);
+  arriving = setInterval(async () => {
+    if (!$("settings").open || Date.now() > until) return clearInterval(arriving);
+    await refresh(false);
+    if (accounts() === before) return;
+    clearInterval(arriving);
+    drawLinks();
+  }, 2000);
+}
+
 function googleSection(google) {
   const names = google.accounts.map((a) => a.name);
   const box = section("Google", names.length > 0, names.length ? `${names.length} signed in` : google.files.length ? "Ready for sign-in" : "Not set up");
@@ -52,7 +66,7 @@ function googleSection(google) {
     row.append(el("span", account.name), el("small", `${account.kind !== "mail" ? "YouTube" : [account.side, "Gmail", account.can?.includes("calendar") && "Calendar", account.can?.includes("drive") && "Drive"].filter(Boolean).join(", ")}, reading only`), account.kind !== "mail" ? "" : act(account.side === "Business" ? "Make it Personal" : "Make it Business", "small", () => change("google-side", { id: account.id, side: account.side === "Business" ? "Personal" : "Business" })), act("Sign out", "small", () => change("google-off", { id: account.id })));
     box.append(row);
   }
-  const start = (kind, file, side = "") => async () => { const answer = await change("google", { kind, file: file.id, side }); if (answer) location.href = answer.open; };
+  const start = (kind, file, side = "") => async () => { const answer = await change("google", { kind, file: file.id, side }); if (answer) { awaitSignIn(); location.href = answer.open; } };
   if (google.practice.checked) {
     const { checked, right, enough } = google.practice;
     box.append(el("p", enough ? `I quietly guess what you’ll do with each email from a person. I was right ${right} times out of ${checked}.`
