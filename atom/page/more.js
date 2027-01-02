@@ -273,6 +273,7 @@ $("tabs").addEventListener("keydown", (event) => {
 function fillCloud() {
   const { warn, stop, month } = state.spending;
   $("warn").value = warn; $("limit").value = stop;
+  $("claude-memory").checked = state.memory_claude;
   $("spent").value = stop ? Math.min(1, month / stop) : 0;
   $("spent-text").textContent = `$${month.toFixed(2)} spent this month, before tax.`;
   for (const [id, input, saved, name] of [["claude", "key", state.claude.key, "Claude API key"], ["gpt", "gpt-key", state.gpt.key, "GPT key, from OpenAI"]]) {
@@ -320,7 +321,7 @@ saves($("general-form"), () => ({ name: $("name").value.trim() }), () => {
 });
 saves($("cloud-form"), () => {
   const key = $("key").value.trim(), gpt = $("gpt-key").value.trim();
-  return { monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) }, ...(key && { key }), ...(gpt && { gpt_key: gpt }) };
+  return { monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) }, memory: { claude: $("claude-memory").checked }, ...(key && { key }), ...(gpt && { gpt_key: gpt }) };
 }, () => {});
 
 // Memory

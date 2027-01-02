@@ -147,9 +147,12 @@ class Watch:
             await self.atom.learn.catch_up(lambda: bool(self.atom.jobs))
 
     async def file_memories(self) -> None:
-        """New notes go on the map soon after a chat, while the AI on this Mac is still loaded. It is never woken just for this."""
+        """New notes go on the map soon after a chat, while the AI on this Mac is still loaded. It is never woken just for this.
+        Claude's part needs no AI on this Mac."""
         if time.time() - self.atom.local.used < 300 and not self.atom.jobs:
             await self.atom.sort_memories()
+        elif self.atom.mind.due() and not self.atom.jobs and not self.atom.store.stopped:
+            await self.atom.mind.catch_up(lambda: bool(self.atom.jobs) or self.atom.store.stopped, wake=False)
 
     async def look_back(self) -> None:
         """Once a talk is over. Nobody asked for this and it may wake the AI on this Mac, so only on the charger, with memory to spare and never soon after Atom opens."""

@@ -7,6 +7,8 @@ by the local AI is in the backlog.
 import re
 
 REMOVED = "[removed]"
+AILMENTS = (r"\b(?:adhd|autis(?:m|tic)|asperger\w*|dyslexi[ac]|dyspraxia|ocd|ptsd|bipolar|schizo\w+|anxiety|panic\ attacks?|bulimi[ac]|anorexi[ac]|insomnia|epilep\w+|migraines?|asthma\w*"
+            r"|diabet\w+|cancer|tumou?r|arthritis|thyroid|pcos|endometriosis|hepatitis|tuberculosis|cholesterol|hypertension|blood\ (?:pressure|sugar)|celiac|coeliac|crohn'?s|alcoholi\w+|addict(?:ed|ion)\ to)\b")
 HIDDEN = "[hidden from AI by Atom, still there in the original]"
 
 _PRIVATE = re.compile(
@@ -15,6 +17,7 @@ _PRIVATE = re.compile(
     | \b(?:aadhaar|aadhar|passport|driving\ licen[cs]e|voter\ id|pan\ card|social\ security)\b
     | \b(?:diagnos(?:is|ed)|prescription|medical|blood\ (?:test|report)|biopsy|lab\ report)\b
     | \b(?:therap(?:y|ist)|depress(?:ed|ion)|suicid\w+|self-harm|pregnan\w+|miscarriage|medications?|antidepressants?|hiv|divorce)\b
+    | """ + AILMENTS + r"""
     | \b(?:tax\ (?:return|filing|notice)|income\ tax|form\ 16|itr)\b
     | \b(?:bank\ (?:statement|account)|account\ number|ifsc|salary\ slip|payslip|cvv)\b
     | \b(?:credit\ card|debit\ card|card\ (?:number|details)|net\ ?banking|upi\ (?:id|pin)|iban|cibil|credit\ score)\b
@@ -41,6 +44,13 @@ _SHUT_INSIDE = re.compile(
     | \bifsc\b | \biban\b | \bcvv\b | \bcard\ (?:number|ending) | \bbank\ (?:statement|details|account) | \bupi\ (?:id|pin|ref)
     | \b(?:otp|one-time\ (?:code|password|pin)|(?:verification|security|login|sign-in)\ code)\b
     """, re.VERBOSE | re.IGNORECASE)
+# Never in what Claude reads about the owner's memory, even where it may read private notes.
+_MONEY = re.compile(
+    r"""
+    [$€£₹]\s?\d | \b\d[\d,.]*\s?(?:k|usd|inr|eur|gbp|rs|lakhs?|crores?|dollars?|rupees?|euros?)\b | \brs\.?\s?\d
+    | \b(?:money|salar(?:y|ies)|earn(?:s|ed|ing|ings)?|income|wages?|paid|pays?|payments?|budgets?|savings?|debts?|loans?|emi|mortgage|rent|invest\w*|stocks?|shares?\ in|crypto\w*|bitcoin|funds?|pension|insurance|tax(?:es)?
+      |bank\w*|credit|debit|upi|wealth\w*|net\ worth|afford\w*|broke|bankrupt\w*|financ\w+|expenses?|spend(?:s|ing)?\ (?:on|about|up)|costs?\ me|inherit\w*|dollars?|rupees?|euros?|lakhs?|crores?)\b
+    """, re.VERBOSE | re.IGNORECASE)
 _CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 _SECRETS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL),
@@ -59,6 +69,12 @@ def _is_card(match: re.Match) -> bool:
 
 def looks_private(text: str) -> bool:
     return REMOVED in text or HIDDEN in text or any(p.search(text) for p in _SECRETS) or bool(_PRIVATE.search(text.replace("_", " "))) or any(_is_card(m) for m in _CARD.finditer(text))
+
+
+def money_or_secret(text: str) -> bool:
+    """Money, accounts, and anything that opens one. A long number counts too, whatever it is."""
+    return hide_secrets(text) != text or REMOVED in text or bool(_MONEY.search(text) or _SHUT_INSIDE.search(text) or re.search(r"\d(?:[ -]?\d){6,}", text)
+                                                                 or re.search(r"(?i)\b(?:pass(?:word|code|key)s?|pin(?= (?:is|code|number))|otp|cvv|api key|secret key|recovery (?:key|code)|seed phrase|passport|aadhaa?r|pan card)\b", text))
 
 
 def stays_shut(about: str, inside: str = "") -> bool:

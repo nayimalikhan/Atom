@@ -21,3 +21,21 @@ async def answer(local, system: str, text: str, shape: dict, longest: int, busy=
     except ValueError:
         said = {}
     return said if isinstance(said, dict) else {}
+
+
+async def claude(brain, system: str, text: str, shape: dict, longest: int) -> dict:
+    """The same of Claude. Raises BrainError or LimitReached, and never costs more than `longest` tokens of answer."""
+    session, out = await brain.start(system, [{"role": "user", "content": text}], [], brief=True), ""
+    session.request["max_tokens"] = longest
+    session.request["output_config"] = {**session.request["output_config"], "format": {"type": "json_schema", "schema": shape}}
+    del session.request["tools"]
+    try:
+        async for piece in session.step():
+            out += piece if isinstance(piece, str) else ""
+    finally:
+        await session.close()
+    try:
+        said = json.loads(out)
+    except ValueError:
+        said = {}
+    return said if isinstance(said, dict) else {}

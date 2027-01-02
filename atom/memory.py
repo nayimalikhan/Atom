@@ -46,6 +46,7 @@ class Memory:
     map = None  # how the notes belong together, once attached
     portrait = None  # the summary of the owner, once attached
     sure = None  # how sure Atom is of each note, and what it isn't sure of yet, once attached
+    mind = None  # Claude's help with understanding them, once attached
     diary = None  # why the owner decided things and how it went, once attached
 
     def __init__(self, store: Store):
@@ -93,6 +94,8 @@ class Memory:
             self.db.execute("DELETE FROM decisions WHERE memory=?", (current,))
             if self.sure:
                 self.db.execute("DELETE FROM known WHERE memory=?", (current,))
+            if self.mind:
+                self.mind.forgot(current)
 
     def relevant(self, asked: str, room: int, cloud: bool) -> list[dict]:
         """Everything if it fits. Otherwise habits first, then what the question is about, then the newest."""

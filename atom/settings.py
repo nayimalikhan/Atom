@@ -111,6 +111,8 @@ class Settings:
                 raise SettingsError("Each address to leave out must look like company.com or name@company.com.")
             if type(values["reports"]["question"]) is not bool:
                 raise SettingsError("The question must be on or off.")
+            if type(values["memory"]["claude"]) is not bool:
+                raise SettingsError("Claude's help with memory must be on or off.")
             if type(values["tablet"]["on"]) is not bool:
                 raise SettingsError("Tablet access must be on or off.")
             url = values["local"]["url"]

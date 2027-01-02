@@ -6,6 +6,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from .settings import OLD_RUPEES_PER_USD
@@ -93,6 +94,17 @@ class Store:
 
     def _rows(self, sql, *args) -> list[dict]:
         return [dict(r) for r in self.db.execute(sql, args)]
+
+    @contextmanager
+    def together(self):
+        """All of it or none of it."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        self.db.execute("COMMIT")
 
     # Stop switch
     @property
