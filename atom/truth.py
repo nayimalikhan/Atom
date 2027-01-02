@@ -6,7 +6,7 @@ results before it is shown, and a claim that the record doesn't support never re
 
 import re
 
-from . import lookup
+from . import english, lookup
 
 SAVING = r"(?:sav|creat|updat|replac|chang|edit|add|renam)(?:ed|ing)|written|overwritten"
 DELETING = r"(?:delet|eras)(?:ed|ing)|gone|trashed"
@@ -98,6 +98,9 @@ class Truth:
         wanted = f"{asked} {before}" if len(asked) <= 25 else asked
         self.asks = lookup.is_question(asked) and not planning
         self.about = bool(lookup.topics(asked))  # then whole sentences are judged, so nothing has to be taken back
+        self.english = not english.wanted(asked)
+        self.spoken_to_otherwise = self.english and english.other(asked, 2)  # then whole sentences are judged
+        self.foreign = False  # did it answer in another language?
         self.unread = False  # did it claim to have looked at something it never opened?
         self.planning = planning and not self.changed
         self.overpromised = False  # did it offer something no tool can do?
@@ -119,6 +122,9 @@ class Truth:
         def denied(claim) -> bool:  # "nothing was deleted" is honest, "it was deleted, so I cannot open it" is not
             return bool(_NOT.search(sentence[:claim.start()] + claim[0][:-1]))
 
+        if self.english and english.other(sentence):
+            self.foreign = True
+            return True
         if _WRONG_WAY.search(sentence) and (self.waiting or self.pending):
             return True
         mail = any(tool in lookup.ABOUT["email"][1] and got.startswith("done") for tool, _, got in self.did)
@@ -177,6 +183,8 @@ class Truth:
             parts.append(f"I can't tell whether I managed to {SAID_AS[tool][1]} {name}".rstrip(".") + ". Please check.")
         for tool, name in [*self._tools("failed"), *self._tools("refused")]:
             parts.append(f"I couldn't {SAID_AS[tool][1]} {name}".rstrip(".") + ".")
+        if not parts and self.foreign:
+            return "I couldn't put that into English just now. Please ask me once more, in English if you can."
         if not parts and self.overpromised:
             return "I can only help you decide or prepare here. I can't book, buy or pay for things, make calls, or use an app that isn't connected."
         if not parts and self.unread:
@@ -200,7 +208,7 @@ class Screen:
         if self.closed:
             return ""
         self.held += piece
-        whole = self.truth.wants_change or self.truth.planning or self.truth.about
+        whole = self.truth.wants_change or self.truth.planning or self.truth.about or self.truth.spoken_to_otherwise
         if last:
             cut = len(self.held)
         elif whole:

@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 from datetime import date, datetime
 from types import SimpleNamespace
 
-from . import abilities, discuss, lookup, plan, review, traits
+from . import abilities, discuss, english, lookup, plan, review, traits
 from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, GPTBrain, LocalBrain, Turn
 from .decisions import Decisions
 from .gate import Gate, Result
@@ -668,6 +668,9 @@ class Coordinator:
         """What this message asks about that no tool has looked at yet, though one could."""
         offered = {t.name for t in self._offered(run.research)}
         seen = {tool for tool, _, got in run.did if got.startswith("done")}
+        tried = {tool for tool, *_ in run.did}
+        if run.found_mail and "read_email" in offered - tried and lookup.PERHAPS.search(run.text) and lookup.is_question(run.text):
+            return {"email": {"read_email"}}  # what someone wanted is in the email, not in its subject
         return {name: tools & offered for name, tools in lookup.topics(run.text, connected=True).items() if tools & offered and not tools & seen}
 
     async def _where_was_i(self, run: "_Run", topic: str, began: float, ack_ms: int) -> AsyncIterator[dict]:
@@ -766,6 +769,8 @@ class Coordinator:
         if run.research:
             history[-1]["content"] += ON_THE_WEB
             run.outside = True  # web pages are other people's words
+        if english.other(run.text, 2) and not english.wanted(run.text):
+            history[-1]["content"] += english.NOTE
         session = await brain.start(self._system(brain, run.text, run.research), history, [*self._offered(run.research), *([] if PLANS.search(run.text) else [PLAN])],
                                     **({"research": True} if run.research else {}))
         run.brain, run.model = brain.name, session.model
@@ -881,7 +886,8 @@ class Coordinator:
                 if rechecks < brain.tries and not truth.changed and not truth.waiting:
                     rechecks, run.said = rechecks + 1, ""
                     yield {"type": "redo"}
-                    session.retry(RECHECK)
+                    session.retry(english.AGAIN if truth.foreign else RECHECK)
+                    truth.foreign = False
                     continue
                 kept, facts = run.said.removesuffix(screen.sentence).strip(), truth.facts()
                 if truth.overpromised and not run.did and len(kept) > 80 and not CANT_ASKED.search(run.text):
@@ -983,6 +989,7 @@ class Coordinator:
         run.outside = run.outside or bool(tool and tool.outside and result.status == "done")
         event = self._action(call.name, args, result)
         run.did.append((event["tool"], event["target"], result.status + (", checked" if result.checked else "")))
+        run.found_mail = run.found_mail or call.name == "find_email" and result.status == "done" and result.text.startswith("id: ")
         if result.approval_id:
             card = self.store.approval(result.approval_id)
             event["approval"] = {"type": "approval", **{k: card[k] for k in ("id", "tool", "level", "preview")}}
@@ -1140,4 +1147,5 @@ class _Run:
         self.page: dict | None = None  # the earlier talk this message goes on with
         self.recheck = ""  # earlier work the owner wants the other AI to look at
         self.research = False  # may it search the web?
+        self.found_mail = False  # did a search give an email that can be read?
         self.looked, self.checked, self.open = False, "", ""  # has the other AI been asked, who it was, and what is for the owner to settle

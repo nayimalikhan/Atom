@@ -38,7 +38,7 @@
   function draw(time) {
     const ratio = Math.min(2, devicePixelRatio || 1), size = canvas.clientWidth;
     if (!size) return;
-    if (canvas.width !== Math.round(size * ratio)) canvas.width = canvas.height = Math.round(size * ratio);
+    if (canvas.width !== Math.round(size * ratio) || canvas.height !== canvas.width) canvas.width = canvas.height = Math.round(size * ratio);
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     pen.clearRect(0, 0, size, size);
     const [shine, body, shade, ink] = (now.hue > 0.5 ? RED : BLUE)[dark.matches ? "dark" : "light"];
