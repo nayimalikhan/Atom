@@ -79,7 +79,10 @@ function googleSection(google) {
     link.href = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop"; link.target = "_blank"; link.rel = "noreferrer";
     box.append(el("p", "Once for each Google account: on Google’s page, sign in with the account Atom should read, create the app, press Download JSON, then choose that file here.", "note file"), link);
   };
-  for (const file of google.files) {
+  // A file only works for the account that made it, so say whose it is, and put a new one first.
+  const owner = (file) => google.accounts.find((a) => a.kind === "mail" && a.client === file.id);
+  for (const file of [...google.files].sort((a, b) => Boolean(owner(a)) - Boolean(owner(b)))) {
+    const used = owner(file);
     const buttons = el("div", "", "row");
     const ticks = [["calendar", "Calendar"], ["drive", "Drive, Docs and Sheets"]].map(([part, name]) => {
       const label = el("label", "", "check"), input = el("input");
@@ -90,11 +93,11 @@ function googleSection(google) {
     const pick = el("label", "This account is"), side = el("select");
     const taken = google.accounts.map((a) => a.side);
     side.append(...["Personal", "Business"].map((name) => { const o = el("option", name); o.value = name; return o; }));
-    side.value = taken.includes("Personal") && !taken.includes("Business") ? "Business" : "Personal";
+    side.value = used ? used.side || "Personal" : taken.includes("Personal") && !taken.includes("Business") ? "Business" : "Personal";
     pick.append(side);
     const kind = () => ["mail", ...ticks.filter((t) => t.input.checked).map((t) => t.part)].join("-");
-    buttons.append(act("Sign in to Gmail and these", "plain", () => start(kind(), file, side.value)()), act("Add a YouTube channel", "plain", start("youtube", file)));
-    box.append(el("p", `Sign in with “${file.name}”`, "note file"), pick, ...ticks.map((t) => t.label), buttons);
+    buttons.append(act(used ? "Sign in again" : "Sign in to Gmail and these", "plain", () => start(kind(), file, side.value)()), act("Add a YouTube channel", "plain", start("youtube", file)));
+    box.append(el("p", used ? `File for ${used.name}, signed in` : `New file “${file.name}”, ready to sign in`, "note file"), pick, ...ticks.map((t) => t.label), buttons);
   }
   const { box: label, input } = field(google.files.length ? "Add a sign-in file for another Google account" : "Google sign-in file", { type: "file", accept: ".json,application/json" });
   input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
