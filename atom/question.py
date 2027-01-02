@@ -1,6 +1,7 @@
 """One small question about the owner each time Atom is opened, at the side of the window. It fills in the memory map, and never interrupts.
 
-Code picks it. Most are about the owner: a gap on the map, where the least is known first. Once a day at most, something that
+Code picks it. Most are about the owner: a gap on the map, where the least is known first. Each has to earn its place: the answer
+changes how Atom helps, and the question says how. What the owner likes is never questioned. Once a day at most, something that
 came up goes first instead: two things the owner said that can't both hold, how an earlier decision turned out, why the
 owner decided something and what would change their mind, a pattern (once a week at most) or a liking in how work is done,
 whether something Atom isn't sure of is so, or whether a guess about how they choose is right.
@@ -14,7 +15,7 @@ from collections import Counter
 from datetime import datetime
 
 from .decisions import NOTHING, Decisions
-from .map import DAYPART, TURNS
+from .map import LIKES
 from .memory import Memory
 from .privacy import hide_secrets, looks_private
 from .tools import ToolError
@@ -22,111 +23,69 @@ from .traits import NO, YES
 
 KEEP = 3  # days an unanswered question stays if Atom isn't opened again, and how often one that was left alone is asked
 SAME = 60  # seconds in which looking again counts as the same visit
-# The question, how its answer is filed, words that show Atom already knows, and the part of the map it fills. Nothing here touches money, health, family or a job.
+# The question, how its answer is filed, words that show Atom already knows, the part of the map it fills, and what the answer is for.
+# A question stands here only if the answer changes something Atom does, such as planning, writing, suggesting or explaining. Nothing asks for a reason,
+# a feeling or the story behind a liking, and nothing touches money, health, family or a job.
 BANK = {
-    "focus": ("When in the day do you think best?", "When I think best", r"think best|best work|most productive|focus(?:ed)? (?:best|in the)", "like"),
-    "proud": ("What are you most proud of making so far?", "What I’m most proud of making", r"proud", "project"),
-    "goal": ("What do you most want to have finished three months from now?", "What I most want finished in three months", r"my (?:main )?goal|this year i want", "project"),
-    "people": ("Who do you turn to when you’re stuck?", "Who I turn to when I’m stuck", r"when i(?:['’]m| am) stuck|mentor", "person"),
-    "unwind": ("What helps you switch off after a long day?", "What helps me switch off", r"switch off|unwind|relax", "like"),
-    "place": ("Which place would you go back to tomorrow if you could?", "A place I’d go back to tomorrow", r"favou?rite (?:place|city|country)|go back to", "place"),
-    "tool": ("Which app or tool could you not do without?", "The app or tool I couldn’t do without", r"(?:do|live|work) without", "app"),
-    "learn": ("What would you like to get much better at?", "What I want to get better at", r"better at|want to learn|learning to", "topic"),
-    "drain": ("Which regular job would you happily never do again?", "A job I’d happily never do again", r"hate doing|never do again", "work"),
-    "music": ("What do you listen to while you work?", "What I listen to while I work", r"listen to|playlist|music", "like"),
-    "friend": ("Which friend do you talk to most?", "The friend I talk to most", r"best friend|closest friend|talk to most", "person"),
-    "grew": ("Where did you grow up?", "Where I grew up", r"gr[eo]w up|childhood", "place"),
-    "curious": ("What could you read about for hours?", "What I could read about for hours", r"read about|fascinat|obsess", "topic"),
-    "food": ("What’s your favourite thing to eat?", "My favourite thing to eat", r"favou?rite (?:food|dish|meal|thing to eat)", "like"),
-    "admire": ("Whose work do you look up to?", "Whose work I look up to", r"look up to|admire|inspir", "person"),
-    "desk": ("Where do you do your best work?", "Where I do my best work", r"my desk|work (?:from|at) (?:home|a caf)|best work", "place"),
-    "dream": ("If you had one free month, what would you build?", "What I’d build in a free month", r"free month|dream project", "project"),
-    "weekend": ("What does a really good weekend look like for you?", "A really good weekend for me", r"weekend", "like"),
-    "style": ("When you choose between good and fast, which usually wins?", "Between good and fast, what usually wins for me", r"good enough|perfectionis|rather be fast", "work"),
-    "newtool": ("Which app or tool have you been meaning to try?", "A tool I’ve been meaning to try", r"meaning to try", "app"),
-    "stuck": ("What usually stops you from finishing something?", "What usually stops me from finishing", r"stops me|procrastinat", "work"),
-    "talk": ("Which subject can you talk about without ever getting bored?", "A subject I never get bored of", r"never (?:get )?bored", "topic"),
-    "live": ("Which town or city do you live in?", "The town or city I live in", r"\bi live in|i(?:['’]m| am) based in", "place"),
-    "funny": ("Who makes you laugh the most?", "Who makes me laugh the most", r"makes? me laugh", "person"),
-    "start": ("What’s the first thing you do when you sit down to work?", "The first thing I do when I sit down to work", r"first thing i do", "work"),
-    "watch": ("What have you watched or read lately that stayed with you?", "Something I watched or read that stayed with me", r"stayed with me|favou?rite (?:film|movie|book|show)", "like"),
-    "unfinished": ("Which idea keeps coming back to you, though you haven’t started it?", "An idea I keep coming back to", r"keep coming back", "project"),
-    "small": ("What small thing always makes your day better?", "A small thing that makes my day better", r"makes my day", "like"),
-    "annoy": ("Which app or website annoys you most, and why?", "The app or website that annoys me most", r"annoys me", "app"),
-    "trip": ("Where would you like to go that you’ve never been?", "Where I’d like to go", r"never been|want to (?:visit|travel|see|go to)", "place"),
-    "opinion": ("Whose opinion do you trust before you share something you’ve made?", "Whose opinion I trust on what I make", r"trust .*opinion|show it to", "person"),
-    "skill": ("What did you teach yourself?", "What I taught myself", r"taught myself|self-taught", "topic"),
-    "morning": ("How do you like your mornings to go?", "How I like my mornings to go", r"my morning|every morning", "like"),
-    "idea": ("Where do your best ideas usually come to you?", "Where my best ideas come to me", r"ideas? (?:usually )?comes?", "work"),
-    "first": ("What was the first thing you ever made that other people used or saw?", "The first thing I made that others saw", r"first thing i (?:ever )?made", "project"),
-    "drink": ("Tea, coffee or something else?", "What I like to drink", r"\bcoffee|\btea\b", "like"),
-    "teacher": ("Who taught you something you still use?", "Who taught me something I still use", r"taught me", "person"),
-    "quiet": ("Where do you go when you want some quiet?", "Where I go for some quiet", r"(?:for|some) (?:peace|quiet)", "place"),
-    "phone": ("Which app do you open first on your phone?", "The app I open first on my phone", r"open first|first app", "app"),
-    "believe": ("What do you believe about good work that many people don’t?", "What I believe about good work", r"i believe", "topic"),
-    "film": ("Which film could you watch again and again?", "A film I could watch again and again", r"again and again|favou?rite (?:film|movie)", "like"),
-    "help": ("What do people usually ask you for help with?", "What people ask me for help with", r"ask me for help", "work"),
-    "next": ("What would you love to make one day, however big?", "What I’d love to make one day", r"one day i|love to make", "project"),
-    "game": ("Is there a game or a sport you love?", "A game or sport I love", r"football|cricket|tennis|chess|favou?rite (?:game|sport)|love playing", "like"),
-    "meet": ("If you could talk with anyone for an hour, who would it be?", "Who I’d talk with for an hour", r"love to meet|talk with anyone", "person"),
-    "home": ("What is your favourite spot at home?", "My favourite spot at home", r"spot at home|favou?rite (?:room|corner)", "place"),
-    "rabbit": ("What was the last thing you looked up just because you were curious?", "Something I looked up out of curiosity", r"curio(?:us|sity)", "topic"),
-    "season": ("Which season suits you best?", "The season that suits me best", r"summer|winter|monsoon|autumn|spring", "like"),
-    "save": ("Which part of your week would you hand to Atom first?", "What I’d hand to Atom first", r"hand to atom", "work"),
-    "automate": ("Which two apps do you keep copying things between?", "The apps I keep copying things between", r"copy(?:ing)? .*between", "app"),
-    "book": ("Which book would you give to a friend?", "A book I’d give to a friend", r"favou?rite book|give to a friend", "like"),
-    "plan": ("Do you plan your day, or see where it goes?", "How I go about my day", r"plan my day|see where it goes", "work"),
-    "team": ("Who do you work best with, and what makes it work?", "Who I work best with", r"work (?:best|well) with", "person"),
-    "cafe": ("Is there a café, a park or a shop you go back to often?", "A place I go back to often", r"i (?:often|always) go to", "place"),
-    "channelidea": ("What would you make a video about if nobody had to like it?", "What I’d make a video about just for myself", r"just for myself", "topic"),
-    "lastproud": ("What went really well lately?", "Something that went really well lately", r"went (?:really )?well", "project"),
-    "colour": ("Which colours or looks do you keep choosing?", "Colours and looks I keep choosing", r"favou?rite colou?r", "like"),
-    "noise": ("Silence, music or a bit of noise when you need to think?", "What I want around me when I think", r"silence|noise", "like"),
-    "meeting": ("Do you like to talk things through, or write them down first?", "How I like to work things out", r"talk (?:it|things) (?:through|over)|write (?:it|things) down", "work"),
-    "travel": ("What was your best trip so far?", "My best trip so far", r"best (?:trip|holiday)", "place"),
-    "gadget": ("Which thing on your desk do you like most?", "The thing on my desk I like most", r"on my desk", "app"),
-    "language": ("Which languages do you speak, or wish you did?", "Languages I speak or wish I did", r"i speak|languages?", "topic"),
-    "late": ("Are you an early riser or a night owl?", "Early riser or night owl", r"night owl|early riser|(?:at|late) night|wake up", "like"),
-    "feedback": ("How do you like to hear that something isn’t good yet?", "How I like to hear that something isn’t good yet", r"feedback|criticism", "work"),
-    "old": ("Who would you like to be in touch with more?", "Who I’d like to be in touch with more", r"in touch", "person"),
-    "dropped": ("Which project did you drop, and would you pick it up again?", "A project I dropped", r"gave up on|dropped", "project"),
-    "lesson": ("What did you learn the hard way?", "What I learned the hard way", r"hard way|lesson", "topic"),
-    "snack": ("What do you reach for when you want a snack?", "The snack I reach for", r"snack", "like"),
-    "artist": ("Which singer or band do you keep going back to?", "The singer or band I keep going back to", r"favou?rite (?:band|singer|artist|song)", "like"),
-    "show": ("Which series would you recommend to anyone?", "A series I’d recommend to anyone", r"favou?rite (?:series|show)|recommend to", "like"),
-    "rule": ("Which rule do you try to stick to when you make something?", "A rule I stick to when I make something", r"my rule|stick to", "work"),
-    "deadline": ("Do deadlines help you, or get in your way?", "What deadlines do for me", r"deadlines?", "work"),
-    "creator": ("Which creator’s videos do you never miss?", "A creator I never miss", r"never miss|favou?rite (?:creator|youtuber)", "person"),
-    "neighbour": ("What do you like most about where you live?", "What I like most about where I live", r"where i live", "place"),
-    "search": ("Where do you look first when you need an answer?", "Where I look first for an answer", r"look first", "app"),
-    "notes": ("Where do your ideas end up when you write them down?", "Where I keep my ideas", r"(?:keep|write) my (?:notes|ideas)", "app"),
-    "history": ("Which time in history would you visit?", "A time in history I’d visit", r"histor(?:y|ical)", "topic"),
-    "hobby": ("What do you do just for fun?", "What I do just for fun", r"for fun|hobb(?:y|ies)", "like"),
-    "cook": ("What do you like to cook, if anything?", "What I like to cook", r"\bcook", "like"),
-    "pet": ("Cats, dogs or neither?", "What I think of cats and dogs", r"\b(?:cats?|dogs?)\b", "like"),
-    "gift": ("What was the best present you ever got?", "The best present I ever got", r"best (?:present|gift)", "like"),
-    "brave": ("What’s the boldest thing you’ve done?", "The boldest thing I’ve done", r"boldest|bravest", "topic"),
-    "decide": ("When you can’t decide, what usually settles it?", "What settles it when I can’t decide", r"can['’]?t decide|settles it", "work"),
-    "say": ("Is there a saying you live by?", "A saying I live by", r"motto|live by", "topic"),
-    "sunday": ("What would a perfect lazy day have in it?", "What a perfect lazy day has in it", r"lazy day", "like"),
-    "child": ("What did you want to be as a child?", "What I wanted to be as a child", r"as a (?:child|kid)", "topic"),
-    "change": ("What have you changed your mind about lately?", "What I changed my mind about", r"changed my mind", "topic"),
-    "finish": ("Which project is closest to being finished?", "The project closest to being finished", r"almost (?:done|finished)|nearly (?:done|finished)", "project"),
-    "outside": ("What gets you outside?", "What gets me outside", r"\bwalks?\b|hik(?:e|ing)|outside|outdoors", "like"),
-    "atom": ("What should Atom get better at for you?", "What Atom should get better at for me", r"atom should", "work"),
+    "goal": ("What do you most want to have finished three months from now?", "What I most want finished in three months", r"my (?:main )?goal|this year i want", "project", "So I can put it first when we plan."),
+    "month": ("Which project matters most to you this month?", "The project that matters most to me in {month}", r"matters most", "project", "So I know what goes first when two things clash."),
+    "finish": ("Which project is closest to being finished?", "The project closest to being finished", r"almost (?:done|finished)|nearly (?:done|finished)", "project", "So I can help you get it over the line."),
+    "next": ("Which project would you like to start next?", "The project I want to start next", r"start next|next project", "project", "So I can collect ideas for it when they come up."),
+    "focus": ("When in the day do you think best?", "When I think best", r"think best|best work|most productive|focus(?:ed)? (?:best|in the)", "like", "So I can suggest that time for hard work."),
+    "plan": ("Should I plan your day by the hour, or just give you a short list?", "How I like my day planned", r"plan my day|by the hour|short list", "work", "So a plan from me is one you’d use."),
+    "gap": ("How long a break do you want between two meetings?", "The break I want between two meetings", r"between (?:two )?meetings", "work", "So I leave it free when I plan your day."),
+    "week": ("What do you do at the same time every week?", "What I do at the same time every week", r"every week|every (?:mon|tues|wednes|thurs|fri|satur|sun)day", "like", "So I can plan around it."),
+    "owndays": ("Which days do you keep for your own projects?", "The days I keep for my own projects", r"own projects? (?:on|every)", "work", "So I plan them on those days."),
+    "late": ("Are you an early riser or a night owl?", "Early riser or night owl", r"night owl|early riser|(?:at|late) night|wake up", "like", "So I don’t plan your mornings wrong."),
+    "remind": ("How long before something starts should I remind you?", "How long before something I want a reminder", r"remind me .*before", "work", "So I can suggest the right time for a reminder."),
+    "deadline": ("When a deadline gets close, should I push you or remind you once?", "What I want from Atom when a deadline is close", r"deadlines?", "work", "So I help without nagging."),
+    "length": ("Do you want short answers from me, or the full reasoning too?", "The answers I want from Atom", r"(?:short|long|brief) answers", "work", "So my answers fit you."),
+    "options": ("When you ask me to choose, do you want one pick or a few options?", "What I want when I ask Atom to choose", r"one pick|few options", "work", "So I don’t give you homework."),
+    "thorough": ("When I do a job for you, should it be quick or thorough?", "How I want jobs done", r"good enough|thorough|rather be fast", "work", "So I know how far to go."),
+    "feedback": ("How direct should I be when something isn’t good yet?", "How direct I want feedback to be", r"feedback|criticism", "work", "So my feedback is useful to you."),
+    "expert": ("On which subject can I skip the basics with you?", "A subject where I know the basics", r"skip the basics|know a lot about", "topic", "So I don’t explain what you already know."),
+    "newto": ("Which subject are you new to, where I should explain more?", "A subject I am new to", r"new to|beginner", "topic", "So I explain it from the start."),
+    "learn": ("What would you like to get better at this year?", "What I want to get better at", r"better at|want to learn|learning to", "topic", "So I can point out useful things and practice."),
+    "follow": ("Which subject do you follow closely?", "A subject I follow closely", r"follow closely", "topic", "So my examples come from something you know."),
+    "email": ("How should an email I draft for you sound?", "How my emails should sound", r"emails? should sound|my tone", "work", "So you have less to change."),
+    "signoff": ("How do you end your emails?", "How I end my emails", r"end my emails|sign off", "work", "So my drafts end the way yours do."),
+    "spelling": ("British or American spelling when I write for you?", "The spelling I use", r"(?:british|american) (?:spelling|english)", "work", "So you never have to correct it."),
+    "misheard": ("Which name or word do apps keep spelling wrong for you?", "A name or word that apps get wrong", r"spell(?:s|ed|ing)? .*wrong", "topic", "So I get it right when I write for you."),
+    "colour": ("Which colours or looks do you keep choosing for your projects?", "Colours and looks I choose for my projects", r"favou?rite colou?r|looks i", "like", "So what I make for you looks like yours."),
+    "styles": ("Whose style would you like your own work to be close to?", "Whose style I want my work to be close to", r"style (?:of|like)|look up to|admire", "person", "So I know what to aim for when we make something."),
+    "daily": ("Which apps do you use every day?", "The apps I use every day", r"use (?:\w+ )?every day|(?:do|live|work) without", "app", "So I suggest things that work with them."),
+    "automate": ("Which two apps do you keep copying things between?", "The apps I keep copying things between", r"copy(?:ing)? .*between", "app", "That may be a job we can automate."),
+    "notes": ("Where do you write down your ideas?", "Where I write down my ideas", r"(?:keep|write) (?:down )?my (?:notes|ideas)", "app", "So I know where to send you when you look for one."),
+    "files": ("Where do you keep the files for your projects?", "Where I keep the files for my projects", r"keep .*files", "app", "So I know where you’d look for them."),
+    "save": ("Which part of your week would you hand to me first?", "What I’d hand to Atom first", r"hand to atom", "work", "So I learn that job first."),
+    "atom": ("What should I get better at for you?", "What Atom should get better at for me", r"atom should", "work", "So we improve the right thing."),
+    "people": ("Who do you work with on your own projects, and on what?", "Who I work with on my own projects", r"work(?:s|ing)? with", "person", "So I know who you mean when a name comes up."),
+    "opinion": ("Who do you show your work to before it goes out?", "Who I show my work to first", r"trust .*opinion|show (?:it|my work) to", "person", "So I can suggest asking them."),
+    "live": ("Which town or city do you live in?", "The town or city I live in", r"\bi live in|i(?:['’]m| am) based in", "place", "So times, distances and ideas fit where you are."),
+    "trip": ("Where would you like to travel next?", "Where I’d like to travel next", r"want to (?:visit|travel|see|go to)|travel next", "place", "So I can help you plan it when you’re ready."),
+    "travel": ("When you travel, do you like every day planned, or kept open?", "How I like a trip planned", r"trips? planned|kept open", "like", "So a trip I plan feels right."),
+    "stay": ("Hotel, apartment or something else when you travel?", "Where I like to stay when I travel", r"\b(?:hotels?|apartments?|hostels?|airbnb)\b", "like", "So I only suggest places you’d book."),
+    "flight": ("Do you prefer morning or evening flights?", "The flights I prefer", r"flights?", "like", "So I look at the right ones first."),
+    "food": ("What kind of food do you like when you eat out?", "The food I like when I eat out", r"favou?rite (?:food|dish|meal|thing to eat)|eat out", "like", "So I can suggest a place to eat."),
+    "cafe": ("Is there a café or a place where you like to work or meet people?", "Where I like to work or meet people", r"i (?:often|always) go to|like to meet", "place", "So I can suggest it when you plan to meet someone."),
+    "game": ("Which sport or game do you play regularly, and when?", "The sport or game I play regularly", r"football|cricket|tennis|chess|favou?rite (?:game|sport)|love playing", "like", "So I keep that time free in a plan."),
 }
-# About something on the memory map that few notes speak of: the first while there is one note, the second while there are two.
+# About something on the memory map that few notes speak of: the first while there is one note, the second while there are two. A liking, a strength or a
+# subject is complete as it stands, so nothing is asked about those. The last part is what the answer is for.
 ABOUT = {
-    "person": [("How do you know {}, and what should I remember about them?", "About {}"), ("What do you and {} usually talk about or do together?", "What I do with {}"), ("What is {} really good at?", "What {} is really good at")],
-    "project": [("What’s the next big step for {}?", "The next big step for {}"), ("What would make {} a success for you?", "What would make {} a success"), ("Where did the idea for {} come from?", "Where the idea for {} came from")],
-    "channel": [("Who is {} made for?", "Who {} is made for"), ("What should people feel after watching {}?", "What people should feel after {}"), ("Which video on {} are you happiest with?", "The video I’m happiest with on {}")],
-    "app": [("What do you mostly use {} for?", "What I mostly use {} for"), ("What do you wish {} did better?", "What I wish {} did better")],
-    "place": [("What is {} to you?", "What {} is to me"), ("What do you like most about {}?", "What I like most about {}")],
-    "like": [("What’s the story with you and {}?", "The story with me and {}")],
-    "topic": [("What interests you about {}?", "What interests me about {}")],
+    "person": [("Who is {} to you?", "Who {} is to me", "So I know who you mean when the name comes up.")],
+    "project": [("What’s the next step for {}?", "The next step for {}", "So I can help you move it forward."), ("Is there a date when {} has to be ready?", "When {} has to be ready", "So I can plan backwards from it."),
+                ("Who else works on {}?", "Who else works on {}", "So I know who is involved.")],
+    "channel": [("Who is {} made for?", "Who {} is made for", "So ideas and scripts fit those people."), ("How often do you want to publish on {}?", "How often I want to publish on {}", "So I can plan around it.")],
+    "app": [("What do you mostly use {} for?", "What I mostly use {} for", "So I know when to suggest it.")],
+    "place": [("Do you live in {}, work there or visit it?", "What I do in {}", "So I know what to do with it in a plan.")],
 }
-
-WHOLE = re.compile(DAYPART.pattern + r"|\s(?:at|in|on|every)\s", re.IGNORECASE)  # "work at night" says it all
+# What makes a question about a thing pointless, because a note already says it, or because it is only something the owner likes.
+TOLD = {
+    "person": re.compile(LIKES.pattern + r"|\b(?:my|our|his|her|their) (?:\w+ ){0,2}[a-z]+|\b(?:is|was) (?:my|our|an?|the)\b|\b(?:listen|watch|read|music|song|band|singer|film|movie|series|book|author|actor|creator|style|fan|admire|look up)\w*", re.IGNORECASE),
+    "app": re.compile(r"\b(?:for|to|in|with|on)\b", re.IGNORECASE),
+    "place": re.compile(LIKES.pattern + r"|\b(?:live|lives|living|grew|born|from|home|based|office|work|visit\w*|go|going|went|been|trip|travel\w*|moved?|stay\w*)\b", re.IGNORECASE),
+}
 
 
 class Questions:
@@ -162,7 +121,7 @@ class Questions:
         urgent = now.get("kind") != "clash" and self._clash(day)  # the other question waits its turn
         if old or urgent or not now.get("key") or not self._stands(now):
             now = self._deal(day)
-        return {k: now[k] for k in ("key", "kind", "text")} if now.get("key") else None
+        return {**{k: now[k] for k in ("key", "kind", "text")}, "use": now.get("use", "")} if now.get("key") else None
 
     def opened(self, day: str) -> dict | None:
         """The owner has just opened Atom, so there is a new question. One that was left alone makes room, and may come back."""
@@ -203,15 +162,16 @@ class Questions:
             return any(g["key"] == now["trait"] for g in self.traits.guesses())
         if now["kind"] == "about":
             return any(now["key"] in self._steps(t) for t in self.memory.map.things())
-        return not self._known(now["key"])
+        return now["key"] in BANK and not self._known(now["key"])  # an earlier Atom asked some that are gone
 
     def _known(self, key: str) -> bool:
         return any(re.search(BANK[key][2], m["text"], re.IGNORECASE) for m in self.memory.all())
 
-    @staticmethod
-    def _steps(thing: dict) -> dict[str, tuple[str, str]]:
+    def _steps(self, thing: dict) -> dict[str, tuple[str, str, str]]:
         """What can still be asked about something on the map. The more notes there are, the less there is to ask."""
-        asks = ABOUT.get(thing["kind"], [])
+        asks, known = ABOUT.get(thing["kind"], []), TOLD.get(thing["kind"])
+        if known and any(known.search(m["text"]) for m in self.memory.all() if m["id"] in thing["notes"]):
+            return {}
         return {f"thing-{thing['id']}" + (f"-{n}" if n else ""): ask for n, ask in enumerate(asks) if len(thing["notes"]) <= n + 1}
 
     def _clash(self, day: str) -> dict | None:
@@ -253,23 +213,23 @@ class Questions:
         """A gap on the map. Those never shown before come first."""
         past, left = set(self._past()), {k: v["times"] for k, v in self._left().items()}
         private, on_map = {m["id"] for m in self.memory.all() if m["private"]}, self.memory.map.things()
-        things = [(key, ask, t) for t in on_map if not private & set(t["notes"]) and not looks_private(t["name"]) and not (t["kind"] == "like" and (WHOLE.search(t["name"]) or TURNS.search(t["name"])))
+        things = [(key, ask, t) for t in on_map if not private & set(t["notes"]) and not looks_private(t["name"])
                   for key, ask in self._steps(t).items() if key not in past]
         general = [k for k in BANK if k not in past and not self._known(k)]
         # Turn by turn, so the map grows both deeper and wider.
         turn = datetime.fromisoformat(day).toordinal() + len(past) + sum(left.values())
         if things and (not general or turn % 2):
-            key, (ask, about), thing = min(things, key=lambda x: (left.get(x[0], 0), len(x[2]["notes"]), x[2]["kind"] not in ("person", "project", "channel"), -x[2]["id"]))
+            key, (ask, about, use), thing = min(things, key=lambda x: (left.get(x[0], 0), len(x[2]["notes"]), x[2]["kind"] not in ("person", "project", "channel"), -x[2]["id"]))
             name = re.sub(r"^(?:my|our|the|your)\s+", "", thing["name"], flags=re.IGNORECASE)
             # "Channel" on its own is the owner's channel. A real name, such as Night Desk, stands by itself.
             plain = name.lower() in {*ABOUT, "apps", "website", "site", "blog", "shop", "podcast", "newsletter", "studio", "business", "company"} or name != thing["name"] and name == name.lower()
             yours, mine = (f"your {name.lower()}", f"my {name.lower()}") if plain else (thing["name"], thing["name"])
-            return {"key": key, "kind": "about", "text": ask.format(yours), "about": about.format(mine)}
+            return {"key": key, "kind": "about", "text": ask.format(yours), "about": about.format(mine), "use": use}
         if general:
             # The part of the map with the least on it, counting what was asked about it before.
             full = Counter(t["kind"] for t in on_map) + Counter(BANK[k][3] for k in past if k in BANK)
             key = min(general, key=lambda k: (left.get(k, 0), full[BANK[k][3]]))
-            return {"key": key, "kind": "general", "text": BANK[key][0], "about": BANK[key][1]}
+            return {"key": key, "kind": "general", "text": BANK[key][0], "about": BANK[key][1].replace("{month}", f"{datetime.fromisoformat(day):%B %Y}"), "use": BANK[key][4]}
         return None
 
     def _set_aside(self, now: dict) -> None:

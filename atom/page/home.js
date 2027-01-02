@@ -84,6 +84,7 @@ function drawQuestion() {
   if (q.key === asking) return;
   asking = q.key;
   $("question-text").textContent = q.text;
+  $("question-use").textContent = q.use; // why it is worth answering
   $("question-answer").value = $("question-note").textContent = "";
   $("question").querySelector("form").hidden = false;
 }
