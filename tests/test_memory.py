@@ -66,11 +66,11 @@ def test_private_memories_and_items_never_reach_claude(with_claude, ai):
 
 
 def test_the_open_list_with_a_reminder(atom, ai, memory):
-    ai.replies = [[("add_to_list", {"text": "Call the bank", "due": "2027-01-02 10:00"})], "Added.",
+    ai.replies = [[("add_to_list", {"text": "Call the bank", "due": "2099-01-03 10:00"})], "Added.",
                   [("finish_item", {"number": "1"})], "Ticked off."]
-    ask(atom, "Remind me to call the bank on Saturday at 10")
-    assert memory.items()[0]["due"] == when("2027-01-02 10:00") and memory.due(time.time()) == []
-    assert memory.due(when("2027-01-02 10:01"))[0]["text"] == "Call the bank"
+    ask(atom, "Remind me to call the bank on 3 January 2099 at 10")
+    assert memory.items()[0]["due"] == when("2099-01-03 10:00") and memory.due(time.time()) == []
+    assert memory.due(when("2099-01-03 10:01"))[0]["text"] == "Call the bank"
     ask(atom, "I called the bank, tick it off")
     assert memory.items() == [] and len(memory.finished_since(0)) == 1
 
