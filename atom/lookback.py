@@ -31,6 +31,7 @@ SYSTEM = """Two things the same person said, at different moments. Can they both
 - apart: they have nothing to do with each other
 If you are not sure, say both."""
 DID = re.compile(r"\b(?:did|was|were|went|had|yesterday|last (?:week|month|year|night)|ago)\b", re.IGNORECASE)
+NUMBER = re.compile(r"\b(?:\d[\d.,:]*|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|half|no|not|never|without)\b")
 NEVER = re.compile(r"\b(?:health|doctor|hospital|pills?|tablets?|medicine|diet|mother|father|mom|mum|dad|parents?|sister|brother|wife|husband|partner|girlfriend|boyfriend|son|daughter|"
                    r"salary|loan|debt|rent|savings?|bank|invest\w*)\b", re.IGNORECASE)
 
@@ -49,7 +50,7 @@ class LookBack:
     async def catch_up(self, busy=lambda: False) -> None:
         last = [m for m in self.store.messages_before(self.store.last_id() + 1, 20) if m["role"] == "user"]
         day = self._day()
-        if not day or last and last[-1]["at"] > self.now() - QUIET:
+        if not day or self.pages.waiting() or last and last[-1]["at"] > self.now() - QUIET:
             return
         try:
             for old, new, why in self.pairs(day):
@@ -110,6 +111,8 @@ class LookBack:
     @staticmethod
     def _alike(one: str, two: str) -> bool:
         """The same thing, filed twice."""
+        if NUMBER.findall(one.lower()) != NUMBER.findall(two.lower()):
+            return False  # "under two minutes" and "four minutes" share nearly every word
         a, b = stems(one), stems(two)
         return not a or not b or len(a & b) >= 0.8 * min(len(a), len(b))
 

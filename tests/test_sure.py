@@ -154,3 +154,13 @@ def test_short_and_settled_facts_are_kept(atom, ai, line):
 
 def test_a_friend_is_not_a_stranger(atom, ai):
     assert hear(atom, ai, "My best friend lives in Porto.", "others") == [] and maybes(atom) == ["My best friend lives in Porto."]
+
+
+@pytest.mark.parametrize("line", ["The launch film must stay under two minutes.", "I need to choose where my newsletter tool runs.", "It must run while my laptop is asleep.", "We have to decide on a colour."])
+def test_what_a_piece_of_work_needs_is_no_fact_about_the_owner(atom, ai, line):
+    assert hear(atom, ai, line) == [] and maybes(atom) == []
+
+
+@pytest.mark.parametrize("line", ["My dog must eat at six.", "Meera has to avoid nuts.", "The dog must never eat grapes."])
+def test_what_people_and_pets_need_is_still_heard(atom, ai, line):
+    assert hear(atom, ai, line) + maybes(atom) == [line]
