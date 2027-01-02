@@ -161,9 +161,10 @@ async function teach(given) {
   said.scrollIntoView({ block: "nearest" });
 }
 // At most four small questions a day. Each shows what a yes would have done to last week's email.
-function cardRow(card) {
+function cardRow(card, more) {
   const box = el("div", "", "ask-mail"), row = el("div", "", "row"), pick = (text, said, kind = "plain") => act(text, kind, () => teach({ key: card.key, said }));
   box.append(el("p", card.text));
+  if (more) box.firstChild.append(el("small", `${more} more after this`));
   if (card.sample) {
     box.append(...card.sample.map((m) => mailRow(m, "aside")), pick("No, all fine", "none"));
     return box;
@@ -194,7 +195,15 @@ function keepOpen(box, rows) {
 }
 let mailDrawn = "";
 // With two accounts, Personal and Business each get their own heading.
-function bySide(rows, sorted) {
+const SOME = 5;
+const allMail = new Set();
+function bySide(all, sorted) {
+  const two = new Set(all.map((m) => m.side)).size > 1, nth = {}; // neither account may crowd out the other
+  const rows = allMail.has(sorted) ? all : all.filter((m) => (nth[m.side] = (nth[m.side] || 0) + 1) <= (two ? 3 : SOME)), rest = all.length - rows.length;
+  const more = act(`Show ${rest} more`, "small", () => { allMail.add(sorted); mailDrawn = ""; drawMail(); });
+  return [...listed(rows, sorted), ...(rest ? [more] : [])];
+}
+function listed(rows, sorted) {
   return rows.flatMap((m, n) => [...(m.side && m.side !== rows[n - 1]?.side ? [el("p", m.side, "side-name")] : []), mailRow(m, sorted)]);
 }
 function drawMail() {
@@ -202,7 +211,7 @@ function drawMail() {
   $("email").hidden = !mail.on;
   if (!mail.on) return;
   const now = JSON.stringify({ ...mail, checked: Boolean(mail.checked) });
-  $("email-at").textContent = mail.checked ? `checked ${clock(mail.checked)}` : "";
+  $("email-at").textContent = mail.needs.length && mail.trouble || (mail.checked ? `checked ${clock(mail.checked)}` : "");
   if (now === mailDrawn) return;
   mailDrawn = now;
   const first = el("p", mail.trouble || (mail.checked ? "I found none I’m sure of." : "Reading your email for the first time…"), mail.trouble ? "note error" : "note");
@@ -219,8 +228,12 @@ function drawMail() {
     ...mail.quiet.filter((g) => g.shut).map((g) => foldRow(g.key, `${g.name} (${g.rows.length}), never opened`, g.rows, "shut")),
     ...(asides.length ? [foldRow("aside", `Set aside (${asides.length})`, asides, "aside")] : []),
   ]);
-  keepOpen($("email-cards"), mail.cards.map(cardRow));
-  $("email-note").textContent = mail.checked ? [mail.needs.length && mail.trouble, mail.rest, mail.counts].filter(Boolean).join(" ") : "";
+  // One question at a time. The next one comes after a tap.
+  keepOpen($("email-cards"), mail.cards.slice(0, 1).map((c) => cardRow(c, mail.cards.length - 1)));
+  const quiet = mail.quiet.flatMap((g) => g.rows).length, fresh = mail.quiet.filter((g) => g.trial).flatMap((g) => g.rows).length;
+  $("email-rest").hidden = !mail.checked;
+  $("email-rest").firstElementChild.textContent = `Everything else (${mail.shut.length + quiet}${fresh ? `, ${fresh} under a new rule` : ""})`;
+  $("email-note").textContent = mail.checked ? [mail.rest, mail.counts].filter(Boolean).join(" ") : "";
 }
 
 function drawDay() {
