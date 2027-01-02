@@ -72,7 +72,8 @@ class Questions:
         old = now.get("key") and (datetime.fromisoformat(day) - datetime.fromisoformat(now["since"])).days >= KEEP
         if old:
             self._set_aside(now)
-        if old or not now.get("key") or not self._stands(now):
+        urgent = self.lookback and now.get("kind") != "clash" and self.lookback.to_ask()  # the other question waits its turn
+        if old or urgent or not now.get("key") or not self._stands(now):
             picked = self._pick(day)
             now = {**picked, "since": day} if picked else {"dealt": day}
             self.store.note("question", json.dumps(now))

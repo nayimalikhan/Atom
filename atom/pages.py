@@ -63,6 +63,7 @@ AGAIN = re.compile(r"\b(?:back|again|after all|still|reconsider|second thoughts?
 TAKES = re.compile(r"(?i:\b(?:go(?:ing)? (?:with|for)|(?:settle|decide)d? (?:on|for)))\b|(?i:\b(?:take|pick|choose|use|do) (?:option |plan |version )?)[A-Z]\b")
 # "Let's make it four minutes long" settles something. "Let's think about it" doesn't.
 SETS = re.compile(r"^(?:(?:ok|okay|right|alright|yes|so|fine|actually|then|well)[\s,]+)*(?:let['’]?s|we['’]ll|i['’]ll|we will|i will) (?:just |simply )?(?:make|keep|set|have|use|cut|limit|paint|build|name)\b(?!.*\blist\b)", re.IGNORECASE)
+GOES = re.compile(r"^(?:(?:ok|okay|right|alright|yes|so|fine|well)[\s,]+)*(?:let['’]?s|we['’]ll|i['’]ll) go with\b", re.IGNORECASE)
 NUMBER = re.compile(r"\b(?:\d[\d.,:]*|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|half)\b", re.IGNORECASE)
 HOW_MUCH = re.compile(r"\bhow (?:long|many|much|big|often|far|late|early)\b", re.IGNORECASE)
 UNSETTLED = re.compile(r"\b(?:if|would|could|should|might|maybe|perhaps|what|how|why|when|which)\b", re.IGNORECASE)
@@ -270,6 +271,8 @@ class Pages:
             asked = [lines[q - 1][1] for q, k in kinds.items() if q < n and (k == "open" or lines[q - 1][1].endswith("?")) and lines[q - 1][2]]
             if own and SETS.search(line) and backed("decided", line, own) and not UNSETTLED.search(line) and any(len(stems(line) & stems(q)) > 1 and (NUMBER.search(line) or not HOW_MUCH.search(q)) for q in asked):
                 kinds[n] = "decided"
+            elif own and GOES.search(line) and kinds.get(n) not in ("back", "ruled out") and backed("decided", line, own) and not UNSETTLED.search(line):
+                kinds[n] = "decided"  # "Let's go with the harbour" leaves nothing to read into it
         kinds = {n: k for n, k in kinds.items() if k in KINDS[:-1] and backed(k, lines[n - 1][1], lines[n - 1][2])}
         named = await self._names({n: lines[n - 1][1] for n, k in kinds.items() if k in ("option", "ruled out", "back", "decided")}, busy)
         for n, kind in kinds.items():

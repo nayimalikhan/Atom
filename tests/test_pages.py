@@ -194,6 +194,24 @@ def test_a_plain_decision_settles_the_question_and_the_look_back_finds_the_clash
     assert "The launch film must stay under two minutes" in asked["text"] and "four minutes long" in asked["text"]
 
 
+@pytest.mark.parametrize("called", ["next", "option", "none"])
+def test_lets_go_with_it_is_a_decision_whatever_the_ai_calls_it(atom, ai, called):
+    say(atom, [("user", "Where do we film the opening shot? I have two options."), ("user", "Let's go with the harbour for the opening shot.")], 86_400)
+    made = read(atom, ai, {"1": "problem", "2": "none", "3": called}, {"3": "harbour"})
+    assert [e["line"] for e in made[0]["body"]["decided"]] == ["Let's go with the harbour for the opening shot."]
+
+
+def test_a_clash_goes_before_a_question_that_can_wait(atom):
+    first = atom.questions.today("2027-03-01")
+    assert first["kind"] != "clash"
+    now = atom.lookback.now()
+    atom.store.db.execute("INSERT INTO clashes (at, old, new, old_at, new_at, why) VALUES (?,?,?,?,?,?)", (now, "It stays short", "It gets long", now - 9, now - 5, "words"))
+    clash = atom.questions.today("2027-03-01")
+    assert clash["kind"] == "clash" and atom.questions.today("2027-03-02") == clash
+    atom.questions.skip(clash["key"], "2027-03-02")
+    assert atom.questions.today("2027-03-03")["key"] == first["key"]
+
+
 @pytest.mark.parametrize("line", ["Let's think about the launch film.", "Let's make a list for the launch film.", "Maybe let's keep the launch film short.", "Let's see how long the launch film gets."])
 def test_lets_talk_settles_nothing(line):
     assert not backed("decided", line, True)
@@ -236,6 +254,14 @@ def test_quiet_work_waits_for_room_the_charger_and_a_while_after_the_start(atom,
         atom.night.power, watch.pressure = lambda power=power: power, lambda pressure=pressure: pressure
         asyncio.run(watch.look_back())
         assert len(done) == runs
+    watch.pressure = lambda: 2  # the AI has just been loaded, which alone fills this much
+    asyncio.run(watch.look_back())
+    watch.pressure = lambda: 4
+    asyncio.run(watch.look_back())
+    assert len(done) == 2
+    watch.pressure, watch._began = lambda: 2, watch._began - 3_601
+    asyncio.run(watch.look_back())
+    assert len(done) == 2
 
 
 @pytest.mark.parametrize(("name", "text"), [("channel", "Who is your channel made for?"), ("my channel", "Who is your channel made for?"), ("Night Desk", "Who is Night Desk made for?")])
