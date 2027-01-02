@@ -8,27 +8,35 @@ function field(label, options = {}) {
   return { box, input };
 }
 
-const linkError = el("p", "", "error");
-linkError.setAttribute("role", "alert");
+const settingsError = $("settings-error");
 
 async function change(what, given = {}) {
-  linkError.textContent = "";
+  settingsError.textContent = "";
   try {
     const answer = await (await post("/api/connect", { what, ...given })).json();
     await refresh(false);
     drawLinks();
     return answer;
   } catch (error) {
-    linkError.textContent = error.message;
-    linkError.scrollIntoView({ block: "nearest" });
+    settingsError.textContent = error.message;
+    settingsError.scrollIntoView({ block: "nearest" });
     return null;
   }
 }
 
+// One part of Settings. It shows only while its tab is chosen.
 function section(name, on, status) {
-  const box = el("details", "", "link"), head = el("summary");
+  const box = el("section", "", "pane");
+  Object.assign(box.dataset, { name, status, on: on ? "yes" : "" });
+  box.append(el("h3", name));
+  return box;
+}
+
+// Something needed once in a while, closed until the owner opens it.
+function fold(name, status = "") {
+  const box = el("details", "", "fold"), head = el("summary");
   box.dataset.name = name;
-  head.append(el("span", name), el("small", status, on ? "on" : ""));
+  head.append(el("span", name), el("small", status));
   box.append(head);
   return box;
 }
@@ -53,67 +61,83 @@ function awaitSignIn() {
     await refresh(false);
     if (accounts() === before) return;
     clearInterval(arriving);
+    document.querySelectorAll("#links details").forEach((d) => { d.open = false; }); // signed in, so the steps can go
     drawLinks();
   }, 2000);
 }
 
+const ADD_GOOGLE = "Add a Google account";
 function googleSection(google) {
-  const names = google.accounts.map((a) => a.name);
-  const box = section("Google", names.length > 0, names.length ? `${names.length} signed in` : google.files.length ? "Ready for sign-in" : "Not set up");
-  box.append(el("p", "Reading only. Google itself stops Atom from sending, deleting or changing anything.", "note"));
-  for (const account of google.accounts) {
-    const row = el("div", "", "account");
-    row.append(el("span", account.name), el("small", `${account.kind !== "mail" ? "YouTube" : [account.side, "Gmail", account.can?.includes("calendar") && "Calendar", account.can?.includes("drive") && "Drive"].filter(Boolean).join(", ")}, reading only`), account.kind !== "mail" ? "" : act(account.side === "Business" ? "Make it Personal" : "Make it Business", "small", () => change("google-side", { id: account.id, side: account.side === "Business" ? "Personal" : "Business" })), act("Sign out", "small", () => change("google-off", { id: account.id })));
-    box.append(row);
-  }
-  const start = (kind, file, side = "") => async () => { const answer = await change("google", { kind, file: file.id, side }); if (answer) { awaitSignIn(); location.href = answer.open; } };
-  if (google.practice.checked) {
-    const { checked, right, enough } = google.practice;
-    box.append(el("p", enough ? `I quietly guess what you’ll do with each email from a person. I was right ${right} times out of ${checked}.`
-      : `I quietly guess what you’ll do with each email from a person. ${checked} checked so far, too few to judge.`, "note"));
-  }
-  const skip = field("Never open anything from or to (such as your employer: company.com)", { value: google.leave_out.join(", "), placeholder: "company.com" });
-  box.append(skip.box, act("Save", "plain", () => change("leave-out", { text: skip.input.value })));
-  const setup = () => {
-    const link = el("a", "Open Google’s setup page", "plain button");
-    link.href = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop"; link.target = "_blank"; link.rel = "noreferrer";
-    box.append(el("p", "Once for each Google account: on Google’s page, sign in with the account Atom should read, create the app, press Download JSON, then choose that file here.", "note file"), link);
-  };
-  // A file only works for the account that made it, so say whose it is, and put a new one first.
-  const owner = (file) => google.accounts.find((a) => a.kind === "mail" && a.client === file.id);
-  for (const file of [...google.files].sort((a, b) => Boolean(owner(a)) - Boolean(owner(b)))) {
-    const used = owner(file);
-    const buttons = el("div", "", "row");
+  const { accounts, files, folders, practice } = google;
+  const box = section("Google", accounts.length > 0, accounts.length ? `${accounts.length} signed in` : files.length ? "Ready for sign-in" : "Not set up");
+  const start = async (kind, file, side = "") => { const answer = await change("google", { kind, file, side }); if (answer) { awaitSignIn(); location.href = answer.open; } };
+  // What Atom may read with this sign-in, and the button that starts it.
+  const signIn = (text, file, side) => {
     const ticks = [["calendar", "Calendar"], ["drive", "Drive, Docs and Sheets"]].map(([part, name]) => {
       const label = el("label", "", "check"), input = el("input");
       Object.assign(input, { type: "checkbox", checked: true });
       label.append(input, name);
       return { part, input, label };
     });
-    const pick = el("label", "This account is"), side = el("select");
-    const taken = google.accounts.map((a) => a.side);
-    side.append(...["Personal", "Business"].map((name) => { const o = el("option", name); o.value = name; return o; }));
-    side.value = used ? used.side || "Personal" : taken.includes("Personal") && !taken.includes("Business") ? "Business" : "Personal";
-    pick.append(side);
     const kind = () => ["mail", ...ticks.filter((t) => t.input.checked).map((t) => t.part)].join("-");
-    buttons.append(act(used ? "Sign in again" : "Sign in to Gmail and these", "plain", () => start(kind(), file, side.value)()), act("Add a YouTube channel", "plain", start("youtube", file)));
-    box.append(el("p", used ? `File for ${used.name}, signed in` : `New file “${file.name}”, ready to sign in`, "note file"), pick, ...ticks.map((t) => t.label), buttons);
+    return [...ticks.map((t) => t.label), act(text, "plain", () => start(kind(), file, side()))];
+  };
+  box.append(el("p", "Reading only. Google itself stops Atom from sending, deleting or changing anything.", "note"));
+
+  for (const account of accounts) {
+    const mail = account.kind === "mail", other = account.side === "Business" ? "Personal" : "Business";
+    const reads = mail ? ["Gmail", account.can?.includes("calendar") && "Calendar", account.can?.includes("drive") && "Drive"].filter(Boolean).join(", ") : "YouTube";
+    const one = fold(account.name, mail && account.side ? `${account.side} · ${reads}` : reads), row = el("div", "", "row");
+    one.dataset.name = `account ${account.id}`;
+    if (mail) {
+      if (files.some((f) => f.id === account.client)) one.append(el("p", "To change what Atom may read, tick it and sign in again.", "note"), ...signIn("Sign in again", account.client, () => account.side || "Personal"));
+      row.append(act(`Make it ${other}`, "plain", () => change("google-side", { id: account.id, side: other })));
+      if (files.some((f) => f.id === account.client)) row.append(act("Add a YouTube channel", "plain", () => start("youtube", account.client)));
+    }
+    row.append(act("Sign out", "plain bad", () => change("google-off", { id: account.id })));
+    box.append(rows(one, row));
   }
-  const { box: label, input } = field(google.files.length ? "Add a sign-in file for another Google account" : "Google sign-in file", { type: "file", accept: ".json,application/json" });
+
+  // A file only works for the Google account that made it, so one without a mailbox still waits for its sign-in.
+  const waiting = files.filter((f) => !accounts.some((a) => a.kind === "mail" && a.client === f.id));
+  const add = accounts.length ? fold(ADD_GOOGLE, waiting.length ? "Ready for sign-in" : "") : el("div");
+  if (accounts.length) add.classList.add("add");
+  for (const file of waiting) {
+    const pick = el("label", "This account is"), side = el("select"), taken = accounts.map((a) => a.side), row = el("div", "", "waiting");
+    side.append(new Option("Personal"), new Option("Business"));
+    side.value = taken.includes("Personal") && !taken.includes("Business") ? "Business" : "Personal";
+    pick.append(side);
+    add.append(rows(row, el("p", `New file “${file.name}”, ready to sign in`, "title"), pick, ...signIn("Sign in to Gmail and these", file.id, () => side.value),
+      act("Only add a YouTube channel", "small", () => start("youtube", file.id))));
+  }
+  const link = el("a", "Open Google’s setup page", "plain button");
+  link.href = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop"; link.target = "_blank"; link.rel = "noreferrer";
+  const { box: label, input } = field("Then choose the file here", { type: "file", accept: ".json,application/json" });
   input.addEventListener("change", async () => { if (input.files[0]) change("google-file", { file: await input.files[0].text() }); });
-  label.className = "file";
-  if (google.accounts.some((a) => a.can?.includes("drive"))) {
-    box.append(el("p", "Drive folders I may read, with what is inside them. I never look in any others.", "note file"));
-    for (const folder of google.folders) {
+  const steps = waiting.length ? fold("Use another file") : add;
+  steps.append(el("p", "Once for each Google account: on Google’s page, sign in with the account Atom should read, create the app and press Download JSON.", "note"), link, label);
+  if (steps !== add) add.append(steps);
+  box.append(add);
+
+  if (accounts.some((a) => a.can?.includes("drive"))) {
+    const drive = fold("Drive folders", folders.length ? `${folders.length} added` : "None yet");
+    drive.append(el("p", "I read only these folders and what is inside them.", "note"));
+    for (const folder of folders) {
       const row = el("div", "", "account");
-      row.append(el("span", folder.name), el("small", google.accounts.find((a) => a.id === folder.account)?.side || folder.account), act("Remove", "small", () => change("drive-remove", { id: folder.id })));
-      box.append(row);
+      row.append(el("span", folder.name), el("small", accounts.find((a) => a.id === folder.account)?.side || folder.account), act("Remove", "small", () => change("drive-remove", { id: folder.id })));
+      drive.append(row);
     }
     const folder = field("Link of a Drive folder", { placeholder: "https://drive.google.com/drive/folders/…" });
-    box.append(folder.box, act("Add folder", "plain", () => change("drive-add", { link: folder.input.value })));
+    box.append(rows(drive, folder.box, act("Add folder", "plain", () => change("drive-add", { link: folder.input.value }))));
   }
-  setup();
-  return rows(box, label);
+  const skip = field("Addresses or companies, with commas between them", { value: google.leave_out.join(", "), placeholder: "company.com" });
+  box.append(rows(fold("Never open", google.leave_out.length ? `${google.leave_out.length} on the list` : "Nobody"), el("p", "I never open anything from or to these.", "note"),
+    skip.box, act("Save", "plain", () => change("leave-out", { text: skip.input.value }))));
+  if (practice.checked) {
+    const { checked, right, enough } = practice;
+    box.append(el("p", `I quietly guess what you’ll do with each email from a person. ${enough ? `I was right ${right} times out of ${checked}.` : `${checked} checked so far, too few to judge.`}`, "note foot"));
+  }
+  return box;
 }
 
 function telegramSection(telegram) {
@@ -201,12 +225,103 @@ function reportsSection(reports) {
 function drawLinks() {
   const open = new Set([...document.querySelectorAll("#links details[open]")].map((d) => d.dataset.name));
   const { google, telegram, n8n, tablet, backup, reports, trouble } = state.links;
-  $("links").replaceChildren(googleSection(google), telegramSection(telegram), n8nSection(n8n), tabletSection(tablet), backupSection(backup), reportsSection(reports), linkError);
-  for (const text of Object.values(trouble)) $("links").append(el("p", text, "note error"));
+  $("links").replaceChildren(googleSection(google), telegramSection(telegram), n8nSection(n8n), tabletSection(tablet), backupSection(backup), reportsSection(reports));
+  for (const [name, text] of Object.entries(trouble)) {
+    const pane = paneOf(name === "n8n" ? "n8n" : "Google");
+    pane.dataset.trouble = "yes";
+    pane.querySelector("h3").after(el("p", text, "note error"));
+  }
   document.querySelectorAll("#links details").forEach((d) => { d.open = open.has(d.dataset.name); });
+  drawTabs();
 }
-$("show-settings").addEventListener("click", () => { recoveryKey = linkError.textContent = ""; if (state) drawLinks(); });
+
+// The list on the left. One part shows at a time, and Settings opens where the owner left it.
+let tab = "General";
+const panes = () => [...document.querySelectorAll("#panes .pane")];
+const paneOf = (name) => panes().find((p) => p.dataset.name === name);
+function drawTabs() {
+  const ready = [state.claude.key && "Claude", state.gpt.key && "GPT"].filter(Boolean);
+  Object.assign(paneOf("General").dataset, { status: "Name and voice" });
+  Object.assign(paneOf("Cloud AI").dataset, { status: ready.join(" and ") || "No key yet", on: ready.length ? "yes" : "" });
+  const focused = $("tabs").contains(document.activeElement);
+  $("tabs").replaceChildren(...panes().map((pane, n) => {
+    const { name, status, on, trouble } = pane.dataset, chosen = name === tab, b = el("button");
+    b.type = "button"; b.addEventListener("click", () => openTab(name));
+    b.append(el("span", name), el("small", trouble ? "Needs a look" : status, trouble ? "error" : on ? "on" : ""));
+    b.id = `tab-${n}`; b.tabIndex = chosen ? 0 : -1; pane.id = `pane-${n}`; pane.hidden = !chosen;
+    for (const [key, value] of [["role", "tab"], ["aria-selected", chosen], ["aria-controls", pane.id]]) b.setAttribute(key, value);
+    pane.setAttribute("role", "tabpanel"); pane.setAttribute("aria-labelledby", b.id);
+    return b;
+  }));
+  const now = $("tabs").querySelector("[aria-selected=true]");
+  if (focused) now.focus();
+  now.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+function openTab(name) {
+  tab = name;
+  settingsError.textContent = "";
+  drawTabs();
+  $("panes").scrollTop = 0;
+}
+$("tabs").addEventListener("keydown", (event) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key], names = panes().map((p) => p.dataset.name);
+  if (!step) return;
+  event.preventDefault();
+  openTab(names.at((names.indexOf(tab) + step) % names.length));
+});
+
+function fillCloud() {
+  const { warn, stop, month } = state.spending;
+  $("warn").value = warn; $("limit").value = stop;
+  $("spent").value = stop ? Math.min(1, month / stop) : 0;
+  $("spent-text").textContent = `$${month.toFixed(2)} spent this month, before tax.`;
+  for (const [id, input, saved, name] of [["claude", "key", state.claude.key, "Claude API key"], ["gpt", "gpt-key", state.gpt.key, "GPT key, from OpenAI"]]) {
+    $(input).value = "";
+    $(`${id}-state`).textContent = saved ? "Key saved" : "No key yet";
+    $(`${id}-state`).className = saved ? "on" : "";
+    $(`${id}-label`).textContent = saved ? "New key, to replace the saved one" : name;
+    $(`${id}-fold`).open = false;
+  }
+}
+function openSettings(name = tab) {
+  if (!state) return;
+  tab = name;
+  recoveryKey = settingsError.textContent = "";
+  document.querySelectorAll("#settings .saved").forEach((p) => { p.textContent = ""; });
+  $("name").value = state.name;
+  $("voice").replaceChildren(...voices().map((v) => new Option(`${v.name} (${v.lang})`, v.voiceURI, false, v === bestVoice())));
+  $("pace").value = pace();
+  fillCloud();
+  document.querySelectorAll("#links details").forEach((d) => { d.open = false; });
+  drawLinks();
+  $("settings").showModal();
+  $("tabs").querySelector("[aria-selected=true]").focus();
+}
+$("show-settings").addEventListener("click", () => openSettings());
+$("settings-close").addEventListener("click", () => $("settings").close());
 $("settings").addEventListener("close", () => { recoveryKey = ""; });
+
+// Each part saves only its own things, and says so.
+function saves(form, given, after) {
+  const said = form.querySelector(".saved"), button = form.querySelector("[type=submit]");
+  form.addEventListener("input", () => { said.textContent = ""; });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    settingsError.textContent = said.textContent = "";
+    button.disabled = true;
+    try { await post("/api/settings", given()); after(); await refresh(false); if (form.id === "cloud-form") fillCloud(); drawTabs(); said.textContent = "Saved"; }
+    catch (error) { settingsError.textContent = error.message; }
+    button.disabled = false;
+  });
+}
+saves($("general-form"), () => ({ name: $("name").value.trim() }), () => {
+  if ($("voice").value) localStorage.setItem("voice", $("voice").value);
+  localStorage.setItem("pace", $("pace").value);
+});
+saves($("cloud-form"), () => {
+  const key = $("key").value.trim(), gpt = $("gpt-key").value.trim();
+  return { monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) }, ...(key && { key }), ...(gpt && { gpt_key: gpt }) };
+}, () => {});
 
 // Memory
 async function edit(given) {

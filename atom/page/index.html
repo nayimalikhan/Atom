@@ -106,34 +106,45 @@
 </div>
 <div id="using" role="dialog" aria-label="What Atom is using" hidden></div>
 <dialog id="settings">
-  <form method="dialog" id="settings-form">
-    <div class="top"><h2>Settings</h2><button type="button" id="settings-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-    <label>What should Atom call you?<input id="name" autocomplete="off" maxlength="60"></label>
-    <h3>Voice</h3>
-    <div class="pair">
-      <label>Atom’s voice<select id="voice"></select></label>
-      <label>Speaking speed<select id="pace"><option value="1">Calm</option><option value="1.5">Quick</option><option value="2">Twice as fast</option><option value="2.5">Very fast</option><option value="3">Fastest</option></select></label>
+  <div class="top"><h2>Settings</h2><button type="button" id="settings-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="settings">
+    <div id="tabs" role="tablist" aria-label="Settings" aria-orientation="vertical"></div>
+    <div id="panes">
+      <section class="pane" data-name="General">
+        <h3>General</h3>
+        <form id="general-form">
+          <label>What should Atom call you?<input id="name" autocomplete="off" maxlength="60"></label>
+          <div class="pair">
+            <label>Atom’s voice<select id="voice"></select></label>
+            <label>Speaking speed<select id="pace"><option value="1">Calm</option><option value="1.5">Quick</option><option value="2">Twice as fast</option><option value="2.5">Very fast</option><option value="3">Fastest</option></select></label>
+          </div>
+          <p class="note">These are your Mac’s own voices. You can download better ones, marked Premium or Enhanced, in System Settings, Accessibility, Spoken Content.</p>
+          <div class="row"><button type="submit" class="yes">Save</button><button id="try-voice" type="button" class="plain">Hear it</button><p class="saved" role="status"></p></div>
+        </form>
+      </section>
+      <section class="pane" data-name="Cloud AI">
+        <h3>Cloud AI</h3>
+        <form id="cloud-form">
+          <progress id="spent" max="1" value="0" aria-label="Spent this month"></progress>
+          <p id="spent-text" class="note"></p>
+          <div class="pair">
+            <label>Warn me at, US$ a month<input id="warn" type="number" min="0" step="any"></label>
+            <label>Stop at, US$ a month<input id="limit" type="number" min="0" step="any"></label>
+          </div>
+          <p class="note">The two amounts cover Claude and GPT together. Each stays off until it has a key and there is a stop amount.</p>
+          <details class="fold" id="claude-fold"><summary><span>Claude</span><small id="claude-state"></small></summary>
+            <label><span id="claude-label"></span><input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+            <p class="note">It goes into this Mac’s Keychain.</p></details>
+          <details class="fold" id="gpt-fold"><summary><span>GPT</span><small id="gpt-state"></small></summary>
+            <label><span id="gpt-label"></span><input id="gpt-key" type="password" autocomplete="off" placeholder="sk-proj-…"></label>
+            <p class="note">It goes into this Mac’s Keychain. GPT needs an OpenAI API account with credit. A ChatGPT plan doesn’t include it.</p></details>
+          <div class="row"><button type="submit" class="yes">Save</button><p class="saved" role="status"></p></div>
+        </form>
+      </section>
+      <div id="links"></div>
+      <p id="settings-error" class="error" role="alert"></p>
     </div>
-    <button id="try-voice" type="button" class="small">Hear it</button>
-    <p class="note">You can also tell Atom “speak faster” or “speak slower”.</p>
-    <p class="note">These are your Mac’s own voices. You can download better ones, marked Premium or Enhanced, in System Settings, Accessibility, Spoken Content.</p>
-    <h3>Claude and GPT</h3>
-    <p id="claude-state" class="note"></p>
-    <label>Claude API key<input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <p id="gpt-state" class="note"></p>
-    <label>GPT key, from OpenAI<input id="gpt-key" type="password" autocomplete="off" placeholder="sk-proj-…"></label>
-    <div class="pair">
-      <label>Warn me at, US$ a month<input id="warn" type="number" min="0" step="any"></label>
-      <label>Stop at, US$ a month<input id="limit" type="number" min="0" step="any"></label>
-    </div>
-    <progress id="spent" max="1" value="0" aria-label="Spent this month"></progress>
-    <p id="spent-text" class="note"></p>
-    <p class="note">Keys go into this Mac’s Keychain. The two amounts cover Claude and GPT together. Each stays off until it has a key and there is a stop amount. GPT needs an OpenAI API account with credit. A ChatGPT plan doesn’t include it.</p>
-    <p id="settings-error" class="error" role="alert"></p>
-    <button type="submit" class="yes">Save</button>
-  </form>
-  <h3>Connections</h3>
-  <div id="links"></div>
+  </div>
 </dialog>
 <dialog id="memory">
   <div class="top"><h2>Memory</h2><button type="button" id="memory-close" class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
