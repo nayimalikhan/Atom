@@ -206,7 +206,7 @@ def test_what_code_writes_reads_as_one_text():
 
 @pytest.mark.parametrize("text, wrong", [
     ("You live in Lisbon, and your sister Meera designs the Blue Kite app. When it comes to work, you think best late at night, after eleven.", ""),
-    ("You live in Lisbon. You think best late at night, after eleven.", "begin with You"), ("You live in Lisbon and think best late at night, after eleven.", "two lines"),
+    ("You live in Lisbon. You think best late at night, after eleven. You love football.", "begin with You"), ("You live in Lisbon and think best late at night, after eleven.", "two lines"),
     ("You live in Lisbon. At night you work and think best late at night, after eleven.", "a word twice"), ("You live in Lisbon. When it comes to work, you prefer window seats.", "doesn't fit"), ("You live in sunny Lisbon.", "adds"), ("Your sister Meera designs the Blue Kite app.", "left out"),
 ])
 def test_a_text_that_reads_as_a_list_of_facts_is_sent_back(text, wrong):

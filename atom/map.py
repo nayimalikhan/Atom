@@ -47,6 +47,7 @@ WHEN = re.compile(rf"(?:(?:{DAYPART.pattern}|\b(?:mon|tues|wednes|thurs|fri|satu
                   r"|\b\d+(?:st|nd|rd|th)\b"
                   r"|\b(?:today|tomorrow|yesterday|days?|weeks?|months?|years?|hours?|minutes?|oclock|am|pm|late|early|until|till|past|half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|every|each|at|in|on|the|during|after|before|around|very|all|next|last|\d+))\W*)+", re.IGNORECASE)
 WEEKDAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.IGNORECASE)
+CALENDAR = re.compile(WEEKDAY.pattern + r"|\b(?:january|february|march|april|may|june|july|august|september|october|november|december|springs?|summers?|autumns?|fall|winters?|monsoons?|christmas|easter|diwali|eid|holi|new year(?:['’]s)?|\d{4})\b", re.IGNORECASE)
 AHEAD = re.compile(r"\b(?:want|would like|['’]d like|will|['’]ll|going to|plan\w*|hope|next|this|coming)\b", re.IGNORECASE)
 LEAD = re.compile(r"(?:(?:think(?= that\b| you\b)|that(?= you\b)|you(?:['’](?:m|re|ll|d))?|your|are|do|does|can|will|would|should|have to|usually|always|often|mostly|generally|normally|typically|really|sometimes|only|just|tend to|try to"
                   r"|get|(?:like|love|prefer|enjoy|want)(?= \w+ing\b| to\b)|to)\s+)+", re.IGNORECASE)
@@ -55,6 +56,56 @@ HABIT = re.compile(LIKES.pattern + r"|\b(?:always|usually|often|never|every|most
 SOMEWHERE = re.compile(r"\b(?:home|house|flat|apartment|office|studio|city|town|village|country|beach|mountains?|hills?|caf[eé]|gym|park|school|college|university|library|airport|station|room|bedroom"
                        r"|kitchen|garden|balcony|terrace|shop|store|restaurant|hotel|market|mall|farm|street|road|desk|sea|lake|river|island|coast|forest|temple|church|mosque|museum|cinema|stadium|court|ground|hospital|clinic|bar|pub)s?\b", re.IGNORECASE)
 GO = r"\b(?:liv\w+|born|mov\w+|visit\w*|fly\w*|flew|flight|travel\w*|trips?|went|go|goes|going|gone|been|stay\w*|based|back|grew up|from|drive|driv\w+|holiday\w*|settled?|meet\w*|near|around)\s+(?:\w+\s+)?(?:in |to |at |from |near |around )?(?:the |a |an |my |our |your )?"
+
+
+# What turns a note around. A label that lost it would say the opposite: "I never drink coffee" is not "drink coffee".
+TURNS = re.compile(r"(?i)\b(?:(?:(?:do|does|did|am|are|is|was|were|can|could|will|would|have|has|had|should) )?not(?! only)|cannot|(?:do|does|did|are|is|was|were|ca|could|wo|would|have|has|had|should|need)n't"
+                   r"|never|no longer|no more|no|hardly|rarely|seldom|barely|hate[ds]?|hating|dislike[ds]?|detest|loathe|avoid(?:s|ed|ing)?|stop(?:ped|s)?|quit|g[ai]ve(?:n)? up|used to|refuse[ds]?|without|except"
+                   r"|(?:tired|sick|bored|scared|afraid|allergic)(?= (?:of|to)))\b")
+# "I avoid dairy and sugar" and "I don't like tea, coffee or milk" turn all of it around, so a list stays in one piece.
+OWN = r"(?:you\b|he\b|she\b|it\b|they\b|[A-Z]|(?:like|love|prefer|enjoy|always|usually|often)\b)"
+STRETCH = re.compile(rf"[.;:!?]+(?:\s+|$)|,\s+(?={OWN})|,?\s(?:because|but|so|while|though|although)\s|,?\s(?:and|or)\s(?={OWN})")
+# A bare kind of thing says nothing beside its own name: the app called Blue Kite is "Blue Kite".
+BARE = frozenset(["app", "apps", "application", "tool", "website", "site", "channel", "channels", "project", "projects", "podcast", "newsletter", "blog", "shop", "studio", "company", "business", "brand", "game", "book", "film", "show", "series", "band", "team", "video", "videos", "person", "people", "friend", "sister", "brother", "mother", "father", "mum", "mom", "dad", "cousin", "uncle", "aunt", "wife", "husband", "partner", "son", "daughter", "colleague", "boss", "teacher", "neighbour", "neighbor", "cat", "dog", "pet", "city", "town", "country", "place"])
+
+
+def whole(name: str, kind: str, note: str) -> tuple[str, str] | None:
+    """The label with the "never", "don't" or "hate" that belongs to it. Nothing if it can't be said in few words."""
+    wanted = stems(name) or {name.lower()}
+    if kind not in KINDS or TURNS.match(name):
+        return name, kind
+    for clause in STRETCH.split(note):
+        words = [(m.start(), m.end()) for m in re.finditer(r"[\w'-]+", clause) if stems(m[0]) & wanted or m[0].lower() in name.lower().split()]
+        if at := re.search(rf"(?i)(?<!\w){re.escape(name)}(?!\w)", clause):
+            first, last = at.span()
+        elif len(words) >= len(name.split()):
+            first, last = words[0][0], words[-1][1]
+        else:
+            continue
+        turn = next((m for m in TURNS.finditer(clause) if m.start() < last and m.end() != last), None)
+        if not turn or turn.start() >= first and at:
+            return name, kind
+        straight = first <= turn.end() + 1
+        if kind not in ("like", "topic", "work", "health") and not (straight and clause[first].islower()):
+            return name, kind  # "I stopped using Notion" still speaks of Notion
+        label = clause[turn.start():last]
+        if len(label) <= 40:
+            return label[:1].lower() + label[1:], "health" if kind == "health" else "like"
+        return None if straight or " " in name else (name, kind)
+    return name, kind
+
+
+def unnamed(name: str, others: list[str], note: str) -> str:
+    """The name that a bare "app" or "my sister" goes by in this note, if it has one: "the Blue Kite app", "My sister Meera"."""
+    own = re.sub(r"(?i)^(?:my|our|the|your|an?)\s+", "", name)
+    if own.lower() not in BARE:
+        return ""
+    for other in others:
+        named = re.escape(other)
+        if other.lower() != name.lower() and re.sub(r"(?i)^(?:my|our|the|your|an?)\s+", "", other).lower() not in BARE and re.search(
+                rf"(?i)\b{named},?\s+(?:is\s+)?(?:(?:my|our|the|your|an?)\s+)?{re.escape(own)}\b|\b{re.escape(own)},?\s+(?:(?:is\s+)?(?:called|named)\s+|is\s+)?{named}\b", note):
+            return other
+    return ""
 
 
 def habit(name: str, note: str) -> str:
@@ -83,14 +134,21 @@ def habit(name: str, note: str) -> str:
     words = what.split()
     if words and words[-1].lower() in ("is", "are", "was", "were", "am"):
         return ""  # "My flight is at night" says nothing about the owner
+    if TURNS.match(what) and len(" ".join([*words, time])) > 40:
+        return ""
     while words and len(" ".join([*words, time])) > 40:
         words.pop(0)
     return " ".join([*words, time]) if words else ""
 
 
 def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
-    """Where something really belongs on the map, judged by the note and not by the AI. Nothing if it is only a time of day."""
-    if kind == "date" and not DAYPART.fullmatch(name):
+    """Where something really belongs on the map and what it is called there, judged by the note and not by the AI."""
+    right = _placed(name, kind, note)
+    return whole(*right, note) if right and right[1] != "date" else right
+
+
+def _placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
+    if kind == "date" and (CALENDAR.search(name) or not WHEN.fullmatch(name)):
         return name, kind
     if WHEN.fullmatch(name):
         called = name[:1].isalpha() and kind in ("person", "project", "channel", "app") and re.search(rf"(?<=[a-z,] ){re.escape(name[:1].upper() + name[1:])}\b", note)
@@ -101,7 +159,7 @@ def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
         loved = re.search(rf"{LIKES.pattern}\s+(?:the )?{re.escape(name)}\b", note, re.IGNORECASE)
         if (daily or loved or WEEKDAY.search(name) and not AHEAD.search(note)) and (said := habit(name, note)):
             return said, "like"
-        return None if daily else (name, "date")
+        return (name, "date") if CALENDAR.search(name) and not daily else None  # "after eleven" alone says nothing
     if kind != "place":
         return name, kind
     own = re.escape(name)
@@ -162,6 +220,10 @@ class Map:
         """What was filed wrongly before, such as "night" as a place, goes where it belongs. A name the owner gave stays."""
         notes = {m["id"]: self._to_owner(m["text"]) for m in self.memory.all()}
         for thing in self.things():
+            with_it = [[t["name"] for t in self.things() if n in t["notes"]] for n in thing["notes"]]
+            if all(unnamed(thing["name"], names, notes[n]) for n, names in zip(thing["notes"], with_it, strict=True)):
+                self._clear(thing["id"])
+                continue
             about = [n for n in thing["notes"] if thing["name"].lower() in notes[n].lower()]
             rights = {n: placed(thing["name"], thing["kind"], notes[n]) for n in about}
             if not about or any(right == (thing["name"], thing["kind"]) for right in rights.values()):
@@ -223,13 +285,18 @@ class Map:
         ties = [list(map(_plain, t)) for t in (said.get("ties") if isinstance(said.get("ties"), list) else [])[:6] if isinstance(t, list) and len(t) == 3]
         things = [t if isinstance(t, dict) else {"name": t} for t in (said.get("things") if isinstance(said.get("things"), list) else [])[:5]]
         things += [{"name": end} for one, _, two in ties for end in (one, two)]  # small AIs forget to list what they tie
+        note_said, same = self._to_owner(note["text"]), {}
+        names = [_plain(t.get("name")) for t in things]
         for thing in things:
             name, kind = _plain(thing.get("name")), thing.get("kind")
             # Only what the note names. "Window seats" may be filed as "window seat".
             if not 2 <= len(name) <= 40 or name.lower() in OWNER or not (name.lower() in text or stems(name) and stems(name) <= stems(text)):
                 continue
             said_as = name.lower()
-            if not (right := placed(name, kind if isinstance(kind, str) and kind in KINDS else "topic", self._to_owner(note["text"]))):
+            if own := unnamed(name, [n for n in names if len(n) > 1 and n.lower() in text], note_said):
+                same[said_as] = own.lower()
+                continue
+            if not (right := placed(name, kind if isinstance(kind, str) and kind in KINDS else "topic", note_said)):
                 continue
             name, kind = right
             if name.lower() not in known:
@@ -237,7 +304,7 @@ class Map:
             ids[name.lower()] = ids[said_as] = known[name.lower()]
             self.db.execute("INSERT OR IGNORE INTO about VALUES (?,?)", (note["id"], ids[name.lower()]))
         for one, word, two in ties:
-            a, b = ids.get(one.lower()), ids.get(two.lower())
+            a, b = (ids.get(same.get(end.lower(), end.lower())) for end in (one, two))
             if a and b and a != b and 0 < len(word) <= 30:
                 self.db.execute("INSERT INTO ties VALUES (?,?,?,?)", (note["id"], a, word, b))
         self.db.execute("INSERT OR IGNORE INTO mapped VALUES (?)", (note["id"],))

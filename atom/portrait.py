@@ -25,7 +25,7 @@ OPENERS = {"work": "When it comes to work,", "likes": "As for the little things,
 WHOLE = f"""Write a short summary of a person that speaks to them as "you", from the notes below. It must read as one flowing text, the way a good friend would describe them, \
 and not as a list or a row of separate facts.
 Each line holds the notes on one theme, named in brackets. Never put notes from two lines in one sentence. Begin with who they are.
-Two sentences in a row must not both begin with "You". Turn a sentence around, as in "Every morning you swim", or open a theme with its own phrase: {"; ".join(f"[{k}] {v}" for k, v in OPENERS.items())}. Leave that phrase out if the sentence says the same word again.
+Three sentences in a row must not all begin with "You". Turn a sentence around, as in "Every morning you swim", or open a theme with its own phrase: {"; ".join(f"[{k}] {v}" for k, v in OPENERS.items() if k != "work")} Never open with "When it comes to work".
 Keep every fact, name, date and number, in the same words, and never say the same word twice in a sentence. Write names again instead of "he", "she" or "it" when a new sentence begins. \
 Add nothing: no reason, praise, guess or closing line. Keep words such as "never" and "can't" with what they belong to.
 Example:
@@ -33,7 +33,7 @@ Example:
 [people] Your brother Tom paints.
 [work] You write in the morning. You write best early in the morning, before seven. You edit in Scrivener.
 [likes] You like rain. You never eat meat.
-becomes "You live in Oslo, and your brother Tom paints. When it comes to work, you edit in Scrivener and write in the morning, best early, before seven. As for the little things, you like rain and never eat meat."
+becomes "You live in Oslo, and your brother Tom paints. You edit in Scrivener and write in the morning, best early, before seven. As for the little things, you like rain and never eat meat."
 Reply with JSON only: {{"text": "..."}}"""
 MAIN = "\nThere are many notes, so pick what says most about them, in at most eight sentences, and leave out the rest."
 TEXT = {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {"text": {"type": "string"}}}
@@ -186,10 +186,10 @@ def weave(lines: list[str]) -> list[tuple[list[int], str]]:
     n = 0
     while n < len(lines):
         group, n = [n], n + 1
-        while plain(lines[group[-1]]) and len(group) < 3 and n < len(lines) and last(lines[n]) and sum(bool(DENIED.search(lines[i])) for i in [*group, n]) < 2:
+        while plain(lines[group[-1]]) and len(group) < 3 and n < len(lines) and last(lines[n]):
             group.append(n)
             n += 1
-        group.sort(key=lambda i: (bool(DENIED.search(lines[i])), not plain(lines[i])))  # "never" comes last, so it can't take in what follows
+        group.sort(key=lambda i: (bool(DENIED.search(lines[i])), not plain(lines[i])))  # "never" comes last, so it can't take in what follows, and each denied note brings its own
         parts = [lines[i].rstrip(".") if not k else lines[i].rstrip(".")[4:] for k, i in enumerate(group)]
         for k in range(1, len(parts)):  # "You work at night and think best late, after eleven"
             if re.search(r"\bat night\b", " ".join(parts[:k])):
@@ -220,7 +220,7 @@ def compose(lines: list[str], parts: list[str]) -> list[tuple[list[int], str]]:
                 turned = WHENEVER.match(text) if len(of) == 1 and not DENIED.search(text) else None
                 if theme == "work" and re.search(r"\bwork", text):
                     opener = None  # "When it comes to work, you work at night" says it twice
-                if turned:
+                if turned and (len(turned[1].split()) > 2 or "you" in turned[2]):  # "At night you work" is stiff
                     text = f"{turned[2][:1].upper()}{turned[2][1:]}{',' if 'you' in turned[2] else ''} you {turned[1]}."
                 elif opener:
                     text, opener = f"{opener} y{text[1:]}", None
@@ -345,6 +345,9 @@ class Portrait:
         """The sentences with the lines each of them tells, and what is wrong with them, if anything."""
         good, each = [], [(set(_list(x)) - FILLER, _denied(x), x) for x in lines]
         for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", " ".join(text.split())):
+            if sentence.startswith(OPENERS["work"]) and re.search(r"\bwork", sentence[len(OPENERS["work"]):]):
+                sentence = sentence[len(OPENERS["work"]):].strip()  # it says "work" itself
+                sentence = sentence[:1].upper() + sentence[1:]
             bare = re.sub("|".join(map(re.escape, OPENERS.values())), "", sentence).strip()
             words, denied = _list(bare), _denied(bare)
             of = [i for i, (own, no, _) in enumerate(each) if own and own <= set(words) and no <= denied]
@@ -358,8 +361,8 @@ class Portrait:
             twice = {w for w in words if words.count(w) > max(1, *(_list(lines[i]).count(w) for i in of)) and w not in FILLER}
             if twice and len(of) > 1:
                 return [], f"this sentence says a word twice: {sentence}"
-            if good and good[-1][1].startswith("You ") and sentence.startswith("You "):
-                return [], f"two sentences in a row begin with You: {sentence}"
+            if len(good) > 1 and all(t.startswith("You ") for t in (good[-2][1], good[-1][1], sentence)):
+                return [], f"three sentences in a row begin with You: {sentence}"
             good.append((of, sentence))
         there = {i for of, _ in good for i in of}
         if left := must - there:

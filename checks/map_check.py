@@ -10,13 +10,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # A note, and what has to be on the map because of it: a word in its name, and its part.
 NOTES = [("I live in Lisbon.", "Lisbon", "place"), ("I work at night.", "night", "like"), ("When I think best: Late at night, after eleven.", "night", "like"), ("I prefer window seats.", "window seat", "like"),
-         ("My sister Meera designs the Blue Kite app.", "Meera", "person"), ("I go for a walk every evening.", "evening", "like"), ("I edit my videos in DaVinci Resolve.", "DaVinci", "app"), ("I work best in silence.", "silence", "like"),
-         ("I never drink coffee.", "coffee", "like"), ("I want to visit Japan in spring.", "Japan", "place"), ("What I listen to while I work: Old jazz records.", "jazz", "like"), ("I love football.", "football", "like")]
+         ("My sister Meera designs the Blue Kite app.", "Meera", "person"), ("I go for a walk every evening.", "walk", "like"), ("I edit my videos in DaVinci Resolve.", "DaVinci", "app"), ("I work best in silence.", "silence", "like"),
+         ("I never drink coffee.", "never drink coffee", "like"), ("I can't stand early meetings.", "can't stand early meetings", "like"), ("I don't like aisle seats.", "don't like aisle seats", "like"),
+         ("I no longer eat meat.", "no longer eat meat", "like"), ("My channel is called Night Desk.", "Night Desk", "channel"), ("I want to visit Japan in spring.", "Japan", "place"), ("What I listen to while I work: Old jazz records.", "jazz", "like"), ("I love football.", "football", "like")]
 
 
 async def main() -> None:
     from atom.coordinator import Coordinator
-    from atom.map import DAYPART, WHEN
+    from atom.map import BARE, DAYPART, TURNS, WHEN
     from atom.settings import Settings
     from atom.store import Store
 
@@ -38,6 +39,10 @@ async def main() -> None:
     print("On the map:", "; ".join(f"{t['name']} ({t['kind']})" for t in things))
     bare = [t["name"] for t in things if t["kind"] == "like" and WHEN.fullmatch(t["name"])]
     print(f"\nA preference that is only a time and doesn't say what is done then, which must be none: {bare or 'none'}")
+    texts = {m["id"]: m["text"] for m in atom.memory.all()}
+    lost = [t["name"] for t in things for n in t["notes"] if t["kind"] == "like" and TURNS.search(texts[n].replace("’", "'")) and not TURNS.search(t["name"])]
+    print(f"A preference that lost its never, don't or hate, which must be none: {lost or 'none'}")
+    print(f"A bare app, channel or sister, which must be none: {[t['name'] for t in things if t['name'].lower() in BARE] or 'none'}")
     times = [f"{t['name']} ({t['kind']})" for t in things if WHEN.fullmatch(t["name"]) and t["kind"] not in ("date", "like") or DAYPART.fullmatch(t["name"]) or t["kind"] == "place" and DAYPART.search(t["name"])]
     print(f"\n{right} of {len(NOTES)} in the right part. A time of day on its own, or any time outside Dates and Preferences, which must be none: {times or 'none'}")
     for some in (3, 6, len(NOTES)):  # few notes, a handful, and all

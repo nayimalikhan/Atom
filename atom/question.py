@@ -14,7 +14,7 @@ from collections import Counter
 from datetime import datetime
 
 from .decisions import NOTHING, Decisions
-from .map import DAYPART
+from .map import DAYPART, TURNS
 from .memory import Memory
 from .privacy import hide_secrets, looks_private
 from .tools import ToolError
@@ -253,7 +253,7 @@ class Questions:
         """A gap on the map. Those never shown before come first."""
         past, left = set(self._past()), {k: v["times"] for k, v in self._left().items()}
         private, on_map = {m["id"] for m in self.memory.all() if m["private"]}, self.memory.map.things()
-        things = [(key, ask, t) for t in on_map if not private & set(t["notes"]) and not looks_private(t["name"]) and not (t["kind"] == "like" and WHOLE.search(t["name"]))
+        things = [(key, ask, t) for t in on_map if not private & set(t["notes"]) and not looks_private(t["name"]) and not (t["kind"] == "like" and (WHOLE.search(t["name"]) or TURNS.search(t["name"])))
                   for key, ask in self._steps(t).items() if key not in past]
         general = [k for k in BANK if k not in past and not self._known(k)]
         # Turn by turn, so the map grows both deeper and wider.

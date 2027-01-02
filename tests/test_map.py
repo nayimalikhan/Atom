@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from atom.map import placed
+from atom.map import KINDS, TURNS, placed
 from atom.portrait import to_you
 from atom.tools import ToolError
 from tests.test_coordinator import ask
@@ -170,3 +170,57 @@ def test_what_was_filed_wrongly_is_put_right_once(atom, ai):
     assert names(atom) == now and [m["id"] for m in atom.map.waiting()] == [ids[1]]  # read once more
     atom.map.put_right()
     assert names(atom) == now and len(atom.memory.all()) == 5
+
+
+@pytest.mark.parametrize("text, name, label", [
+    ("I never drink coffee.", "drink coffee", "never drink coffee"), ("I never drink coffee.", "coffee", "never drink coffee"), ("I never drink coffee.", "drinking coffee", "never drink coffee"),
+    ("I don’t like aisle seats.", "aisle seats", "don't like aisle seats"), ("I do not like aisle seats.", "like aisle seats", "do not like aisle seats"), ("I hate early meetings.", "early meetings", "hate early meetings"),
+    ("I can't stand early meetings.", "early meetings", "can't stand early meetings"), ("I avoid dairy.", "dairy", "avoid dairy"), ("I stopped eating sugar last year.", "eating sugar", "stopped eating sugar"),
+    ("I no longer eat meat.", "eat meat", "no longer eat meat"), ("I don't work at night.", "night", "don't work at night"), ("I don't like mornings.", "mornings", "don't like mornings"), ("I never work on Sundays.", "Sundays", "never work on Sundays"),
+    ("I never drink coffee but I love tea.", "tea", "tea"), ("I love tea, never coffee.", "tea", "tea"), ("I avoid dairy and sugar.", "sugar", "avoid dairy and sugar"), ("I don't like tea, coffee or milk.", "milk", "don't like tea, coffee or milk"), ("I hate rain and love snow.", "snow", "snow"), ("I love football.", "football", "football"),
+])
+@pytest.mark.parametrize("kind", ["like", "topic"])
+def test_a_label_never_says_the_opposite(atom, ai, text, name, label, kind):
+    note(atom, ai, text, [(name, kind)])
+    assert list(names(atom)) == [label]
+
+
+NOTES = ["I never drink coffee.", "I don't like aisle seats.", "I hate early meetings in the office.", "I can't stand loud music at night.", "I avoid dairy and sugar.", "I stopped smoking last year.", "I no longer eat meat.", "I used to play chess every evening.",
+         "I do not work on weekends.", "I rarely watch television in the morning.", "I'm not a morning person.", "I never ever let anyone else drive my old blue car in the city.", "I work without music.", "I'm allergic to peanuts."]
+
+
+@pytest.mark.parametrize("text", NOTES)
+def test_whatever_the_ai_picks_the_never_stays(text):
+    """Every stretch of words the AI could pick, as every kind. What begins with what was denied keeps the denial."""
+    said = to_you(text)
+    words, turn = said.rstrip(".").split(), TURNS.search(said)
+    for a in range(len(words)):
+        for b in range(a + 1, len(words) + 1):
+            name = " ".join(words[a:b])
+            if len(name) < 2 or said.index(name) < turn.end() and not TURNS.match(name):
+                continue
+            for kind in KINDS:
+                right = placed(name, kind, said)
+                if right and right[1] in ("like", "topic", "work", "health"):
+                    assert TURNS.search(right[0]) or " " not in right[0], (name, kind, right)
+
+
+def test_a_bare_app_or_sister_goes_by_its_name(atom, ai):
+    note(atom, ai, "My sister Meera designs the Blue Kite app.", [("sister", "person"), ("Meera", "person"), ("Blue Kite", "project"), ("app", "app")], [["Meera", "designs", "app"]])
+    look = atom.map.look()
+    assert names(atom) == {"Meera": "person", "Blue Kite": "project"}
+    assert {look["ties"][0]["one"], look["ties"][0]["two"]} == {t["id"] for t in look["things"]}
+    note(atom, ai, "I use Notion for my channel.", [("Notion", "app"), ("channel", "channel")])
+    assert "channel" in names(atom)  # it has no name here
+
+
+def test_a_label_filed_before_gets_its_never_back_and_a_bare_one_goes(atom):
+    c = atom.memory.db.execute
+    ids = [atom.memory.add(t, "fact", "test") for t in ("I never drink coffee.", "Meera designs the Blue Kite app.")]
+    for n, (name, kind, of) in enumerate([("drink coffee", "like", 0), ("Blue Kite", "project", 1), ("app", "app", 1)], 1):
+        c("INSERT INTO things VALUES (?,?,?)", (n, name, kind))
+        c("INSERT INTO about VALUES (?,?)", (ids[of], n))
+    [c("INSERT INTO mapped VALUES (?)", (i,)) for i in ids]
+    for _ in range(2):
+        atom.map.put_right()
+        assert names(atom) == {"never drink coffee": "like", "Blue Kite": "project"} and not atom.map.waiting()
