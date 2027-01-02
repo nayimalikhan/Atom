@@ -541,27 +541,6 @@ $("new-chat").addEventListener("click", async () => {
 });
 window.addEventListener("focus", () => { if (!busy) refresh(); });
 
-$("show-settings").addEventListener("click", () => {
-  $("name").value = state.name;
-  $("warn").value = state.spending.warn;
-  $("limit").value = state.spending.stop;
-  $("key").value = $("gpt-key").value = $("settings-error").textContent = "";
-  $("claude-state").textContent = state.claude.key ? "A Claude key is saved. Leave the box empty to keep it." : "No Claude key yet.";
-  $("gpt-state").textContent = state.gpt.key ? "A GPT key is saved. Leave the box empty to keep it." : "No GPT key yet.";
-  $("spent").value = state.spending.stop ? Math.min(1, state.spending.month / state.spending.stop) : 0;
-  $("spent-text").textContent = `$${state.spending.month.toFixed(2)} spent this month, before tax.`;
-  $("voice").replaceChildren(...voices().map((v) => new Option(`${v.name} (${v.lang})`, v.voiceURI, false, v === bestVoice())));
-  $("pace").value = pace();
-  $("settings").showModal();
-});
-$("settings-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const body = { name: $("name").value.trim(), monthly_usd: { warn: Number($("warn").value), stop: Number($("limit").value) } };
-  if ($("key").value.trim()) body.key = $("key").value.trim();
-  if ($("gpt-key").value.trim()) body.gpt_key = $("gpt-key").value.trim();
-  try { await post("/api/settings", body); if ($("voice").value) localStorage.setItem("voice", $("voice").value); localStorage.setItem("pace", $("pace").value); $("settings").close(); refresh(); }
-  catch (error) { $("settings-error").textContent = error.message; }
-});
 $("try-voice").addEventListener("click", () => {
   const kept = ["voice", "pace"].map((k) => [k, localStorage.getItem(k)]);
   quiet();
@@ -569,7 +548,6 @@ $("try-voice").addEventListener("click", () => {
   say("Good to see you. This is how fast I’ll read my answers to you.");
   for (const [k, v] of kept) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
 });
-$("settings-close").addEventListener("click", () => $("settings").close());
 
 $("show-activity").addEventListener("click", async () => {
   await refresh();

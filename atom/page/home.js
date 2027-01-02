@@ -254,7 +254,7 @@ function drawDay() {
   else if (day.reading && !rows.length) notes.push("Reading your calendar…");
   else if (!rows.length) notes.push("Nothing is planned.");
   $("day-note").replaceChildren(notes.join(" "));
-  if (!day.calendar && !TABLET) $("day-note").append(" ", act("Open Settings", "small", () => $("show-settings").click()));
+  if (!day.calendar && !TABLET) $("day-note").append(" ", act("Open Settings", "small", () => openSettings("Google")));
 
   drawList();
   drawMail();
