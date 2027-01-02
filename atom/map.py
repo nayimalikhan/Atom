@@ -45,7 +45,7 @@ DAYPART = re.compile(r"\b(?:nights?|midnight|mornings?|evenings?|afternoons?|noo
 WHEN = re.compile(rf"(?:(?:{DAYPART.pattern}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)"
                   r"|\b(?:springs?|summers?|autumns?|fall|winters?|monsoons?|seasons?|christmas|easter|diwali|eid|holi|new year(?:['’]s)?|st|nd|rd|th)\b"
                   r"|\b\d+(?:st|nd|rd|th)\b"
-                  r"|\b(?:today|tomorrow|yesterday|days?|weeks?|months?|years?|hours?|minutes?|oclock|am|pm|late|early|every|each|at|in|on|the|during|after|before|around|very|all|next|last|\d+))\W*)+", re.IGNORECASE)
+                  r"|\b(?:today|tomorrow|yesterday|days?|weeks?|months?|years?|hours?|minutes?|oclock|am|pm|late|early|until|till|past|half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|every|each|at|in|on|the|during|after|before|around|very|all|next|last|\d+))\W*)+", re.IGNORECASE)
 WEEKDAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.IGNORECASE)
 AHEAD = re.compile(r"\b(?:want|would like|['’]d like|will|['’]ll|going to|plan\w*|hope|next|this|coming)\b", re.IGNORECASE)
 LEAD = re.compile(r"(?:(?:think(?= that\b| you\b)|that(?= you\b)|you(?:['’](?:m|re|ll|d))?|your|are|do|does|can|will|would|should|have to|usually|always|often|mostly|generally|normally|typically|really|sometimes|only|just|tend to|try to"

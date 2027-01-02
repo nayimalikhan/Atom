@@ -138,6 +138,7 @@ def test_a_link_never_says_that_what_is_true_now_is_over(atom, ai):
 
 @pytest.mark.parametrize("name, kind, text, right", [
     ("night", "place", "I work at night.", ("work at night", "like")), ("Night", "place", "When I think best: Night.", ("think best at night", "like")),
+    ("Late at night, after eleven", "like", "When I think best: Late at night, after eleven.", ("think best late at night", "like")),
     ("night", "topic", "I prefer to work at night because it's quiet.", ("work at night", "like")), ("night", "place", "I think that I do my best work at night.", ("best work at night", "like")),
     ("nights", "project", "Nights are for editing.", ("editing at night", "like")), ("mornings", "like", "I like mornings.", ("mornings", "like")),
     ("night", "place", "Sam works late at night.", ("work late at night", "like")), ("Sunday", "place", "I post on Sunday.", ("post on Sunday", "like")),

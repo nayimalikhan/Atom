@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from atom.portrait import Portrait, compose, settle, to_you, told, true_to, weave
+from atom.portrait import OPENERS, PARTS, Portrait, compose, settle, theme_of, to_you, told, true_to, weave
 
 
 def write(atom, ai, sorted_as, *merged):
@@ -35,7 +35,7 @@ def test_it_is_one_text_written_in_one_go(atom, ai, settings):
     a, b, c = know(atom, "I love football.", "My sister Sara lives in Delhi.", "Ali likes window seats.")
     whole = "Your sister Sara lives in Delhi. As for the little things, you love football and like window seats."
     assert write(atom, ai, {a: "likes", b: "people", c: "likes"}, whole) == whole
-    assert len(ai.requests) == 2 and ai.requests[1][1]["messages"][-1]["content"].startswith("Your sister Sara lives in Delhi.\nYou love football.")
+    assert len(ai.requests) == 2 and ai.requests[1][1]["messages"][-1]["content"].startswith("[people] Your sister Sara lives in Delhi.\n[likes] You love football.")
     look = atom.portrait.look()
     assert not look["stale"] and look["at"]
     assert write(atom, ai, {}) == whole and not ai.requests  # written once, until something changes
@@ -55,7 +55,7 @@ def test_without_a_sound_text_from_the_ai_code_writes_one(atom, ai):
     ids = know(atom, "I live in Pune.", "My cat Miso is scared of thunder.", "I love football.", "I like tea.")
     half = "You live in Pune. Your cat Miso is scared of thunder and hates rain. You love football and like tea."
     assert write(atom, ai, dict(zip(ids, ("you", "people", "likes", "likes"), strict=True)), half, half) == (
-        "You live in Pune, and your cat Miso is scared of thunder. As for the little things, you love football and like tea.")
+        "You live in Pune, and your cat Miso is scared of thunder. You love football and like tea.")
     assert "Your cat Miso is scared of thunder and hates rain." in ai.requests[-1][1]["messages"][-1]["content"].split("wasn't right")[1]
 
 
@@ -199,15 +199,15 @@ NOTES = {"you": ["You live in Lisbon."], "people": ["Your sister Meera designs t
 def test_what_code_writes_reads_as_one_text():
     rows = [(line, part) for part, lines in NOTES.items() for line in lines]
     text = " ".join(t for _, t in compose([a for a, _ in rows], [b for _, b in rows]))
-    assert text == ("You live in Lisbon, and your sister Meera designs the Blue Kite app. When it comes to work, you work at night and think best late, after eleven. "
-                    "You work best in silence and listen to old jazz records while you work. As for the little things, you prefer window seats, love football and never drink coffee. "
+    assert text == ("You live in Lisbon, and your sister Meera designs the Blue Kite app. You work at night and think best late, after eleven. "
+                    "You also work best in silence and listen to old jazz records while you work. As for the little things, you prefer window seats, love football and never drink coffee. "
                     "Every evening you go for a walk. Looking ahead, you want to visit Japan in spring.")
 
 
 @pytest.mark.parametrize("text, wrong", [
     ("You live in Lisbon, and your sister Meera designs the Blue Kite app. When it comes to work, you think best late at night, after eleven.", ""),
     ("You live in Lisbon. You think best late at night, after eleven.", "begin with You"), ("You live in Lisbon and think best late at night, after eleven.", "two lines"),
-    ("You live in Lisbon. When it comes to work, you work at night and think best late at night, after eleven.", "a word twice"), ("You live in sunny Lisbon.", "adds"), ("Your sister Meera designs the Blue Kite app.", "left out"),
+    ("You live in Lisbon. At night you work and think best late at night, after eleven.", "a word twice"), ("You live in Lisbon. When it comes to work, you prefer window seats.", "doesn't fit"), ("You live in sunny Lisbon.", "adds"), ("Your sister Meera designs the Blue Kite app.", "left out"),
 ])
 def test_a_text_that_reads_as_a_list_of_facts_is_sent_back(text, wrong):
     rows = [(line, part) for part, lines in NOTES.items() for line in lines]
@@ -225,3 +225,20 @@ def test_going_back_to_an_earlier_atom_still_works(atom, ai):
     atom.memory.forget(a)
     left = json.loads(atom.store.note("portrait"))
     assert left["parts"] == old["parts"][:1] and left["key"] == "" and "football" not in atom.store.note("summary")
+
+
+@pytest.mark.parametrize("guess", [*PARTS, ""])
+@pytest.mark.parametrize("line", ["You prefer window seats.", "You never drink coffee.", "You love football.", "You live in Lisbon.", "Your sister Meera designs the Blue Kite app."])
+def test_a_link_phrase_never_says_what_the_note_doesnt(line, guess):
+    """Whatever the AI takes it for, window seats are never about work, and football is never a plan."""
+    filler = ["You work at night.", "You edit in Resolve.", "You want to visit Japan.", "You go for a walk every evening.", "You like rain.", "You like tea."]
+    rows = [line, *filler]
+    text = compose(rows, [theme_of(x, guess if x == line else "") for x in rows])
+    told_in = next(t for of, t in text if 0 in of)
+    assert not told_in.startswith(tuple(v for k, v in OPENERS.items() if k != "likes"))
+
+
+def test_few_notes_are_told_plainly_and_work_isnt_said_twice():
+    lines = ["You live in Lisbon.", "You work at night.", "You think best late at night, after eleven.", "You prefer window seats.", "You love football."]
+    text = " ".join(t for _, t in compose(lines, [theme_of(x, "work") for x in lines]))
+    assert text == "You live in Lisbon. You work at night and think best late, after eleven. You prefer window seats and love football."

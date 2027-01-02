@@ -36,11 +36,22 @@ async def main() -> None:
         right += ok
         print("ok   " if ok else "WRONG", text)
     print("On the map:", "; ".join(f"{t['name']} ({t['kind']})" for t in things))
+    bare = [t["name"] for t in things if t["kind"] == "like" and WHEN.fullmatch(t["name"])]
+    print(f"\nA preference that is only a time and doesn't say what is done then, which must be none: {bare or 'none'}")
     times = [f"{t['name']} ({t['kind']})" for t in things if WHEN.fullmatch(t["name"]) and t["kind"] not in ("date", "like") or DAYPART.fullmatch(t["name"]) or t["kind"] == "place" and DAYPART.search(t["name"])]
     print(f"\n{right} of {len(NOTES)} in the right part. A time of day on its own, or any time outside Dates and Preferences, which must be none: {times or 'none'}")
-    await atom.portrait.catch_up()
-    pieces = atom.portrait._saved()["pieces"]
-    print(f"\nThe summary, in {len(pieces)} sentences for {len(NOTES)} notes, {len({n for p in pieces for n in p['from']})} of them told. Written by {atom.portrait.by}. It must read as one text:\n{atom.portrait.look()['text']}")
+    for some in (3, 6, len(NOTES)):  # few notes, a handful, and all
+        home = Path(tempfile.mkdtemp())
+        settings = Settings(home / "data", {"files": {"folder": str(home / "Atom")}})
+        small = Coordinator(settings, Store(settings.data_dir / "atom.db"), NoKeys())
+        for text, *_ in NOTES[:some] if some != 6 else NOTES[1:7]:
+            small.memory.add(text, "fact", "check")
+        await small.portrait.catch_up()
+        saved, lines = small.portrait._saved(), small.portrait._told(small.portrait._facts())
+        print(f"\n{some} notes, {len({n for p in saved['pieces'] for n in p['from']})} told, written by {small.portrait.by}. It must read as one text, and no opening may say something untrue:\n{small.portrait.look()['text']}")
+        print("  Themes:", "; ".join(f"{lines[int(n)]} [{part}]" for n, part in saved.get("sorted", {}).items()))
+        for why in small.portrait.why:
+            print("  The AI's text wasn't used:", why)
     print(f"\n{time.time() - began:.0f} seconds")
 
 
