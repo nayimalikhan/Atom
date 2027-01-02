@@ -132,17 +132,67 @@ function drawList() {
 function mailRow(m, sorted) {
   const row = el("div", "", "need"), words = el("p", m.from), link = el("a", "Open", "plain button");
   if (m.subject) words.append(el("small", m.subject));
-  const about = [m.why].filter(Boolean).join(" · ");
-  if (about) words.append(el("small", about));
+  if (m.why) words.append(el("small", m.why));
+  if (m.warning) words.append(el("small", m.warning, "error"));
   link.href = m.url; link.target = "_blank"; link.rel = "noreferrer";
   link.setAttribute("aria-label", `Open the email from ${m.from} in Gmail`);
-  const say = (text, needs) => act(text, "small", async () => { await post("/api/mail", { id: m.id, needs }).catch(() => {}); lookAtDay(); });
+  const say = (text, said) => act(text, "small", () => teach({ id: m.id, said }));
+  const wrong = act(sorted === "needs" ? "Wrong" : "No", "small", () => {
+    row.classList.add("why");
+    wrong.replaceWith(...[["Already handled", "handled"], ["Not for me", "not_me"], ["Wrong kind", "kind"], ["Not now", "later"]].map(([text, said]) => say(text, said)));
+    row.querySelector(".small").focus();
+  });
   row.append(words);
-  if (sorted === "unsure") row.append(say("Needs me", true));
-  if (sorted !== "shut") row.append(say("Not for me", false));
+  if (sorted === "needs") row.append(...(m.agreed ? [] : [say("Right", "right")]), wrong);
+  if (sorted === "unsure") row.append(say("Needs me", "needs"), wrong);
+  if (sorted === "aside") row.append(say("Needed me", "needs"));
   row.append(link);
   return row;
 }
+// Each tap answers with what Atom learned from it, and can be undone.
+async function teach(given) {
+  const said = $("email-said");
+  try {
+    const { text, undo } = await (await post("/api/mail", given)).json();
+    said.replaceChildren(el("p", text), ...(undo ? [act("Undo", "small", () => teach({ undo }))] : []));
+  } catch (error) { said.replaceChildren(el("p", error.message, "error")); }
+  said.hidden = false;
+  await lookAtDay();
+  said.scrollIntoView({ block: "nearest" });
+}
+// At most four small questions a day. Each shows what a yes would have done to last week's email.
+function cardRow(card) {
+  const box = el("div", "", "ask-mail"), row = el("div", "", "row"), pick = (text, said, kind = "plain") => act(text, kind, () => teach({ key: card.key, said }));
+  box.append(el("p", card.text));
+  if (card.sample) {
+    box.append(...card.sample.map((m) => mailRow(m, "aside")), pick("No, all fine", "none"));
+    return box;
+  }
+  if (card.keep.length) {
+    const kept = el("details");
+    kept.dataset.name = `keep ${card.key}`;
+    kept.append(el("summary", "See what I’d still show you"), ...card.keep.map((m) => mailRow(m, "shut")));
+    box.append(kept);
+  }
+  row.append(pick(card.shut ? "Yes, fold them" : "Yes, set aside", "aside"), ...(card.shut ? [] : [pick("Always show me", "show")]), pick("Leave alone", "leave"));
+  box.append(row);
+  return box;
+}
+function foldRow(name, title, rows, sorted, key) {
+  const fold = el("details"), list = el("div", "", "needs");
+  fold.dataset.name = name;
+  list.append(...rows.map((m) => mailRow(m, sorted)));
+  fold.append(el("summary", title), list);
+  if (key) fold.addEventListener("toggle", () => { if (fold.open && !fold.dataset.was) post("/api/mail", { key, said: "looked" }).catch(() => {}); });
+  return fold;
+}
+// Drawn again every few seconds, so what the owner has open stays open, and nothing moves under their finger.
+function keepOpen(box, rows) {
+  const open = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.name));
+  box.replaceChildren(...rows);
+  box.querySelectorAll("details").forEach((d) => { if (open.has(d.dataset.name)) { d.dataset.was = "open"; d.open = true; } });
+}
+let mailDrawn = "";
 // With two accounts, Personal and Business each get their own heading.
 function bySide(rows, sorted) {
   return rows.flatMap((m, n) => [...(m.side && m.side !== rows[n - 1]?.side ? [el("p", m.side, "side-name")] : []), mailRow(m, sorted)]);
@@ -151,7 +201,10 @@ function drawMail() {
   const mail = day.mail;
   $("email").hidden = !mail.on;
   if (!mail.on) return;
+  const now = JSON.stringify({ ...mail, checked: Boolean(mail.checked) });
   $("email-at").textContent = mail.checked ? `checked ${clock(mail.checked)}` : "";
+  if (now === mailDrawn) return;
+  mailDrawn = now;
   const first = el("p", mail.trouble || (mail.checked ? "I found none I’m sure of." : "Reading your email for the first time…"), mail.trouble ? "note error" : "note");
   $("email-needs").replaceChildren(...(mail.needs.length ? bySide(mail.needs, "needs") : [first]));
   for (const [name, title] of [["unsure", "Not sure about"], ["shut", "Left closed: money or signing in"]]) {
@@ -160,7 +213,14 @@ function drawMail() {
     box.firstElementChild.textContent = `${title} (${rows.length})`;
     box.lastElementChild.replaceChildren(...bySide(rows, name));
   }
-  $("email-note").textContent = mail.checked ? [mail.needs.length && mail.trouble, mail.rest].filter(Boolean).join(" ") : "";
+  const asides = mail.quiet.filter((g) => !g.trial && !g.shut).flatMap((g) => g.rows);
+  keepOpen($("email-quiet"), [
+    ...mail.quiet.filter((g) => g.trial).map((g) => foldRow(g.key, `Set aside under your new rule: ${g.name} (${g.rows.length})`, g.rows, "aside", g.key)),
+    ...mail.quiet.filter((g) => g.shut).map((g) => foldRow(g.key, `${g.name} (${g.rows.length}), never opened`, g.rows, "shut")),
+    ...(asides.length ? [foldRow("aside", `Set aside (${asides.length})`, asides, "aside")] : []),
+  ]);
+  keepOpen($("email-cards"), mail.cards.map(cardRow));
+  $("email-note").textContent = mail.checked ? [mail.needs.length && mail.trouble, mail.rest, mail.counts].filter(Boolean).join(" ") : "";
 }
 
 function drawDay() {

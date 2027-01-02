@@ -240,10 +240,10 @@ def test_the_home_screen_shows_it_and_takes_the_owners_word(links, web, atom):
         client.get("/?t=t0ken")
         mail = client.get("/api/day").json()["mail"]
         assert names(mail["unsure"]) == ["Ravi"]
-        assert client.post("/api/mail", json={"id": mail["unsure"][0]["id"], "needs": True}).status_code == 200
+        assert client.post("/api/mail", json={"id": mail["unsure"][0]["id"], "said": "needs"}).status_code == 200
         after = client.get("/api/day").json()
         assert names(after["mail"]["needs"]) == ["Ravi"] and "One email seems to need you." in after["brief"]
-        assert client.post("/api/mail", json={"id": "nope", "needs": True}).status_code == 400
+        assert client.post("/api/mail", json={"id": "nope", "said": "needs"}).status_code == 400
     assert web.mail["a1"]["labelIds"] == ["INBOX", "UNREAD"]
 
 

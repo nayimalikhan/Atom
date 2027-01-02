@@ -77,6 +77,11 @@ class Store:
             self.db.execute("ALTER TABLE spending ADD COLUMN night INTEGER NOT NULL DEFAULT 0")
         if not has("decisions", "flip"):
             self.db.execute("ALTER TABLE decisions ADD COLUMN flip TEXT NOT NULL DEFAULT ''")
+        for column in ("key", "kind", "reason", "who", "shape", "ok", "flag", "hint", "note"):  # who an email is from and why it might matter, never its words
+            if not has("mail", column):
+                self.db.execute(f"ALTER TABLE mail ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+        if not has("mail", "until"):
+            self.db.execute("ALTER TABLE mail ADD COLUMN until REAL NOT NULL DEFAULT 0")
         if not has("decisions", "raised"):
             self.db.execute("ALTER TABLE decisions ADD COLUMN raised REAL")
         if has("spending", "cost"):
