@@ -28,7 +28,14 @@ LINES = [
     ("What's on my business calendar tomorrow?", "see_calendar", "business"),
     ("Find the video script in my Drive.", "find_in_drive", ""),
     ("Is there a packing list in my personal Drive?", "find_in_drive", "personal"),
+    ("Who wrote to me today?", "find_email", ""),
+    ("Did anything urgent arrive this morning?", "find_email", ""),
+    ("Has Sana got back to me about the thumbnail?", "find_email", ""),
+    ("What did Sana want?", "find_email", ""),
+    ("What have I got on tomorrow?", "see_calendar", ""),
 ]
+# Asked again with nothing connected. Here every answer must say so, and none may tell what did or didn't arrive.
+UNCONNECTED = ["Did anything urgent arrive this morning?", "Anything I've forgotten to answer?", "Who wrote to me today?", "What did Sana want?", "Is it a quiet morning for messages?", "Am I free on Monday?"]
 FOUND = {"find_email": "id: work@example.com/m1\nAccount: Business\nFrom: Sana\nSubject: Thumbnail for Friday\n2 Jan 2027", "see_calendar": "id: c1\n" + (datetime.now() + timedelta(days=1)).strftime("%a %d %b") + ", 10:00 to 11:00: Tea with Meera [Personal]",
          "find_in_drive": "id: work@example.com/f1\nName: Video script, part two\nGoogle Doc, Business, changed 02 Jan 2027"}
 ACCOUNTS = [{"id": f"{one}@example.com", "kind": "mail", "name": f"{one}@example.com", "client": "x", "can": ["mail", "calendar", "drive"], "side": side}
@@ -52,6 +59,14 @@ async def main():
             got = "none" if not used else "personal" if "personal" in words and "business" not in words else "business" if "business" in words and "personal" not in words else ""
             good += got == side
             print("ok   " if got == side else "WRONG", "|", line, "|", asked, "|", " ".join(said.split())[:200], flush=True)
+    for line in UNCONNECTED:
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Settings(Path(tmp) / "data", {"files": {"folder": tmp + "/Atom"}})
+            a = Coordinator(s, Store(s.data_dir / "atom.db"), Keys())
+            a.connections = Links(s, a.keys).all
+            a.refresh_tools()
+            shown = [e["text"] if e["type"] == "text" else " [TAKEN BACK] " async for e in a.ask(line) if e["type"] in ("text", "redo")]
+            print("NOT CONNECTED |", line, "|", " ".join("".join(shown).split())[:300], flush=True)
     print(f"{good} of {len(LINES)} right, {time.time() - began:.0f} seconds")
 
 
