@@ -6,6 +6,8 @@ results before it is shown, and a claim that the record doesn't support never re
 
 import re
 
+from . import lookup
+
 SAVING = r"(?:sav|creat|updat|replac|chang|edit|add|renam)(?:ed|ing)|written|overwritten"
 DELETING = r"(?:delet|eras)(?:ed|ing)|gone|trashed"
 EITHER = r"remov(?:ed|ing)"
@@ -94,6 +96,8 @@ class Truth:
         self.did, self.pending, self.tools = did, set(pending), set(tools)
         self.looking_back = bool(_QUESTION.search(asked))
         wanted = f"{asked} {before}" if len(asked) <= 25 else asked
+        self.asks = lookup.is_question(asked) and not planning
+        self.about = bool(lookup.topics(asked))  # then whole sentences are judged, so nothing has to be taken back
         self.unread = False  # did it claim to have looked at something it never opened?
         self.planning = planning and not self.changed
         self.overpromised = False  # did it offer something no tool can do?
@@ -124,6 +128,9 @@ class Truth:
             return True
         looked = any(tool not in MEANS and got.startswith("done") for tool, _, got in self.did)
         if not looked and _READ_CLAIM.search(sentence) and not re.search(r"\b(?:earlier|before|last time)\b", sentence, _FLAGS):
+            self.unread = True
+            return True
+        if self.asks and lookup.made_up(sentence, {tool for tool, _, got in self.did if got.startswith("done")}):
             self.unread = True
             return True
         if self.looking_back:  # it may describe earlier work, but never something whose card still waits
@@ -172,7 +179,7 @@ class Truth:
         if not parts and self.overpromised:
             return "I can only help you decide or prepare here. I can't book, buy or pay for things, make calls, or use an app that isn't connected."
         if not parts and self.unread:
-            return "I haven't opened that yet, so I can't tell you what's in it."
+            return "I haven't looked there, so I can't tell you."
         if not parts and self.pending:
             return "Nothing has changed yet. A card is still waiting for your yes."
         return " ".join(dict.fromkeys(parts)) or "I haven't saved, changed or deleted anything."
@@ -192,7 +199,7 @@ class Screen:
         if self.closed:
             return ""
         self.held += piece
-        whole = self.truth.wants_change or self.truth.planning
+        whole = self.truth.wants_change or self.truth.planning or self.truth.about
         if last:
             cut = len(self.held)
         elif whole:
@@ -201,6 +208,8 @@ class Screen:
             cut = max(self.held.rfind(" "), self.held.rfind("\n")) + 1
         ready, self.held, out = self.held[:cut], self.held[cut:], ""
         for part in _BREAK_KEPT.findall(ready) if whole else re.findall(r"\S*\s*", ready):
+            if self.truth.about and not self.sentence.strip() and lookup.THINKING_ALOUD.search(part):
+                continue
             if part and self.truth.false_claim(self.sentence + part):
                 if self.truth.planning:
                     continue

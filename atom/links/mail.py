@@ -160,6 +160,8 @@ class Mail:
                f"{', newsletter' if r['newsletter'] else ''}" for r in seen]
         if shut := len(rows) - len(seen):
             out.append(f"{shut} more about money or signing in. Atom never opens those, so the owner has to look in Gmail.")
+        if seen:
+            out.append("(Only this is known. A subject doesn't say what the email says, whether it is urgent or when in the day it came. Read the email if that matters.)")
         return BETWEEN.join(out) or "No email matches."
 
     def _side(self, email_id: str) -> str:

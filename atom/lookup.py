@@ -9,7 +9,7 @@ import re
 _WRITES = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|so|and|atom|please|can you|could you|will you|help me(?: to)?|i (?:want|need) to|claude|gpt|ask|to)\W+)*"
                      r"(?:write|draft|compose|reword|rewrite|improve|send|design|create|make|build|translate|explain|remember|remind|add|put|book|move|cancel|delete|archive|forget|plan|discuss|brainstorm)\b|^\W*(?:how (?:do|can|could|should|would|to)|should|why (?:do|should))\b",
                      re.IGNORECASE)
-_ASKS = re.compile(r"\?|^\W*(?:(?:hey|hi|ok|okay|so|and|atom|please|now|quickly|just)\W+)*(?:what|which|who|when|where|how|any|is|are|am|do|does|did|has|have|can|could|will|find|search|show|check|"
+_ASKS = re.compile(r"\?|^\W*(?:(?:hey|hi|ok|okay|so|and|atom|please|now|quickly|just)\W+)*(?:what|which|who|when|where|how|any(?:thing|one|body)?|is|are|am|do|does|did|has|have|can|could|will|find|search|show|check|"
                    r"look|read|list|open|tell|see|give|summari[sz]e|sum up|go through)\b", re.IGNORECASE)
 _MINE = r"\b(?:my|our)\s+(?:(?!own\b)[\w'’-]+\s+){0,3}?"
 _MAIL = r"(?:e-?mails?|inbox(?:es)?|mailbox(?:es)?|gmail|mail)\b"
@@ -17,11 +17,16 @@ ABOUT = {  # what the question is about -> what has to be looked at before there
     "email": (re.compile(
         rf"{_MINE}{_MAIL}|\binbox\b|\b(?:any|new|unread|latest|recent|last|important|urgent)\s+(?:[\w'’-]+\s+){{0,2}}?(?:e-?mails?|mail)\b"
         rf"|\b(?:which|what|how many)\s+(?:[\w'’-]+\s+){{0,2}}?e-?mails?\s+(?:need|needs|came|come|arrived|did|do|have|has|are|were|is|was|still|from)\b"
-        r"|\be-?mails?\s+(?:from|about|need\w*|that need\w*)\b|\b(?:did|has|have)\b.{1,40}\b(?:e-?mail(?:ed)?|writ(?:e|ten)|repl(?:y|ied)|answer(?:ed)?)\s+(?:to\s+)?(?:me|my)\b", re.IGNORECASE),
+        r"|\be-?mails?\s+(?:from|about|need\w*|that need\w*)\b|\b(?:did|has|have)\b.{1,40}\b(?:e-?mail(?:ed)?|writ(?:e|ten)|repl(?:y|ied)|answer(?:ed)?)\s+(?:to\s+)?(?:me|my)\b"
+        r"|\bwho(?:['’]s| has| have| did| is|)\s+(?:\w+\s+)?(?:wrote|written|write|e-?mail(?:ed)?|mailed|repl(?:y|ied)|responded|contacted|messag(?:ed|ing))\s+(?:(?:back )?to\s+)?(?:me|us|back|today|yesterday|this|last|lately|recently)\b"
+        r"|\b(?:did|has|have|is|are) (?:there )?(?:any(?:thing|one|body)|something) (?:[\w'’-]+ ){0,3}?(?:arrive[ds]?|come in|came in|land(?:ed)?|for me to (?:answer|reply)|(?:wr(?:ote|itten|ite)|e-?mail(?:ed)?) (?:to )?(?:me|us)|repl(?:y|ied))\b|\b(?:anyone|anybody|someone) waiting (?:for|on) (?:me|my)\b"
+        r"|\b(?:did|has|have)\b.{1,40}\b(?:got(?:ten)?|get|come|came) back to me\b|\b(?:did|has|have) (?!(?:i|you|we|it|atom|claude|gpt|chatgpt)\b)(?:the |my )?[\w'’-]+(?: [\w'’-]+)? (?:repl(?:y|ied)|respond(?:ed)?|answer(?:ed)?|writ(?:e|ten)|e-?mail(?:ed)?)(?: (?:yet|already|back|today|to (?:me|us)))?\W*$"
+        r"|\b(?:forgotten|forgot|yet|still (?:have|need)|need|have(?:n['’]t)?) to (?:answer|reply|respond)\b|\bhaven['’]t (?:answered|replied)\b", re.IGNORECASE),
         {"find_email", "read_email"}),
     "calendar": (re.compile(
         rf"{_MINE}(?:calendar|schedule|agenda|diary|meetings?|appointments?)\b(?!\s+(?:app|tool)s?\b)|\b(?:on|in) the calendar\b|\bam i (?:free|busy)\b"
-        r"|\b(?:do|did) (?:i|we) have (?:\w+ ){0,3}?(?:meetings?|calls?|events?|appointments?)\b", re.IGNORECASE), {"see_calendar"}),
+        r"|\b(?:do|did) (?:i|we) have (?:\w+ ){0,3}?(?:meetings?|calls?|events?|appointments?)\b"
+        r"|\bwhat (?:have|do) i (?:got |have )?(?:on|planned|coming up)\b|\bwhat(?:['’]s| is) (?:on|happening|coming up)(?: for me)? (?:today|tomorrow|tonight|this|next|on)\b|\bwhen (?:am i|do i|are we|will i) (?:\w+ )?(?:meet\w*|seeing|calling|talking)\b", re.IGNORECASE), {"see_calendar"}),
     "Drive": (re.compile(rf"{_MINE}(?<!hard )(?<!external )(?:google )?drive\b(?! (?:home|to)\b)|\bgoogle drive\b|\b(?:in|on|from) drive\b", re.IGNORECASE), {"find_in_drive", "read_drive_file"}),
     "YouTube channels": (re.compile(
         r"\bhow (?:is|are|did|does|do|was|were)\s+(?:my|our|the)\s+(?:[\w'’-]+\s+){0,3}?(?:channels?|videos?|uploads?)\s+(?:do\b|doing|perform\w*|go\b|going)"
@@ -30,16 +35,44 @@ ABOUT = {  # what the question is about -> what has to be looked at before there
         r"\b(?:did|has|have|is|are|which|what)\b.{0,40}\b(?:workflows?|n8n)\b.{0,40}\b(?:fail\w*|br(?:eak|oke|oken)|ran|run|running|work(?:ing|ed)?|stop(?:ped)?|ok|okay|wrong)\b", re.IGNORECASE),
         {"see_workflows", "see_failure"}),
 }
-NEEDS_ME = re.compile(r"\bneeds? (?:(?:a|an|my) (?:\w+ )?(?:reply|answer|response|attention)|me|to be answered|answering)\b|\bwaiting (?:for|on) (?:me|my (?:reply|answer))\b", re.IGNORECASE)
+# These can also be answered from the chat or from memory, so they only count while the mailbox is there to look in.
+PERHAPS = re.compile(r"\bwhat (?:did|does|do) (?!(?:i|you|we|it|this|that|atom|claude|gpt)\b)[\w'’-]+(?: [\w'’-]+)? (?:want|write|ask(?: for)?|need|send)\b", re.IGNORECASE)
+NEEDS_ME = re.compile(r"\b(?:forgotten|forgot|yet|still (?:have|need)|have(?:n['’]t)?) to (?:answer|reply|respond)\b|\bhaven['’]t (?:answered|replied)\b|\bneeds? (?:(?:a|an|my) (?:\w+ )?(?:reply|answer|response|attention)|me|to be answered|answering)\b|\bwaiting (?:for|on) (?:me|my (?:reply|answer))\b", re.IGNORECASE)
 LOOK_FIRST = ("(Note from Atom's own checks: you answered without looking, so nothing of it was shown. Call {tools} now, and answer only from what it returns. "
               "Never make up an email, event, file or number. Don't mention this note.)")
 
 
-def topics(text: str) -> dict[str, set[str]]:
+# What an answer may only say after a look: what came in or didn't, and how the calendar stands.
+_NEWS = r"(?:e-?mails?|mails?|messages?|repl(?:y|ies)|inbox(?:es)?|mailbox(?:es)?)"
+_MANY = r"(?:no|none|one|two|three|four|five|six|several|\d+|(?:some |a |an )?(?:new|urgent|unread))"
+CLAIMS = {
+    "email": re.compile(rf"\b(?:you(?:['’]ve| have)(?: got)?|there (?:is|are|were|was)|i(?:['’]ve)? (?:see|found|have found)) (?:\w+ )?{_MANY}\b[^.?!]{{0,20}}\b{_NEWS}\b"
+                        rf"|\b{_MANY}\b[^.?!]{{0,20}}\b{_NEWS}\b[^.?!]{{0,20}}\b(?:arrived|came in|come in|needs? (?:you|your)|waiting for you)\b"
+                        rf"|\byour (?:\w+ )?(?:inbox|mailbox|e-?mail) (?:is (?:empty|clear|full)|has|shows|looks|contains)\b"
+                        rf"|\b(?:has|have|hasn['’]t|haven['’]t|not|just|she|he|they|\w+['’]s) (?:\w+ )?(?:e-?mailed|written to|written back to|replied to|got(?:ten)? back to) you\b"
+                        rf"|\b(?:nothing|no one|nobody)(?:['’]s| has)? (?:\w+ ){{0,2}}?(?:arrived|came in|come in|replied|written to you|wrote to you|e-?mailed)\b", re.IGNORECASE),
+    "calendar": re.compile(r"\byour (?:\w+ )?(?:calendar|diary) (?:is (?:empty|clear|free|full|open)|has|shows|looks)\b"
+                           r"|\byou(?:['’]ve| have)(?: got)? (?:no|nothing|two|three|four|\d+) (?:[\w'’-]+ ){0,2}?(?:meetings?|calls?|events?|appointments?)\b", re.IGNORECASE),
+}
+_HEDGED = re.compile(r"\bif\b|\?|\bcan['’]?t\b|\bcannot\b|\bdon['’]t have access\b|\byou (?:said|told|mentioned)\b", re.IGNORECASE)
+# The small AI sometimes says its own thinking out loud.
+THINKING_ALOUD = re.compile(r"^\W*(?:the (?:owner|user)(?:['’]s)? (?:is |has |wants|asks|asked|question|needs)|i (?:need|have|should|must)(?: to)? (?:first )?(?:search|check|look|use|call|find)\b|let me (?:search|check|look|find)\b)", re.IGNORECASE)
+
+
+def is_question(text: str) -> bool:
+    return len(text) <= 400 and bool(_ASKS.search(text)) and not _WRITES.search(text)
+
+
+def topics(text: str, connected: bool = False) -> dict[str, set[str]]:
     """What this message asks Atom to look at, with the tools that can."""
-    if len(text) > 400 or _WRITES.search(text) or not _ASKS.search(text):
+    if not is_question(text):
         return {}
-    return {name: tools for name, (asks, tools) in ABOUT.items() if asks.search(text)}
+    return {name: tools for name, (asks, tools) in ABOUT.items() if asks.search(text) or connected and name == "email" and PERHAPS.search(text)}
+
+
+def made_up(sentence: str, done: set[str]) -> str:
+    """Does this tell how the mailbox or calendar stands, though no tool looked there? Then it names which."""
+    return next((name for name, says in CLAIMS.items() if says.search(sentence) and not ABOUT[name][1] & done and not _HEDGED.search(sentence)), "")
 
 
 def needs_me(text: str) -> bool:

@@ -457,7 +457,7 @@ def test_a_named_file_is_opened_before_the_ai_can_guess(atom, ai, folder):
 def test_claiming_to_have_read_something_unopened_is_caught(atom, ai, folder):
     ai.replies = ["I've read your notes file. It lists three emails."] * 4
     ask(atom, "What do my notes say?")
-    assert atom.store.messages()[-1]["text"] == "I haven't opened that yet, so I can't tell you what's in it."
+    assert atom.store.messages()[-1]["text"] == "I haven't looked there, so I can't tell you."
 
 
 def test_a_very_long_file_is_cut_for_a_small_ai_and_says_so(atom, ai, folder):

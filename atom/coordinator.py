@@ -640,7 +640,7 @@ class Coordinator:
         """What this message asks about that no tool has looked at yet, though one could."""
         offered = {t.name for t in self._offered(run.research)}
         seen = {tool for tool, _, got in run.did if got.startswith("done")}
-        return {name: tools & offered for name, tools in lookup.topics(run.text).items() if tools & offered and not tools & seen}
+        return {name: tools & offered for name, tools in lookup.topics(run.text, connected=True).items() if tools & offered and not tools & seen}
 
     async def _where_was_i(self, run: "_Run", topic: str, began: float, ack_ms: int) -> AsyncIterator[dict]:
         """The facts come from the record at once. Only the next step is the AI's, and it is the one on this Mac."""
