@@ -153,6 +153,11 @@ def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
     """Where something really belongs on the map and what it is called there, judged by the note and not by the AI."""
     right = _placed(name, kind, note)
     right = whole(*right, note) if right and right[1] != "date" else right
+    if right and re.search(r"(?i)\b(?:best|better|worst)$", right[0]):  # "think best" says too little without when or how
+        more = re.search(rf"(?i)\b{re.escape(right[0])}((?:,? (?:late|early))?,? (?:at|in|on|when|while|after|before|with|without|during|alone)\b[^.;:!?,]*)", note)
+        if not more or len(right[0] + more[1]) > 48:
+            return None
+        right = right[0] + more[1], "like"
     if not right or right[0].lower() in EMPTY:
         return None
     name, kind = right
@@ -162,8 +167,12 @@ def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
 
 
 def _placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
-    if kind == "date" and (CALENDAR.search(name) or not WHEN.fullmatch(name)):
+    if re.match(r"(?i)(?:when|while|if|because)\b", name) or re.search(r"(?i)\b(?:is|are|am|was|were|can|cannot|can't|be)\b", name) and kind in ("date", "place", "topic", "like"):
+        return None  # "everyone is asleep" is half a sentence and no thing
+    if kind == "date" and (CALENDAR.search(name) or re.search(r"\d", name)):
         return name, kind
+    if kind == "date" and not WHEN.fullmatch(name):
+        return name, "like" if HABIT.search(note) else "topic"
     if WHEN.fullmatch(name):
         called = name[:1].isalpha() and kind in ("person", "project", "channel", "app") and re.search(rf"(?<=[a-z,] ){re.escape(name[:1].upper() + name[1:])}\b", note)
         if called:  # a cat called Midnight
@@ -318,6 +327,10 @@ class Map:
                 known[name.lower()] = self.db.execute("INSERT INTO things (name, kind) VALUES (?,?)", (name, kind)).lastrowid
             ids[name.lower()] = ids[said_as] = known[name.lower()]
             self.db.execute("INSERT OR IGNORE INTO about VALUES (?,?)", (note["id"], ids[name.lower()]))
+        if not ids:  # the AI found nothing in it, or nothing that holds
+            for name, kind in self._plainly(note_said):
+                known[name.lower()] = known.get(name.lower()) or self.db.execute("INSERT INTO things (name, kind) VALUES (?,?)", (name, kind)).lastrowid
+                self.db.execute("INSERT OR IGNORE INTO about VALUES (?,?)", (note["id"], known[name.lower()]))
         for one, word, two in ties:
             a, b = (ids.get(same.get(end.lower(), end.lower())) for end in (one, two))
             if a and b and a != b and 0 < len(word) <= 30:
@@ -326,6 +339,18 @@ class Map:
         twin = next((r for r in like if r["id"] == said.get("same_as")), None)
         if twin and note["kind"] == "fact" and twin["private"] == note["private"]:
             self._merge(note, twin)
+
+    @staticmethod
+    def _plainly(note: str) -> list[tuple[str, str]]:
+        """What code can tell from a plain sentence: where the owner lives, or what they usually do, like or never do."""
+        if m := re.match(r"You (?:live|grew up|were born) (?:in|near) ([A-Z][\w'-]+(?: [A-Z][\w'-]+)*)", note):
+            return [(m[1], "place")]
+        m = re.match(r"(?i)(?:on \w+,? |every \w+,? )?you (?:(?:usually|always|often|mostly|really) )*((?:never |hate |don't |can't )?[a-z][^.;:!?,]*)", note)
+        if not m or not (HABIT.search(note) or TURNS.search(note)):
+            return []
+        name = re.sub(r"(?i)^(?:like|love|enjoy|prefer) (?!to\b)", "", m[1].strip())
+        right = placed(name, "like", note) if 2 <= len(name) <= 48 else None
+        return [right] if right else []
 
     def tie(self, note: int, one: str, word: str, two: str) -> None:
         """How things from two notes belong together, such as two halves of one answer. It goes when either of them goes."""

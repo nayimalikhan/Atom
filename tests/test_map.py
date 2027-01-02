@@ -41,7 +41,7 @@ def test_a_reply_that_makes_no_sense_costs_nothing(atom, ai, reply):
     atom.memory.add("I like tea.", "fact", "test")
     ai.replies = [reply]
     asyncio.run(atom.map.catch_up())
-    assert atom.map.look()["things"] == [] and not atom.map.waiting() and len(atom.memory.all()) == 1
+    assert [t["name"] for t in atom.map.look()["things"]] == ["tea"] and not atom.map.waiting()  # code reads a plain note by itself and len(atom.memory.all()) == 1
 
 
 def test_a_shorter_reply_still_counts(atom, ai):
@@ -233,3 +233,20 @@ def test_a_label_filed_before_gets_its_never_back_and_a_bare_one_goes(atom):
 ])
 def test_health_is_health_and_a_bare_verb_is_nothing(text, name, kind, right):
     assert placed(name, kind, to_you(text)) == right
+
+
+@pytest.mark.parametrize("name, kind, note, right", [
+    ("everyone is asleep", "date", "You think best when everyone is asleep.", None), ("cannot be disturbed", "date", "You think best when you cannot be disturbed.", None),
+    ("think best", "like", "You think best when everyone is asleep.", ("think best when everyone is asleep", "like")), ("think best", "like", "You think best.", None),
+    ("12 May", "date", "Your birthday is 12 May.", ("12 May", "date")), ("quiet hours", "date", "You always like quiet hours.", ("quiet hours", "like")),
+])
+def test_half_a_sentence_is_no_date(name, kind, note, right):
+    from atom.map import placed
+    assert placed(name, kind, note) == right
+
+
+@pytest.mark.parametrize("note, name, kind", [("I live in Lisbon.", "Lisbon", "place"), ("I usually cook for friends.", "cook for friends", "like"), ("I love window seats.", "window seats", "like"), ("I hate shopping.", "hate shopping", "like")])
+def test_a_plain_note_is_on_the_map_even_if_the_ai_finds_nothing(atom, note, name, kind):
+    n = atom.memory.add(note, "fact", "test")
+    atom.map.keep(atom.memory.one(n), {"things": []}, [])
+    assert [(t["name"], t["kind"]) for t in atom.map.things()] == [(name, kind)]

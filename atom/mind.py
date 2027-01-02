@@ -25,6 +25,10 @@ from .tools import ToolError
 BATCH, A_DAY, AGAIN = 10, 20, 3_600  # notes in one request, requests to Claude in a day, seconds before trying after trouble
 MOST = 80  # notes in one summary
 UNDO_DAYS = 7
+# "When everyone is asleep." is no fact by itself.
+PIECE = re.compile(r"(?i)(?:when|whenever|while|if|because|since|although|though|until|unless)\b[^,]*$|(?:at|in|on|after|before|with|without|by|for|during|from|to)\b(?!.*\b(?:i|i'm|i've|is|are)\b)")
+# Words in a question that the answer itself replaces: "The town I live in: Lisbon" is "I live in Lisbon".
+REPLACED = re.compile(r"(?i)(?:town|city|app|tool|website|place|friend|subject|job|film|book|snack|singer|band|creator|project|season|game|sport|series|saying|rule|video|spot|ideas?|languages?|colours|looks|person|people)")
 ANSWERED = "You answered my question"
 TABLES = """
 CREATE TABLE IF NOT EXISTS understood (memory INTEGER PRIMARY KEY, by TEXT NOT NULL);
@@ -34,7 +38,8 @@ SPLIT = f"""You sort what a person, called the owner, told their assistant about
 "asked" is the question it answers, if there was one.
 
 For each note, give the separate facts it holds. One fact for each thing it really says: an illness, what a hobby does for them and being good at it are three facts, even in one breath.
-- text: one complete, clean sentence that the owner could have said, with "I". It must make sense without the question and without the other facts, so name the thing instead of "it". \
+- text: one complete, clean sentence that the owner could have said, with "I". It must make sense without the question and without the other facts, so name the thing instead of "it", and say what the question asked: \
+"What I do on Sundays" with "I cook" is "I cook on Sundays". \
 Put typos, capitals and apostrophes right. Keep to the owner's own words. Add nothing, guess nothing, leave nothing out, and keep every "not", "never" and "only", every name and every number. \
 Don't split a reason or a condition from what it belongs to, if the fact would be wrong or empty without it. A note that holds one fact gives one.
 - things: what this fact is about, one to three, short, in words from the fact. File it by what the fact itself says, never by what the question was about. Use a known name if it is the same thing. Never the owner.
@@ -128,9 +133,11 @@ class Mind:
 
     # What is waiting
     def waiting(self) -> list[dict]:
-        """Facts that nobody has read for what they really say. What the owner worded as a correction stays as they put it."""
-        return [m for m in self.memory._rows("SELECT * FROM memories WHERE replaced_by IS NULL AND kind='fact' AND id NOT IN (SELECT memory FROM understood) ORDER BY id")
-                if m["source"] != "Corrected by you" and not m["text"].startswith("For “")]
+        """Facts that nobody has read for what they really say. What the owner worded as a correction stays as they put it.
+        What was too hard for the AI on this Mac waits for Claude, once Claude may help."""
+        hard = {r["memory"] for r in self._rows("SELECT memory FROM understood WHERE by='too hard'")}
+        return [m for m in self.memory._rows("SELECT * FROM memories WHERE replaced_by IS NULL AND kind='fact' AND id NOT IN (SELECT memory FROM understood WHERE by<>'too hard') ORDER BY id")
+                if (m["id"] not in hard or self._claude_set() and self.may_read(m)) and m["source"] != "Corrected by you" and not m["text"].startswith("For “")]
 
     def _facts(self) -> list[dict]:
         return sorted((m for m in self.memory.all() if m["kind"] == "fact"), key=lambda m: (m["at"], m["id"]))
@@ -170,11 +177,11 @@ class Mind:
     # Understanding
     async def _read(self, notes: list[dict], by: str, busy) -> None:
         left, trouble, good = {n["id"]: n for n in notes}, {}, {}
-        for _ in range(2):
+        for again in range(2):
             said = await self._ask(list(left.values()), trouble, by, busy)
             found = {n.get("id"): n for n in _dicts(said.get("notes"))}
             for number, note in list(left.items()):
-                facts, why = self._sound(note, found.get(number, {}))
+                facts, why = self._sound(note, found.get(number, {}), bool(again))
                 if why:
                     trouble[number] = why
                 else:
@@ -190,7 +197,7 @@ class Mind:
             if note["id"] in good:
                 self._keep(note, *good[note["id"]], by, batch)
             else:
-                self._understood(note["id"], "kept")  # as the owner said it
+                self._understood(note["id"], "kept" if by == "claude" else "too hard")  # as the owner said it
 
     async def _ask(self, notes: list[dict], trouble: dict[int, str], by: str, busy) -> dict:
         known = [t["name"] for t in self.map.things() if by == "local" or not money_or_secret(t["name"]) and all(self.may_read(m) for m in self._of(t))][:80]
@@ -207,7 +214,7 @@ class Mind:
         return [m for m in self.memory.all() if m["id"] in thing["notes"]]
 
     @staticmethod
-    def _sound(note: dict, given: dict) -> tuple[list[dict], str]:
+    def _sound(note: dict, given: dict, again: bool = False) -> tuple[list[dict], str]:
         """The facts, or what is wrong with them."""
         facts, seen = [], set()
         for fact in _dicts(given.get("facts")):
@@ -217,11 +224,16 @@ class Mind:
                 facts.append({"text": text, "things": _dicts(fact.get("things"))[:3]})
         if not facts or len(facts) > 8 or any(len(f["text"]) > LONGEST or hide_secrets(f["text"]) != f["text"] for f in facts):
             return [], "no usable facts"
+        asked, said = asked_and_said(note)
         for fact in facts:
+            if PIECE.match(fact["text"]):
+                return [], f"“{fact['text']}” is only a piece of a sentence"
             if why := wrong(fact["text"], note["text"]):
                 return [], why
-        if gone := lost(asked_and_said(note)[1], [f["text"] for f in facts]):
+        if gone := lost(said, [f["text"] for f in facts]):
             return [], f"these words of the owner are missing: {', '.join(gone)}"
+        if not again and (gone := [w for w in lost(asked, [f["text"] for f in facts]) if not REPLACED.fullmatch(w)]):  # what is there is true, so this is asked for only once
+            return [], f"the facts don't make sense without the question: say this too: {', '.join(gone)}"
         return facts, ""
 
     def _understood(self, number: int, by: str) -> None:

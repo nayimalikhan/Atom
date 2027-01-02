@@ -183,3 +183,35 @@ def test_a_note_changed_while_claude_reads_is_not_touched(with_claude, ai, monke
     monkeypatch.setattr("atom.asking.claude", meanwhile)
     go(atom)
     assert texts(atom) == []
+
+
+def test_what_was_too_hard_for_this_mac_waits_for_claude(with_claude, settings, ai):
+    atom = with_claude
+    settings.update({"memory": {"claude": False}})
+    n = answer(atom)
+    ai.replies = ["{}", "{}"]
+    go(atom)
+    go(atom)
+    assert texts(atom) == [ANSWER] and len(ai.requests) == 2 and not atom.mind.waiting()
+    settings.update({"memory": {"claude": True}})
+    assert [m["id"] for m in atom.mind.waiting()] == [n] and atom.mind.due()
+    ai.replies = [read(facts(n, *FOUR)), written((SUMMARY, n, n + 2, n + 3))]
+    go(atom)
+    assert len(texts(atom)) == 4
+
+
+def test_a_piece_of_a_sentence_is_no_fact(with_claude, ai):
+    atom = with_claude
+    n = answer(atom, "When you think best: At nite. When everyone is asleep and i cant be disturbed.")
+    whole = "I think best at night, when everyone is asleep and I can't be disturbed."
+    ai.replies = [read(facts(n, ("I think best at night.", "think best", "like"), ("When everyone is asleep and I can't be disturbed.", "everyone is asleep", "date"))), read(facts(n, (whole, "think best", "like")))]
+    go(atom)
+    assert texts(atom) == [whole] and [(t["name"], t["kind"]) for t in atom.map.things()] == [("think best at night", "like")]
+
+
+def test_what_the_question_asked_is_asked_for_once(with_claude, ai):
+    atom = with_claude
+    n = answer(atom, "What you do on Sundays: I usually cook for freinds.")
+    ai.replies = [read(facts(n, ("I usually cook for friends.", "friends", "like"))), read(facts(n, ("On Sundays I usually cook for friends.", "nothing said", "like")))]
+    go(atom)
+    assert texts(atom) == ["On Sundays I usually cook for friends."] and [(t["name"], t["kind"]) for t in atom.map.things()] == [("cook for friends", "like")]
