@@ -17,12 +17,14 @@ from statistics import median
 
 from . import backup
 from .memory import told
+from .night import memory_pressure
 from .phone import ON_THE_MAC
 from .privacy import looks_private
 from .promises import waiting
 from .tools import ToolError
 
 OWN = "\u2063"  # ends a line that stays on this Mac. It can't be seen
+SETTLE = 900  # seconds after Atom opens before any work nobody asked for
 DAY_BEGINS = 4  # a late night still belongs to the day before
 
 
@@ -45,6 +47,7 @@ class Watch:
         self.settings, self.store, self.memory = atom.settings, atom.store, atom.memory
         self.inbox = mail.inbox
         self._last: dict[str, float] = {}
+        self._opened, self.pressure = time.time(), memory_pressure
         self._reporting = asyncio.Lock()
 
     @property
@@ -148,9 +151,11 @@ class Watch:
             await self.atom.sort_memories()
 
     async def look_back(self) -> None:
-        """Once a talk is over. This may wake the AI on this Mac, so only on the charger and with memory to spare."""
+        """Once a talk is over. Nobody asked for this and it may wake the AI on this Mac, so only on the charger, with memory to spare and never soon after Atom opens."""
         night = self.atom.night
-        if not self.atom.jobs and not night.doing() and await asyncio.to_thread(night.power) and not await asyncio.to_thread(night.squeezed):
+        if time.time() - self._opened < SETTLE or self.atom.jobs or night.doing():
+            return
+        if await asyncio.to_thread(night.power) and await asyncio.to_thread(self.pressure) < 2:
             await self.atom.look_back()
 
     async def look_at_mail(self) -> None:

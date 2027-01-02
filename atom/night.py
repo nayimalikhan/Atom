@@ -110,15 +110,20 @@ def plugged_in() -> bool:
         return False
 
 
-def short_of_memory() -> bool:
-    """macOS itself says when memory is critical. Night work can wait for that to pass."""
+def memory_pressure() -> int:
+    """What macOS itself says: 1 is normal, 2 a warning, 4 critical."""
     if sys.platform != "darwin":
-        return False
+        return 1
     try:
         said = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True, timeout=10, check=False).stdout
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return said.strip() == "4"
+        return 1
+    return int(said) if said.strip().isdigit() else 1
+
+
+def short_of_memory() -> bool:
+    """Night work, which the owner asked for, only stops when memory is critical."""
+    return memory_pressure() >= 4
 
 
 class Awake:

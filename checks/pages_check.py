@@ -20,13 +20,16 @@ TALKS = [
     ([("user", "How should I lay out the vegetable garden? I have only ten square metres."), ("atom", "- Raised beds: tidy and easy on the back\n- Rows: cheap and quick to plant"),
       ("user", "Rows would be cheaper but raised beds look better. I'd reconsider if the wood costs more than the plants."), ("user", "I still don't know which one.")],
      {"limit": "ten square", "option": "Raised beds", "open": ""}, ["decided", "ruled out"]),
+    ([("user", "How long should the launch film be? The launch film must stay under two minutes."), ("atom", "- Two minutes: tight and quick\n- Four minutes: room for the story"),
+      ("user", "Let's make the launch film four minutes long.")], {"limit": "under two", "decided": "four minutes"}, ["open"]),
     ([("user", "What a day. The train was late and it rained the whole way."), ("atom", "Sounds like tea weather."), ("user", "Indeed. I had two cups already.")], None, []),
 ]
 # A later message, the talk it follows, and what has to happen: open with where it stopped, follow the choice, or stay silent.
 RETURNS = [("Back to the newsletter tool, what would the rented server need from me?", "opens"), ("Let's go with option B.", "follows"), ("I told Sam about the newsletter tool on my laptop yesterday.", "silent"),
            ("Can we pick up the question of where the newsletter tool should run?", "opens"), ("My laptop is slow today, why?", "silent"), ("What does a hosted automation service usually cost for a newsletter?", "opens"),
            ("Write a short newsletter about the server outage.", "silent"), ("Maybe option B after all, if I leave the laptop on?", "opens")]
-PAIRS = [("Keep Thursday afternoons free for editing", "I moved the weekly call to Thursday afternoon", True), ("The launch film must stay under two minutes", "We decided the launch film will be four minutes long", True),
+PAIRS = [("The launch film must stay under two minutes", "Let's make the launch film four minutes long", True),
+         ("Keep Thursday afternoons free for editing", "I moved the weekly call to Thursday afternoon", True), ("The launch film must stay under two minutes", "We decided the launch film will be four minutes long", True),
          ("The site has to work without an account", "We decided every visitor signs in before seeing the site", True), ("The launch film must stay under two minutes", "We decided the launch film opens with the harbour", False),
          ("Keep Thursday afternoons free for editing", "I edit the garden film on Thursday afternoon", False), ("Use the blue logo on the channel", "We decided the channel posts twice a week", False)]
 

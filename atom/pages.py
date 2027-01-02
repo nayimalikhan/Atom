@@ -11,6 +11,7 @@ import json
 import re
 import time
 from datetime import datetime
+from itertools import pairwise
 
 from . import decisions, promises
 from .asking import answer
@@ -60,9 +61,13 @@ OPEN = re.compile(r"\?|\b(?:depends|open question|deciding question|question is|
 NEXT = re.compile(r"\b(?:next|first step|first thing|start with|let['’]?s|tomorrow)\b", re.IGNORECASE)
 AGAIN = re.compile(r"\b(?:back|again|after all|still|reconsider|second thoughts?|didn['’]t (?:rule|drop|reject)|actually)\b", re.IGNORECASE)
 TAKES = re.compile(r"(?i:\b(?:go(?:ing)? (?:with|for)|(?:settle|decide)d? (?:on|for)))\b|(?i:\b(?:take|pick|choose|use|do) (?:option |plan |version )?)[A-Z]\b")
+# "Let's make it four minutes long" settles something. "Let's think about it" doesn't.
+SETS = re.compile(r"^(?:(?:ok|okay|right|alright|yes|so|fine|actually|then|well)[\s,]+)*(?:let['’]?s|we['’]ll|i['’]ll|we will|i will) (?:just |simply )?(?:make|keep|set|have|use|cut|limit|paint|build|name)\b(?!.*\blist\b)", re.IGNORECASE)
+NUMBER = re.compile(r"\b(?:\d[\d.,:]*|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|half)\b", re.IGNORECASE)
+HOW_MUCH = re.compile(r"\bhow (?:long|many|much|big|often|far|late|early)\b", re.IGNORECASE)
 UNSETTLED = re.compile(r"\b(?:if|would|could|should|might|maybe|perhaps|what|how|why|when|which)\b", re.IGNORECASE)
 BETWEEN = re.compile(r"\bbetween (?P<one>[^,.;?!]{2,40}?) (?:and|or) (?P<two>[^,.;?!]{2,40}?)[\s.!?]*$", re.IGNORECASE)
-WORTH = re.compile(r"\b(?:option|plan [A-Z]\b|idea|approach|versus|vs|or|rule|either|instead|because|too)\b", re.IGNORECASE)
+WORTH = re.compile(r"\b(?:option|plan [A-Z]\b|idea|approach|versus|vs|or|rule|either|instead|because|too|must|should|has to|have to)\b", re.IGNORECASE)
 LISTED = re.compile(r"^\s*(?:[-*•]|\d+[.)]|#+|\*\*|(?:option|plan)\b)", re.IGNORECASE)
 LETTER = re.compile(r"\b(?i:option|plan|version|idea|number)\s+([A-Za-z]|\d)\b(?!['’])|\b([A-Z]|\d)(?=\s*(?:[:.,;!)]|$))")  # not the "A" in "A small server"
 SHORT = 6  # words. So short a message belongs to what came right before it
@@ -91,7 +96,7 @@ def backed(kind: str, line: str, own: bool) -> bool:
     return {"problem": lambda: len(line.split()) > 3, "ruled out": lambda: bool(RULED.search(line)) and not line.endswith("?"), "back": lambda: bool(AGAIN.search(line)),
             "limit": lambda: bool(LIMIT.search(line)) and not line.endswith("?"), "open": lambda: bool(OPEN.search(line) or DOUBT.search(line)),
             "next": lambda: bool(promises.spot(line) or NEXT.search(line)), "reopen": lambda: bool(decisions.flip(line)),
-            "decided": lambda: decisions.spot(line) or bool(TAKES.search(line)) and not line.endswith("?") and not decisions.NOT_MADE.search(line)}.get(kind, lambda: False)()
+            "decided": lambda: decisions.spot(line) or bool(TAKES.search(line) or SETS.search(line)) and not line.endswith("?") and not decisions.NOT_MADE.search(line)}.get(kind, lambda: False)()
 
 
 class Pages:
@@ -148,7 +153,7 @@ class Pages:
 
     # Making pages
     async def catch_up(self, busy=lambda: False) -> None:
-        """Reads the talks that have gone quiet. One that was interrupted waits for the next time."""
+        """Reads what has gone quiet, one sitting at a time, so that weeks of chat never keep the Mac busy at once. An interrupted one waits."""
         if self.reading:
             return
         since = int(self.store.note("paged") or 0)
@@ -157,13 +162,21 @@ class Pages:
             return
         self.reading = True
         try:
-            for talk in await self._talks([m for m in rows if m["at"] > self.now() - BACK], busy):
-                await self._make(talk, busy)
-            self.store.note("paged", str(rows[-1]["id"]))
+            used = self.local.used
+            while rows and self.local.used == used:  # small talk costs nothing, so go on to the next
+                end = next((n for n, (a, b) in enumerate(pairwise(rows), 1) if b["at"] - a["at"] > QUIET), len(rows))
+                for talk in await self._talks([m for m in rows[:end] if m["at"] > self.now() - BACK], busy):
+                    await self._make(talk, busy)
+                self.store.note("paged", str(rows[end - 1]["id"]))
+                rows = rows[end:]
         except (BrainError, InterruptedError):
             return
         finally:
             self.reading = False
+
+    def waiting(self) -> bool:
+        """Is there anything left to read?"""
+        return any(m["role"] == "user" for m in self.store.messages_after(int(self.store.note("paged") or 0)))
 
     async def _talks(self, rows: list[dict], busy) -> list[dict]:
         """Groups messages by time and subject. Code settles the clear cases, the AI only says "same" or "new"."""
@@ -253,6 +266,10 @@ class Pages:
                                 shape, 40 + 12 * len(part), busy)
             kinds |= {n: said.get(str(n)) for n in part}
         kinds = {n: "open" if k not in KINDS[:-1] and lines[n - 1][2] and DOUBT.search(lines[n - 1][1]) else k for n, k in kinds.items()}  # a doubt said outright needs no AI
+        for n, (_, line, own) in enumerate(lines, 1):  # it answers a question that was still open, so it is the choice, whatever the AI calls it
+            asked = [lines[q - 1][1] for q, k in kinds.items() if q < n and (k == "open" or lines[q - 1][1].endswith("?")) and lines[q - 1][2]]
+            if own and SETS.search(line) and backed("decided", line, own) and not UNSETTLED.search(line) and any(len(stems(line) & stems(q)) > 1 and (NUMBER.search(line) or not HOW_MUCH.search(q)) for q in asked):
+                kinds[n] = "decided"
         kinds = {n: k for n, k in kinds.items() if k in KINDS[:-1] and backed(k, lines[n - 1][1], lines[n - 1][2])}
         named = await self._names({n: lines[n - 1][1] for n, k in kinds.items() if k in ("option", "ruled out", "back", "decided")}, busy)
         for n, kind in kinds.items():

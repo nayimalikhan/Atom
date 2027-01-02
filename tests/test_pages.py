@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from atom.links import Links
 from atom.pages import backed
 from tests.test_coordinator import ask, said
 
@@ -175,6 +176,75 @@ def test_where_was_i_says_what_was_ruled_out(atom, ai):
     page(atom, ai)
     ai.replies = ['{"open": [1], "next": ""}']
     assert "**Ruled out**\n- “Option B won't work" in said(ask(atom, "Where was I with the newsletter tool?"))
+
+
+@pytest.mark.parametrize("kind", ["next", "option", "none", "decided"])
+def test_a_plain_decision_settles_the_question_and_the_look_back_finds_the_clash(atom, ai, kind):
+    """Said on two days, and the AI may call the second line what it likes."""
+    evening = datetime.now().replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    ago = time.time() - evening.timestamp()
+    say(atom, [("user", "How long should the launch film be? The launch film must stay under two minutes."), ("atom", "- Option A: one minute\n- Option B: ninety seconds")], ago + 86_400)
+    say(atom, [("atom", "- Two minutes: tight\n- Four minutes: room for the story"), ("user", "Let's make the launch film four minutes long.")], ago)
+    page = read(atom, ai, {"1": "open", "2": "limit", "3": "option", "4": "option"}, {"3": {"name": "one minute", "same": None}, "4": {"name": "ninety seconds", "same": None}})[0]
+    assert page["body"]["open"]
+    page = read(atom, ai, {"it": "same"}, {"1": "open", "2": "limit", "3": "option", "4": "option", "5": kind}, {})[0]
+    assert page["body"]["decided"][0]["line"] == "Let's make the launch film four minutes long." and "open" not in page["body"]
+    atom.lookback.now = lambda: evening.timestamp() + 7_200
+    asked = look(atom, ai, "one", "one")
+    assert "The launch film must stay under two minutes" in asked["text"] and "four minutes long" in asked["text"]
+
+
+@pytest.mark.parametrize("line", ["Let's think about the launch film.", "Let's make a list for the launch film.", "Maybe let's keep the launch film short.", "Let's see how long the launch film gets."])
+def test_lets_talk_settles_nothing(line):
+    assert not backed("decided", line, True)
+
+
+@pytest.mark.parametrize(("line", "settled"), [("Let's make the launch film four minutes long.", True), ("Let's use the harbour in the launch film.", False)])
+def test_how_long_is_only_answered_by_a_number(atom, ai, line, settled):
+    say(atom, [("user", "How long should the launch film be? I have two options."), ("user", line)], 86_400)
+    body = asyncio.run(_read(atom, ai))
+    assert ("decided" in body) is settled
+
+
+async def _read(atom, ai):
+    ai.replies = [json.dumps({"1": "open", "2": "option", "3": "next"}), "{}"]
+    return await atom.pages.read(atom.store.messages())
+
+
+def test_weeks_of_chat_are_read_one_sitting_at_a_time(atom, ai):
+    for day in (4, 3, 2):
+        say(atom, TALK, day * 86_400)
+    say(atom, [("user", "Good morning, how are you today?")], 86_400)
+    assert len(read(atom, ai, KINDS, NAMES)) == 1 and len(ai.requests) == 2 and atom.pages.waiting()
+    evening(atom)
+    assert look(atom, ai) is None and atom.store.note("looked-back") is None  # not before everything is read
+
+
+def test_quiet_work_waits_for_room_the_charger_and_a_while_after_the_start(atom, keys):
+    links, done = Links(atom.settings, keys), []
+    links.attach(atom, None)
+
+    async def look_back():
+        done.append(1)
+    atom.look_back = look_back
+    watch = links.watch
+    atom.night.power, watch.pressure = lambda: True, lambda: 1
+    asyncio.run(watch.look_back())
+    assert done == []  # Atom has only just opened
+    watch._opened -= 3_600
+    for pressure, power, runs in ((2, True, 0), (4, True, 0), (1, False, 0), (1, True, 1)):
+        atom.night.power, watch.pressure = lambda power=power: power, lambda pressure=pressure: pressure
+        asyncio.run(watch.look_back())
+        assert len(done) == runs
+
+
+@pytest.mark.parametrize(("name", "text"), [("channel", "Who is your channel made for?"), ("my channel", "Who is your channel made for?"), ("Night Desk", "Who is Night Desk made for?")])
+def test_a_question_about_the_channel_says_whose_it_is(atom, name, text):
+    number = atom.memory.add("I run a channel.", "fact", "You told me")
+    thing = atom.store.db.execute("INSERT INTO things (name, kind) VALUES (?, 'channel')", (name,)).lastrowid
+    atom.store.db.execute("INSERT INTO about (memory, thing) VALUES (?,?)", (number, thing))
+    shown = next(q for day in ("2027-03-01", "2027-03-02") if (q := atom.questions._pick(day))["kind"] == "about")
+    assert shown["text"] == text
 
 
 # Looking back

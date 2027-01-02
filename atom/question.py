@@ -131,7 +131,11 @@ class Questions:
         if things and (not general or datetime.fromisoformat(day).toordinal() % 2):
             thing = max(things, key=lambda t: (t["kind"] in ("person", "project", "channel"), t["id"]))
             ask, about = ABOUT[thing["kind"]]
-            return {"key": f"thing-{thing['id']}", "kind": "about", "text": ask.format(thing["name"]), "about": about.format(thing["name"])}
+            name = re.sub(r"^(?:my|our|the|your)\s+", "", thing["name"], flags=re.IGNORECASE)
+            # "Channel" on its own is the owner's channel. A real name, such as Night Desk, stands by itself.
+            plain = name.lower() in {*ABOUT, "app", "apps", "website", "site", "blog", "shop", "podcast", "newsletter", "studio", "business", "company"} or name != thing["name"] and name == name.lower()
+            yours, mine = (f"your {name.lower()}", f"my {name.lower()}") if plain else (thing["name"], thing["name"])
+            return {"key": f"thing-{thing['id']}", "kind": "about", "text": ask.format(yours), "about": about.format(mine)}
         if general:
             return {"key": general[0], "kind": "general", "text": BANK[general[0]][0], "about": BANK[general[0]][1]}
         return None

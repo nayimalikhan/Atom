@@ -62,7 +62,7 @@ NOW = re.compile(
 def grade(line: str) -> str:
     """"fact" if it is said outright, "maybe" if it could be one, or "" if it isn't worth keeping."""
     line = line.strip()
-    if NOT_MEANT.search(line) or NOT_THEIRS.search(line) or PASSING.search(line):
+    if OF_THE_WORK.search(line) or NOT_MEANT.search(line) or NOT_THEIRS.search(line) or PASSING.search(line):
         return ""
     if UNSURE.search(line):
         return "maybe"
@@ -80,6 +80,12 @@ def level(line: str, question: str = "") -> str:
     if question:  # a straight answer to a straight question
         return "maybe" if UNSURE.search(line) else "could"
     return "maybe" if _now(line) or UNSURE.search(line) or POINTS.search(line) or FOR_A_TIME.search(line) and not ROUTINE.search(line) else "could"
+
+# What a piece of work has to be, or a choice still to make. It belongs to that work, on its page, and says nothing about the owner.
+OF_THE_WORK = re.compile(
+    rf"^(?!.*\b(?:i|me|my|mine|we|us|our|ours)\b)(?!the (?:\w+ )?(?:{_PEOPLE}|baby|dogs?|cats?|pets?)\b)(?:the|its|each|every|an?|no|all)\b.*\b(?:must|ha(?:s|ve) to|needs? to|should|shall|is supposed to)\b"
+    r"|^(?:it|this|that|these|those)(?: \w+)? (?:must|ha(?:s|ve) to|needs?(?: to)?|should|shall|can['’]?t|cannot)\b"
+    r"|\b(?:i|we) (?:still |really |also )*(?:need|have|want|ought|got) to (?:choose|decide|pick|settle|figure out|work out|find out)\b", re.IGNORECASE)
 
 
 def _now(line: str) -> bool:
