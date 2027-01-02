@@ -624,7 +624,9 @@ class Coordinator:
     async def _not_connected(self, run: "_Run") -> str:
         """Without a connection there is nothing to look at, and an AI might make it up."""
         asks = lookup.topics(run.text)
-        off = [c.name for c in self.connections if not c.ready and c.name in ("Gmail", "Google Drive") and {t.name for t in c.tools()} & set().union(*asks.values())]
+        if not re.search(r"\b(?:calendar|free|busy)\b", run.text, re.IGNORECASE):
+            asks.pop("calendar", None)  # a plan can also be on the open list or in memory
+        off = [c.name for c in self.connections if not c.ready and c.name in ("Gmail", "Google Calendar", "Google Drive") and {t.name for t in c.tools()} & set().union(*asks.values())]
         return f"{' and '.join(off)} {'isn’t' if len(off) == 1 else 'aren’t'} connected yet, so I can’t look there. You can connect it in Settings." if off and len(off) == len(asks) else ""
 
     async def _needs_me(self, run: "_Run") -> str:
@@ -936,6 +938,8 @@ class Coordinator:
             self.store.set_task(run.task, plan=steps)
             return {"type": "plan", "steps": steps}, "The owner can see the plan. Start on step 1.", False, False
         tool = self.tools.get(call.name)
+        if call.name == "find_email" and tool and tool.accepts(call.args):
+            call.args = {**call.args, "query": lookup.mail_query(run.text, call.args["query"])}
         result = await asyncio.to_thread(self.gate.request, call.name, call.args, run.task, run.outside)
         run.outside = run.outside or bool(tool and tool.outside and result.status == "done")
         event = self._action(call.name, call.args, result)

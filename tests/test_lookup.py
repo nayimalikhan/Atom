@@ -70,3 +70,27 @@ def test_ordinary_answers_are_left_alone(reply):
 def test_its_own_thinking_is_left_out():
     asked, did = "Who wrote to me today?", [("find_email", "", "done")]
     assert shown(asked, "The owner is asking who wrote to them today. I need to search the inbox. Sana wrote about the thumbnail.", did) == ("Sana wrote about the thumbnail.", False)
+
+
+@pytest.mark.parametrize(("text", "query", "used"), [
+    ("Any new emails in my inbox?", "needs me", "in:inbox"), ("Who wrote to me this week?", "needs me", "in:inbox newer_than:7d"),
+    ("Has Sana got back to me?", "from:sana needs me", "from:sana"), ("Which emails need me?", "needs me", "needs me"),
+    ("Who wrote to me today?", "from:sana newer_than:2d", "from:sana newer_than:2d")])
+def test_the_needs_me_pile_is_only_used_for_what_needs_the_owner(text, query, used):
+    assert lookup.mail_query(text, query) == used
+
+
+def test_today_means_since_midnight(links, atom, ai):  # noqa: F811
+    assert lookup.mail_query("Who wrote to me today?", "needs me").startswith("in:inbox after:1")
+    ai.replies = [[("find_email", {"query": "needs me", "account": ""})], "Sana wrote to you."]
+    assert "Sana wrote" in said(ask(atom, "Any new emails in my inbox?", choice="local"))
+    assert atom.store.messages()[-1]["text"] == "Sana wrote to you."
+
+
+def test_a_quiet_morning_and_a_free_day_need_a_connection(atom, settings, keys, ai):
+    from atom.links import Links
+    atom.connections = Links(settings, keys).all
+    atom.refresh_tools()
+    ai.requests = []
+    assert "Gmail isn’t connected yet" in said(ask(atom, "Is it a quiet morning for messages?"))
+    assert "Google Calendar isn’t connected yet" in said(ask(atom, "Am I free on Monday?")) and ai.requests == []

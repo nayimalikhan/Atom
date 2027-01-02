@@ -5,6 +5,7 @@ reaches the owner before a tool has really looked there. What needs them in thei
 """
 
 import re
+from datetime import date, datetime, time, timedelta
 
 _WRITES = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|so|and|atom|please|can you|could you|will you|help me(?: to)?|i (?:want|need) to|claude|gpt|ask|to)\W+)*"
                      r"(?:write|draft|compose|reword|rewrite|improve|send|design|create|make|build|translate|explain|remember|remind|add|put|book|move|cancel|delete|archive|forget|plan|discuss|brainstorm)\b|^\W*(?:how (?:do|can|could|should|would|to)|should|why (?:do|should))\b",
@@ -21,7 +22,8 @@ ABOUT = {  # what the question is about -> what has to be looked at before there
         r"|\bwho(?:['’]s| has| have| did| is|)\s+(?:\w+\s+)?(?:wrote|written|write|e-?mail(?:ed)?|mailed|repl(?:y|ied)|responded|contacted|messag(?:ed|ing))\s+(?:(?:back )?to\s+)?(?:me|us|back|today|yesterday|this|last|lately|recently)\b"
         r"|\b(?:did|has|have|is|are) (?:there )?(?:any(?:thing|one|body)|something) (?:[\w'’-]+ ){0,3}?(?:arrive[ds]?|come in|came in|land(?:ed)?|for me to (?:answer|reply)|(?:wr(?:ote|itten|ite)|e-?mail(?:ed)?) (?:to )?(?:me|us)|repl(?:y|ied))\b|\b(?:anyone|anybody|someone) waiting (?:for|on) (?:me|my)\b"
         r"|\b(?:did|has|have)\b.{1,40}\b(?:got(?:ten)?|get|come|came) back to me\b|\b(?:did|has|have) (?!(?:i|you|we|it|atom|claude|gpt|chatgpt)\b)(?:the |my )?[\w'’-]+(?: [\w'’-]+)? (?:repl(?:y|ied)|respond(?:ed)?|answer(?:ed)?|writ(?:e|ten)|e-?mail(?:ed)?)(?: (?:yet|already|back|today|to (?:me|us)))?\W*$"
-        r"|\b(?:forgotten|forgot|yet|still (?:have|need)|need|have(?:n['’]t)?) to (?:answer|reply|respond)\b|\bhaven['’]t (?:answered|replied)\b", re.IGNORECASE),
+        r"|\b(?:forgotten|forgot|yet|still (?:have|need)|need|have(?:n['’]t)?) to (?:answer|reply|respond)\b|\bhaven['’]t (?:answered|replied)\b"
+        r"|\b(?:quiet|busy)\b.{0,25}\b(?:messages|e-?mails?)\b|\b(?:any|new|unread) messages\b", re.IGNORECASE),
         {"find_email", "read_email"}),
     "calendar": (re.compile(
         rf"{_MINE}(?:calendar|schedule|agenda|diary|meetings?|appointments?)\b(?!\s+(?:app|tool)s?\b)|\b(?:on|in) the calendar\b|\bam i (?:free|busy)\b"
@@ -73,6 +75,28 @@ def topics(text: str, connected: bool = False) -> dict[str, set[str]]:
 def made_up(sentence: str, done: set[str]) -> str:
     """Does this tell how the mailbox or calendar stands, though no tool looked there? Then it names which."""
     return next((name for name, says in CLAIMS.items() if says.search(sentence) and not ABOUT[name][1] & done and not _HEDGED.search(sentence)), "")
+
+
+def near(day: date) -> str:
+    """So no AI has to work out which day a date is."""
+    return {-1: " (yesterday)", 0: " (today)", 1: " (tomorrow)"}.get((day - date.today()).days, "")
+
+
+_TODAY = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", re.IGNORECASE)
+_PILE = re.compile(r"\bneeds? (?:me|reply)\b", re.IGNORECASE)
+
+
+def mail_query(text: str, query: str) -> str:
+    """The small AI likes to search for "needs me" whatever was asked. Code keeps that for the question it is meant for,
+    because it would leave out every email that only tells the owner something."""
+    rest = " ".join(_PILE.sub(" ", query).split())
+    if rest == query.strip() or (not rest and NEEDS_ME.search(text)):
+        return query
+    days = [] if re.search(r"\b(?:newer_than|older_than|after|before):", rest) else \
+        [f"after:{int(datetime.combine(date.today(), time()).timestamp())}"] if _TODAY.search(text) else \
+        [f"after:{int(datetime.combine(date.today() - timedelta(1), time()).timestamp())}"] if re.search(r"\byesterday\b", text, re.IGNORECASE) else \
+        ["newer_than:7d"] if re.search(r"\bthis week\b", text, re.IGNORECASE) else []
+    return " ".join([rest or "in:inbox", *days])
 
 
 def needs_me(text: str) -> bool:
