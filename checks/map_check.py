@@ -1,0 +1,47 @@
+"""Tries the map and the summary with the real AI on this Mac. Made-up notes only, in a throwaway folder: uv run python checks/map_check.py"""
+
+import asyncio
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+# A note, and what has to be on the map because of it: a word in its name, and its part.
+NOTES = [("I live in Lisbon.", "Lisbon", "place"), ("I work at night.", "night", "like"), ("When I think best: Late at night, after eleven.", "night", "like"), ("I prefer window seats.", "window seat", "like"),
+         ("My sister Meera designs the Blue Kite app.", "Meera", "person"), ("I go for a walk every evening.", "evening", "like"), ("I edit my videos in DaVinci Resolve.", "DaVinci", "app"), ("I work best in silence.", "silence", "like"),
+         ("I never drink coffee.", "coffee", "like"), ("I want to visit Japan in spring.", "Japan", "place"), ("What I listen to while I work: Old jazz records.", "jazz", "like"), ("I love football.", "football", "like")]
+
+
+async def main() -> None:
+    from atom.coordinator import Coordinator
+    from atom.map import DAYPART
+    from atom.settings import Settings
+    from atom.store import Store
+
+    class NoKeys:
+        def get(self, name=""):
+            return None
+
+    home = Path(tempfile.mkdtemp())
+    settings = Settings(home / "data", {"files": {"folder": str(home / "Atom")}})
+    atom, began, right = Coordinator(settings, Store(settings.data_dir / "atom.db"), NoKeys()), time.time(), 0
+    for text, *_ in NOTES:
+        atom.memory.add(text, "fact", "check")
+    await atom.map.catch_up()
+    things = atom.map.things()
+    for text, word, kind in NOTES:
+        ok = any(word.lower() in t["name"].lower() and t["kind"] == kind for t in things)
+        right += ok
+        print("ok   " if ok else "WRONG", text)
+    print("On the map:", "; ".join(f"{t['name']} ({t['kind']})" for t in things))
+    times = [t["name"] for t in things if DAYPART.fullmatch(t["name"]) or t["kind"] == "place" and DAYPART.search(t["name"])]
+    print(f"\n{right} of {len(NOTES)} in the right part. A time on its own or as a place, which must be none: {times or 'none'}")
+    await atom.portrait.catch_up()
+    pieces = atom.portrait._saved()["pieces"]
+    print(f"\nThe summary, in {len(pieces)} sentences for {len(NOTES)} notes, {len({n for p in pieces for n in p['from']})} of them told. It must read as one text:\n{atom.portrait.look()['text']}")
+    print(f"\n{time.time() - began:.0f} seconds")
+
+
+asyncio.run(main())

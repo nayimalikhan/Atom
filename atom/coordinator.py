@@ -179,6 +179,7 @@ class Coordinator:
         self.tidy = Tidy(self.local)
         self.map = Map(self.memory, self.local)
         self.portrait = Portrait(store, self.memory, self.local, settings)
+        self.map.put_right()
         self.promises = Promises(store, self.memory)
         self.decisions = self.memory.diary = Decisions(self.memory)
         self.traits = traits.Traits(store, self.decisions, self.gate, self.local)

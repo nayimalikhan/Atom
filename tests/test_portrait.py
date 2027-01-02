@@ -5,15 +5,15 @@ import json
 
 import pytest
 
-from atom.portrait import settle, to_you, true_to
+from atom.portrait import settle, to_you, told, true_to, weave
 
 
 def write(atom, ai, sorted_as, *merged):
-    """What the AI says: the part each note belongs to, then one reply for each part with more than one note."""
+    """What the AI says: the part each note belongs to, then its tries at the whole text."""
     ai.requests, ai.replies = [], [json.dumps({str(n): p for n, p in sorted_as.items()}) if isinstance(sorted_as, dict) else sorted_as,
                                    *(json.dumps({"text": t}) for t in merged)]
     asyncio.run(atom.portrait.catch_up())
-    return atom.portrait.look()["paragraphs"]
+    return atom.portrait.look()["text"]
 
 
 def know(atom, *texts, kind="fact"):
@@ -30,29 +30,54 @@ def test_a_note_is_turned_to_the_owner_by_code(note, said):
     assert to_you(note, "Ali") == said
 
 
-def test_it_reads_as_a_short_story_in_a_steady_order(atom, ai, settings):
+def test_it_is_one_text_written_in_one_go(atom, ai, settings):
     settings.update({"name": "Ali"})
     a, b, c = know(atom, "I love football.", "My sister Sara lives in Delhi.", "Ali likes window seats.")
-    assert write(atom, ai, {a: "likes", b: "people", c: "likes"}, "You love football and like window seats.") == ["Your sister Sara lives in Delhi.", "You love football and like window seats."]
+    whole = "Your sister Sara lives in Delhi, and you love football and like window seats."
+    assert write(atom, ai, {a: "likes", b: "people", c: "likes"}, whole) == whole
+    assert len(ai.requests) == 2 and ai.requests[1][1]["messages"][-1]["content"].startswith("Your sister Sara lives in Delhi.\nYou love football.")
     look = atom.portrait.look()
     assert not look["stale"] and look["at"]
-    assert write(atom, ai, {}) and not ai.requests  # written once, until something changes
+    assert write(atom, ai, {}) == whole and not ai.requests  # written once, until something changes
 
 
 @pytest.mark.parametrize("bad", ["You love football and support Liverpool, and never drink coffee.",  # adds
                                  "You love football.",  # leaves out
                                  "You love football and drink coffee.",  # turns around
                                  "You never love football, and drink coffee."])  # swaps
-def test_a_sentence_that_isnt_true_to_the_notes_is_replaced_by_the_notes(atom, ai, bad):
+def test_what_isnt_true_to_the_notes_is_told_in_their_own_words(atom, ai, bad):
     a, b = know(atom, "I love football.", "I never drink coffee.")
-    assert write(atom, ai, {a: "likes", b: "likes"}, bad, bad) == ["You love football. You never drink coffee."]
+    said = write(atom, ai, {a: "likes", b: "likes"}, bad, bad)
+    assert said in ("You love football and never drink coffee.", "You love football. You never drink coffee.")
+
+
+def test_one_bad_sentence_doesnt_spoil_the_rest(atom, ai):
+    ids = know(atom, "I live in Pune.", "My cat Miso is scared of thunder.", "I love football.", "I like tea.")
+    half = "You live in Pune. Your cat Miso is scared of thunder and hates rain. You love football and like tea."
+    assert write(atom, ai, dict(zip(ids, ("you", "people", "likes", "likes"), strict=True)), half, half) == (
+        "You live in Pune. Your cat Miso is scared of thunder. You love football and like tea.")
+    assert "Your cat Miso is scared of thunder." in ai.requests[-1][1]["messages"][-1]["content"].split("above all")[1]
+
+
+@pytest.mark.parametrize("line, said", [
+    ("When you think best: Late at night, after eleven.", "You think best late at night, after eleven."), ("What you listen to while you work: Jazz.", "What you listen to while you work is Jazz."),
+    ("What helps you switch off: You go for a walk.", "What helps you switch off is that you go for a walk."), ("Who you turn to when you're stuck: Omar.", "Who you turn to when you're stuck is Omar."),
+    ("About Meera: A friend from school.", "About Meera: A friend from school."), ("You love football.", "You love football."),
+])
+def test_an_answer_to_a_question_reads_as_a_sentence(line, said):
+    assert told(line) == said
+
+
+def test_without_the_ai_it_still_reads_as_sentences():
+    assert [t for _, t in weave(["You live in Pune.", "You never eat meat.", "You love football.", "You can't stand early meetings.", "Your sister is Sara.", "You like tea because it is warm."])] == [
+        "You live in Pune, love football and never eat meat.", "You can't stand early meetings.", "Your sister is Sara.", "You like tea because it is warm."]
 
 
 def test_two_people_are_never_mixed_up(atom, ai):
     a, b = know(atom, "Sara is vegetarian.", "Omar is getting married on 12 February.")
     mixed = "Sara is getting married on 12 February and Omar is vegetarian."
-    assert write(atom, ai, {a: "people", b: "people"}, mixed, "Sara is vegetarian, and Omar is getting married on 12 February.") == [
-        "Sara is vegetarian, and Omar is getting married on 12 February."]
+    assert write(atom, ai, {a: "people", b: "people"}, mixed, "Sara is vegetarian, and Omar is getting married on 12 February.") == (
+        "Sara is vegetarian, and Omar is getting married on 12 February.")
 
 
 @pytest.mark.parametrize("old, new, now", [
@@ -70,7 +95,7 @@ def test_what_is_over_is_cut_by_code(old, new, now):
 def test_what_is_over_is_never_told_as_if_it_were_still_so(atom, ai):
     a, b = know(atom, "My sister Sara lives in Pune and she is vegetarian.", "Sara moved to Delhi last month, she no longer lives in Pune.")
     wrong = "Your sister Sara is vegetarian, lives in Pune and moved to Delhi last month."
-    assert write(atom, ai, {a: "people", b: "people"}, wrong, wrong) == ["Your sister Sara is vegetarian. Sara moved to Delhi last month."]
+    assert write(atom, ai, {a: "people", b: "people"}, wrong, wrong) == "Your sister Sara is vegetarian. Sara moved to Delhi last month."
 
 
 def test_news_about_one_person_may_be_told_in_any_order():
@@ -79,12 +104,13 @@ def test_news_about_one_person_may_be_told_in_any_order():
     assert not true_to("Your sister Sara, who is getting married on 12 February, is vegetarian, you have a cat called Miso who is scared of thunder, and your cousin Omar moved to Delhi last month.", notes)
 
 
-def test_only_what_changed_is_written_again(atom, ai):
-    a, b, c = know(atom, "I love football.", "I like tea.", "I live in Pune.")
-    write(atom, ai, {a: "likes", b: "likes", c: "you"}, "You love football and like tea.")
-    d, = know(atom, "My name is Ali.")
-    assert write(atom, ai, {d: "you"}, "Your name is Ali, and you live in Pune.") == ["Your name is Ali, and you live in Pune.", "You love football and like tea."]
-    assert len(ai.requests) == 2 and "football" not in json.dumps(ai.requests)
+def test_it_is_written_again_as_a_whole_and_sorts_only_what_is_new(atom, ai):
+    a, b, _ = know(atom, "I love football.", "I like tea.", "I live in Pune.")
+    write(atom, ai, {a: "likes", b: "likes"}, "You live in Pune, love football and like tea.")
+    d, = know(atom, "I have a cat called Miso.")
+    whole = "You live in Pune with a cat called Miso, love football and like tea."
+    assert write(atom, ai, {d: "people"}, whole, whole).count("Miso") == 1
+    assert "football" not in json.dumps(ai.requests[0]) and "football" in json.dumps(ai.requests[1])
 
 
 def test_forgetting_takes_it_out_at_once_and_leaves_the_rest(atom, ai):
@@ -93,22 +119,29 @@ def test_forgetting_takes_it_out_at_once_and_leaves_the_rest(atom, ai):
     atom.memory.forget(a)
     assert "football" not in atom.store.note("portrait")
     look = atom.portrait.look()
-    assert look["stale"] and look["paragraphs"] == ["You have a cat called Miso."]
+    assert look["stale"] and look["text"] == "You have a cat called Miso."
     atom.memory.forget(b)
-    assert atom.portrait.look()["paragraphs"] == [] and not atom.portrait.look()["stale"]
+    assert atom.portrait.look()["text"] == "" and not atom.portrait.look()["stale"]
 
 
 def test_a_correction_takes_the_old_line_out_and_writes_again(atom, ai):
     a, = know(atom, "I live in Pune.")
     write(atom, ai, {a: "you"})
     b = atom.memory.add("I live in Delhi.", "fact", "test", a)
-    assert atom.portrait.look()["paragraphs"] == []
-    assert write(atom, ai, {b: "you"}) == ["You live in Delhi."]
+    assert atom.portrait.look()["text"] == ""
+    assert write(atom, ai, {b: "you"}) == "You live in Delhi."
+
+
+def test_a_summary_from_before_is_shown_as_one_text_until_it_is_written_again(atom, ai):
+    a, b = know(atom, "I love football.", "I live in Pune.")
+    atom.store.note("portrait", json.dumps({"key": "old", "at": 5, "parts": [{"about": "you", "from": [b], "lines": [], "text": "You live in Pune."}, {"about": "likes", "from": [a], "lines": [], "text": "You love football."}]}))
+    look = atom.portrait.look()
+    assert look["text"] == "You live in Pune. You love football." and look["stale"]
 
 
 def test_rules_for_atom_are_not_about_the_owner(atom, ai):
     know(atom, "Always answer in short sentences.", kind="habit")
-    assert write(atom, ai, {}) == [] and not ai.requests and not atom.portrait.look()["stale"]
+    assert write(atom, ai, {}) == "" and not ai.requests and not atom.portrait.look()["stale"]
 
 
 def test_it_waits_for_the_ai_and_for_the_owner(atom, ai):
@@ -122,27 +155,31 @@ def test_it_waits_for_the_ai_and_for_the_owner(atom, ai):
 
 def test_an_ai_that_makes_no_sense_costs_nothing(atom, ai):
     know(atom, "I love football.", "I like tea.")
-    assert write(atom, ai, "Sorry.", "", "") == ["You love football. You like tea."]
+    assert write(atom, ai, "Sorry.", "", "") == "You love football and like tea."
     assert not atom.portrait.look()["stale"]
 
 
-def test_a_very_long_part_becomes_the_main_points(atom, ai):
-    things = ["tea", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps", "lemons", "rivers", "paper", "bread", "stars", "boats", "violins", "clocks"]
-    ids = know(atom, *(f"I like {x}." for x in things))
-    assert write(atom, ai, dict.fromkeys(ids, "likes"), "You like tea, mangoes, trains and chess.") == ["You like tea, mangoes, trains and chess."]
+MANY = ["tea", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps", "lemons", "rivers", "paper", "bread", "stars", "boats", "violins", "clocks", "moss", "sand", "ferns", "owls", "salt", "ink", "drums", "plums", "wool"]
+
+
+def test_very_many_notes_become_the_main_points(atom, ai):
+    ids = know(atom, *(f"I like {x}." for x in MANY))
+    know(atom, "I live in Pune.")
+    main = "You live in Pune and like tea, mangoes, trains and chess."
+    assert write(atom, ai, dict.fromkeys(ids, "likes"), main) == main
     atom.memory.forget(ids[0])
-    assert "tea" not in atom.portrait.look()["paragraphs"][0]
+    assert "tea" not in atom.portrait.look()["text"] and "You live in Pune" in atom.portrait.look()["text"]
 
 
-def test_when_joining_fails_nothing_is_lost(atom, ai):
-    ids = know(atom, *(f"I like {x}." for x in ("football", "mangoes", "rain", "trains", "chess", "jazz", "kites", "maps")))
-    said = write(atom, ai, dict.fromkeys(ids, "likes"))[0]
-    assert all(x in said for x in ("football", "maps")) and said.count("You like") == 8
+def test_when_the_ai_cant_nothing_is_lost(atom, ai):
+    ids = know(atom, *(f"I like {x}." for x in MANY[:8]))
+    said = write(atom, ai, dict.fromkeys(ids, "likes"))
+    assert all(x in said for x in MANY[:8]) and said.count("You like") == 3
 
 
 def test_health_comes_first_whatever_the_ai_thinks(atom, ai):
     a, b = know(atom, "Meera designs the Blue Kite app.", "I'm allergic to peanuts.")
-    assert write(atom, ai, {a: "work", b: "work"}) == ["You're allergic to peanuts.", "Meera designs the Blue Kite app."]
+    assert write(atom, ai, {a: "work", b: "work"}) == "You're allergic to peanuts. Meera designs the Blue Kite app."
 
 
 def test_the_map_doesnt_tie_what_is_over(atom, ai):

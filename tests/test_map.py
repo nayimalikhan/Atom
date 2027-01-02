@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from atom.map import placed
+from atom.portrait import to_you
 from atom.tools import ToolError
 from tests.test_coordinator import ask
 
@@ -132,3 +134,37 @@ def test_a_link_never_says_that_what_is_true_now_is_over(atom, ai):
     note(atom, ai, "Sara lives in Delhi now, no longer in Pune.", [("Sara", "person"), ("Delhi", "place")], [("Sara", "lived in", "Delhi")])
     note(atom, ai, "Omar works at Harbor.", [("Omar", "person"), ("Harbor", "place")], [("Omar", "works at", "Harbor")])
     assert sorted(t["word"] for t in atom.memory.map.look()["ties"]) == ["", "works at"]
+
+
+@pytest.mark.parametrize("name, kind, text, right", [
+    ("night", "place", "I work at night.", ("work at night", "like")), ("Night", "place", "When I think best: Night.", ("think best at night", "like")),
+    ("night", "topic", "I prefer to work at night because it's quiet.", ("work at night", "like")), ("night", "place", "I think that I do my best work at night.", ("best work at night", "like")),
+    ("nights", "project", "Nights are for editing.", ("editing at night", "like")), ("mornings", "like", "I like mornings.", ("mornings", "like")),
+    ("night", "place", "Sam works late at night.", ("work late at night", "like")), ("Sunday", "place", "I post on Sunday.", ("post on Sunday", "like")),
+    ("night", "place", "Miso cries at night.", None), ("night", "like", "My flight is at night.", None),  # not what the owner does
+    ("silence", "place", "I work best in silence.", ("silence", "like")), ("window seats", "place", "I like window seats.", ("window seats", "like")), ("March", "place", "Blue Kite launches in March.", ("March", "date")),
+    ("Lisbon", "place", "I live in Lisbon.", ("Lisbon", "place")), ("goa", "place", "i live in goa", ("goa", "place")), ("the office", "place", "I like the office on Mondays.", ("the office", "place")),
+    ("Midnight", "person", "My cat is called Midnight.", ("Midnight", "person")), ("Night Desk", "channel", "Night Desk is my channel.", ("Night Desk", "channel")), ("Sunday", "date", "I post on Sunday.", ("Sunday", "date")),
+])
+def test_the_note_decides_where_something_belongs(name, kind, text, right):
+    assert placed(name, kind, to_you(text, "Sam")) == right
+
+
+def test_night_is_never_filed_as_a_place(atom, ai):
+    note(atom, ai, "I work at night.", [("night", "place")], [["I", "work at", "night"]])
+    assert names(atom) == {"work at night": "like"} and atom.map.look()["kinds"]["like"] == "Preferences"
+
+
+def test_what_was_filed_wrongly_is_put_right_once(atom, ai):
+    c = atom.memory.db.execute
+    ids = [atom.memory.add(t, "fact", "test") for t in ("I work at night.", "Miso cries at night.", "I work best in silence.", "I live in Lisbon.", "I like tea.")]
+    for n, (name, kind, notes) in enumerate([("night", "place", ids[:2]), ("silence", "place", ids[2:3]), ("Lisbon", "place", ids[3:4]), ("My late hours", "place", ids[4:])], 1):
+        c("INSERT INTO things VALUES (?,?,?)", (n, name, kind))
+        for i in notes:
+            c("INSERT INTO about VALUES (?,?)", (i, n))
+            c("INSERT INTO mapped VALUES (?)", (i,))
+    atom.map.put_right()
+    now = {"work at night": "like", "silence": "like", "Lisbon": "place", "My late hours": "place"}  # the last is a name the owner gave
+    assert names(atom) == now and [m["id"] for m in atom.map.waiting()] == [ids[1]]  # read once more
+    atom.map.put_right()
+    assert names(atom) == now and len(atom.memory.all()) == 5

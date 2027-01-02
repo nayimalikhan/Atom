@@ -10,11 +10,11 @@ import re
 
 from .brains import START_AGAIN, BrainError
 from .memory import Memory, stems
-from .portrait import OVER
+from .portrait import OVER, to_you
 from .tools import ToolError
 
 KINDS = {"person": "People", "project": "Projects", "work": "Work", "channel": "Channels", "app": "Apps and tools", "place": "Places",
-         "like": "Likes and habits", "health": "Health", "date": "Dates", "topic": "Topics"}
+         "like": "Preferences", "health": "Health", "date": "Dates", "topic": "Topics"}
 OWNER = {"i", "me", "my", "mine", "myself", "owner", "the owner", "user"}
 SYSTEM = f"""You file one note about a person called the owner. "I" and "my" in a note mean the owner.
 Reply with JSON only, in this shape:
@@ -22,7 +22,8 @@ Reply with JSON only, in this shape:
 - things: one to four real things the note names, such as a person, project, channel, app, place or what the owner likes. Short names, copied \
 from the note. Include every person, app and tool it names. Never the owner. Use a known name if it is the same thing.
 - kind: one of {", ".join(KINDS)}.
-- like: anything the owner likes, dislikes or prefers, such as window seats.
+- like: anything the owner likes, dislikes, prefers or usually does, such as window seats. For how or when they do something, the name says it whole: "I work at night" is "work at night", never only "night".
+- place: only somewhere one can go, such as a city, a country or an office. A time, such as night or Sunday, is never a place.
 - ties: how two things in this note belong together, such as ["Meera", "designs", "Blue Kite"]. Leave it empty if the note doesn't say. Every name in a tie is also in things.
 - same_as: the number of an older note that says the same thing, or null."""
 ANSWER = {"type": "json_schema", "json_schema": {"name": "filed", "strict": True, "schema": {
@@ -37,6 +38,69 @@ CREATE TABLE IF NOT EXISTS about (memory INTEGER NOT NULL, thing INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS ties (memory INTEGER NOT NULL, one INTEGER NOT NULL, word TEXT NOT NULL, two INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS mapped (memory INTEGER PRIMARY KEY);
 """
+
+
+# Times are never a place, a person or a project. What counts is what the owner does then.
+DAYPART = re.compile(r"\b(?:nights?|midnight|mornings?|evenings?|afternoons?|noon|dawn|dusk|sunrise|sunset|nighttime|daytime|weekends?|weekdays?|tonight)\b", re.IGNORECASE)
+WHEN = re.compile(rf"(?:(?:{DAYPART.pattern}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+                  r"|\b(?:today|tomorrow|yesterday|days?|weeks?|months?|years?|hours?|minutes?|oclock|am|pm|late|early|every|each|at|in|on|the|during|after|before|around|very|all|next|last|\d+))\W*)+", re.IGNORECASE)
+LEAD = re.compile(r"(?:(?:think(?= that\b| you\b)|that(?= you\b)|you(?:['’](?:m|re|ll|d))?|your|are|do|does|can|will|would|should|have to|usually|always|often|mostly|generally|normally|typically|really|sometimes|only|just|tend to|try to"
+                  r"|get|(?:like|love|prefer|enjoy|want)(?= \w+ing\b| to\b)|to)\s+)+", re.IGNORECASE)
+LIKES = re.compile(r"\b(?:like|love|prefer|enjoy|hate|adore|favou?rite)\w*\b", re.IGNORECASE)
+HABIT = re.compile(LIKES.pattern + r"|\b(?:always|usually|often|never|every|mostly|best|when you)\b", re.IGNORECASE)
+SOMEWHERE = re.compile(r"\b(?:home|house|flat|apartment|office|studio|city|town|village|country|beach|mountains?|hills?|caf[eé]|gym|park|school|college|university|library|airport|station|room|bedroom"
+                       r"|kitchen|garden|balcony|terrace|shop|store|restaurant|hotel|market|mall|farm|street|road|desk|sea|lake|river|island|coast|forest|temple|church|mosque|museum|cinema|stadium|court|ground|hospital|clinic|bar|pub)s?\b", re.IGNORECASE)
+GO = r"\b(?:liv\w+|born|mov\w+|visit\w*|fly\w*|flew|flight|travel\w*|trips?|went|go|goes|going|gone|been|stay\w*|based|back|grew up|from|drive|driv\w+|holiday\w*|settled?|meet\w*|near|around)\s+(?:\w+\s+)?(?:in |to |at |from |near |around )?(?:the |a |an |my |our |your )?"
+
+
+def habit(name: str, note: str) -> str:
+    """What the owner does at that time, in the note's own words: "I work at night" is "work at night". The note speaks to the owner."""
+    when = re.escape(DAYPART.search(name)[0] if DAYPART.search(name) else name)
+    if m := re.match(rf"(?i)when you ([^:]+):\W*(?:(?:i|you|mostly|usually|at|in|on|the)\s+)*((?:late |early )*(?:at |in the )?{when})\b", note):  # an answer to a question
+        what, time = LEAD.sub("", m[1], count=1) if LEAD.match(m[1]) else m[1], m[2].lower()
+    elif m := re.search(rf"(?i)\b{when}s? (?:is|are|is for|are for) (?:when you|for|the best time (?:to|for)|your time (?:to|for)) ([^.,;:!?]+)", note):
+        what, time = m[1], name.lower()
+    else:
+        clause = next((c for c in re.split(r"[.,;:!?]\s*|\s(?:because|but|and|when|so|since|while|if|than|over)\s", note) if re.search(rf"(?i)\b{when}\b", c)), "")
+        m = re.search(rf"(?i)^(.*?)\b((?:(?:late|early|only|at|in|on|during|every|the|until|till|into)\s+)*{when})\b", clause)
+        if not m:
+            return ""
+        before = re.sub(r"(?i)^(?:when|that)\s+", "", m[1].strip())
+        if re.search(rf"{LIKES.pattern}$", before):
+            return m[2].strip().lower()  # "I like mornings"
+        if not re.match(r"(?i)you\b|your\b", before):
+            return ""  # somebody else's night
+        what, time = LEAD.sub("", before + " ", count=1).strip(), m[2].lower()
+    if not re.search(r"(?i)\b(?:at|in|on|during|every|until|till|into)\b", time):
+        time = re.sub(r"^(?:the )?((?:late |early )*)", lambda x: x[1] + {"n": "at ", "w": "on "}.get(when.lower()[0], "in the "), time) if "late" not in time and "early" not in time else \
+            re.sub(r"^((?:late|early) )", r"\1" + {"n": "at ", "w": "on "}.get(when.lower()[0], "in the "), time)
+    time = re.sub(r"(night|morning|evening|afternoon)s$", r"\1", time)
+    time = re.sub(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)$", lambda x: x[0].capitalize(), time)
+    words = what.split()
+    if words and words[-1].lower() in ("is", "are", "was", "were", "am"):
+        return ""  # "My flight is at night" says nothing about the owner
+    while words and len(" ".join([*words, time])) > 40:
+        words.pop(0)
+    return " ".join([*words, time]) if words else ""
+
+
+def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
+    """Where something really belongs on the map, judged by the note and not by the AI. Nothing if it is only a time of day."""
+    if kind == "date" and not DAYPART.fullmatch(name):
+        return name, kind
+    if WHEN.fullmatch(name):
+        called = kind in ("person", "project", "channel", "app") and re.search(rf"(?<=[a-z,] ){re.escape(name[:1].upper() + name[1:])}\b", note)
+        if called:  # a cat called Midnight
+            return name, kind
+        if said := habit(name, note):
+            return said, "like"
+        return None if DAYPART.search(name) else (name, "date")
+    if kind != "place":
+        return name, kind
+    own = re.escape(name)
+    if re.match(rf"{own}\b", note) and name[:1].isupper() or re.search(rf"(?<=[\w,] ){re.escape(name[:1].upper() + name[1:])}\b", note) and name[:1].isupper() or SOMEWHERE.search(name) or re.search(rf"(?i){GO}{own}\b", note):
+        return name, kind
+    return name, "like" if DAYPART.search(name) or HABIT.search(note) else "topic"
 
 
 def _plain(text) -> str:
@@ -83,6 +147,29 @@ class Map:
         """Where a note says that something ended, or the AI made it past, "lived in" may be said of the wrong half."""
         past = re.match(r"(?:\w+ed|was|were|had)\b", word, re.IGNORECASE)
         return bool(OVER.search(note) or past and not re.search(rf"\b{re.escape(past[0])}\b", note, re.IGNORECASE))
+
+    def _to_owner(self, text: str) -> str:
+        return to_you(text, self.memory.portrait.settings["name"] if self.memory.portrait else "")
+
+    def put_right(self) -> None:
+        """What was filed wrongly before, such as "night" as a place, goes where it belongs. A name the owner gave stays."""
+        notes = {m["id"]: self._to_owner(m["text"]) for m in self.memory.all()}
+        for thing in self.things():
+            about = [n for n in thing["notes"] if thing["name"].lower() in notes[n].lower()]
+            rights = {n: placed(thing["name"], thing["kind"], notes[n]) for n in about}
+            if not about or any(right == (thing["name"], thing["kind"]) for right in rights.values()):
+                continue  # at least one note bears it out
+            if all(right and right[0] == thing["name"] for right in rights.values()):
+                self.db.execute("UPDATE things SET kind=? WHERE id=?", (rights[about[0]][1], thing["id"]))
+                continue
+            for n, right in rights.items():
+                if right:
+                    self.db.execute("INSERT OR IGNORE INTO things (name, kind) VALUES (?,?)", right)
+                    self.db.execute("INSERT OR IGNORE INTO about SELECT ?, id FROM things WHERE name=?", (n, right[0]))
+            self._clear(thing["id"])
+            for n in thing["notes"]:  # a note that is on nothing now is read once more
+                if not self._rows("SELECT 1 FROM about WHERE memory=?", n):
+                    self.db.execute("DELETE FROM mapped WHERE memory=?", (n,))
 
     def waiting(self) -> list[dict]:
         return self.memory._rows("SELECT * FROM memories WHERE replaced_by IS NULL AND id NOT IN (SELECT memory FROM mapped) ORDER BY id")
@@ -134,9 +221,13 @@ class Map:
             # Only what the note names. "Window seats" may be filed as "window seat".
             if not 2 <= len(name) <= 40 or name.lower() in OWNER or not (name.lower() in text or stems(name) and stems(name) <= stems(text)):
                 continue
+            said_as = name.lower()
+            if not (right := placed(name, kind if isinstance(kind, str) and kind in KINDS else "topic", self._to_owner(note["text"]))):
+                continue
+            name, kind = right
             if name.lower() not in known:
-                known[name.lower()] = self.db.execute("INSERT INTO things (name, kind) VALUES (?,?)", (name, kind if isinstance(kind, str) and kind in KINDS else "topic")).lastrowid
-            ids[name.lower()] = known[name.lower()]
+                known[name.lower()] = self.db.execute("INSERT INTO things (name, kind) VALUES (?,?)", (name, kind)).lastrowid
+            ids[name.lower()] = ids[said_as] = known[name.lower()]
             self.db.execute("INSERT OR IGNORE INTO about VALUES (?,?)", (note["id"], ids[name.lower()]))
         for one, word, two in ties:
             a, b = ids.get(one.lower()), ids.get(two.lower())

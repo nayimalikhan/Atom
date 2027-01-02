@@ -152,7 +152,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         """Everything the home screen shows, without asking any AI."""
         interrupted = sum(t["status"] == "interrupted" for t in store.unfinished_tasks())
         needs = len(store.pending_approvals()) + len(atom.shares) + interrupted
-        return JSONResponse(await asyncio.to_thread(today.look, needs, bool(running), "again" in request.query_params))
+        return JSONResponse(await asyncio.to_thread(today.look, needs, bool(running), "again" in request.query_params, "opened" in request.query_params))
 
     async def whole_map(request: Request):
         """Looking at the map is also a reason to finish it."""
@@ -405,7 +405,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
         return JSONResponse({"ok": True})
 
     async def question(request: Request):
-        """An answer to the question of the day, or a skip."""
+        """An answer to the question at the side, or a skip."""
         data = await body(request)
         key, text = str(data.get("key", "")), data.get("text")
         if data.get("skip") is True:

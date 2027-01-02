@@ -188,13 +188,13 @@ function placeTopic() {
 
 // Beside the map: who the owner is, as far as Atom knows.
 function drawSummary() {
-  const { paragraphs, at, facts, stale } = map.summary, writing = stale && !state.stopped;
+  const { text, at, facts, stale } = map.summary, writing = stale && !state.stopped;
   $("summary-title").textContent = state.name ? `About ${state.name}` : "About you";
-  $("summary").replaceChildren(...paragraphs.map((p) => el("p", p)));
+  $("summary").replaceChildren(...(text ? [el("p", text)] : []));
   $("summary").setAttribute("aria-busy", String(writing));
   $("summary-note").textContent = !facts ? "I don’t know you yet. Tell me about your people, your work and what you like, and this grows with every chat."
-    : writing ? (paragraphs.length ? "I’m bringing this up to date…" : "I’m writing this…")
-    : paragraphs.length ? `From what you told me. Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
+    : writing ? (text ? "I’m bringing this up to date…" : "I’m writing this…")
+    : text ? `From what you told me. Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
     : "I know too little for a summary yet. What I remember is on the map.";
 }
 

@@ -1,8 +1,8 @@
-"""A short summary of the owner, for the Memory screen. It is written again whenever what Atom remembers changes.
+"""A short summary of the owner, for the Memory screen: one text that is written again as a whole when what Atom remembers changes.
 
-Code holds the facts. It turns each note to the owner, "I love" into "You love". The AI on this Mac only sorts the notes into
-parts and joins each part into flowing sentences. A joined part that adds, loses, mixes up or turns around anything
-is thrown away, and the notes themselves stand in its place.
+Code holds the facts. It turns each note to the owner, "I love" into "You love". The AI on this Mac sorts the notes, so the
+text has an order, and writes them as one flowing text. Code then reads that text sentence by sentence. A sentence that adds,
+mixes up or turns around anything is left out, and what is missing is worked in by code, in the notes' own words.
 """
 
 import hashlib
@@ -10,7 +10,8 @@ import json
 import re
 import time
 
-from .brains import START_AGAIN, BrainError
+from .asking import answer
+from .brains import BrainError
 from .learn_words import DENIES, FILLER, GLUE, _words
 from .memory import Memory
 
@@ -19,16 +20,16 @@ PARTS = {"you": "who they are, where they live, health, what they can't have", "
          "plans": "their own coming plans and dates"}
 SORT = "Sort these notes into parts. They speak to a person as \"you\".\n" + "\n".join(f"- {k}: {v}" for k, v in PARTS.items()) + \
        "\nReply with JSON only: for each note's number, its part."
-JOIN = """Join these sentences about a person into one or two flowing, natural sentences that speak to them as "you". Keep the order.
-Keep every fact, name, date and number, in the same words. Add nothing: no reason, praise, guess or extra word. Keep words such as "never" and "can't" with what they belong to.
-Example: "You play chess. You like trains." becomes "You play chess and like trains."
+WHOLE = """Write a short summary of a person that speaks to them as "you", from the sentences below. It must read as one flowing text, the way a good friend would describe them, \
+and not as a list or a row of separate facts. Begin with who they are. Join what belongs together and vary how the sentences begin.
+Keep every fact, name, date and number, in the same words, and say each thing once. Write names again instead of "he", "she" or "it" when a new sentence begins. \
+Add nothing: no reason, praise, guess or closing line. Keep words such as "never" and "can't" with what they belong to.
+Example: "You live in Lisbon. You play chess. You never eat meat. Your sister is Meera. Meera paints." becomes "You live in Lisbon, play chess and never eat meat. Your sister Meera paints."
 Reply with JSON only: {"text": "..."}"""
-SHORTEN = """Write the main points of these sentences about a person in at most three flowing sentences that speak to them as "you".
-Pick what says most about them. Use only the words given, and add nothing: no reason, praise, guess or detail. Keep words such as "never" with what they belong to.
-Reply with JSON only: {"text": "..."}"""
+MAIN = "\nThere are many sentences, so pick what says most about them, in at most eight sentences, and leave out the rest."
 TEXT = {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {"text": {"type": "string"}}}
-FEW, MANY = 5, 15  # notes joined at a time, and how many in one part before only the main points are told
-JOINS = _words("you your yours yourself you're you've also both while and as well too then yet but")
+MANY, SOME = 24, 4  # how many notes before only the main points are told, and how many of each part those are without the AI
+JOINS = _words("you your yours yourself you're you've also both while and as well too then yet but where whose whom what how")
 OVER = re.compile(r"\b(?:no longer|used to|stopped|quit)\b|(?<=, )not\b", re.IGNORECASE)
 # Some notes come first whatever the AI thinks: who the owner is, where they live, and health.
 FIRST = re.compile(r"^(?:your (?:full )?(?:name|birthday|home|blood group)\b|you(?:['’]re| are| were)? (?:live in|from|born|allergic|diabetic|asthmatic|\d+ years old)\b"
@@ -121,6 +122,34 @@ def true_to(text: str, notes: list[str], short: bool = False) -> bool:
     return len(runs) == len(set(runs))
 
 
+def told(line: str) -> str:
+    """An answer to a question, such as "When you think best: At night.", as a sentence."""
+    m = re.fullmatch(r"((?:When|What|Who|Where|How|Your|The|An?|Something|Between)\b[^:.]{3,80}): (.+)", line)
+    if not m or re.search(r"[.!?] ", m[2]):
+        return line
+    asked, said = m[1], re.sub(r"^(?:At|In|On|The|My|Your|You|An?|Late|Early|When|To|By|From|With|After|Before|During|It|There|They|He|She|Both|Neither|Usually|Mostly|Whatever|Some|\w+ing)\b", lambda x: x[0].lower(), m[2])
+    if (when := re.match(r"When (you .+)", asked)) and re.match(r"(?:at|in|on|late|early|after|before|around|between|during)\b", said):
+        return f"{when[1][:1].upper()}{when[1][1:]} {said}"
+    return f"{asked} is {'that ' if re.match(r'(?:you|it|there|they|he|she)' + chr(92) + 'b', said) else ''}{said}"
+
+
+def weave(lines: list[str]) -> list[tuple[list[int], str]]:
+    """Sentences in the notes' own words: "You love football." and "You like tea." become "You love football and like tea." """
+    out: list[tuple[list[int], str]] = []
+    plain = [bool(re.match(r"You [a-z]+\b(?! are\b)", x)) and len(x.split()) <= 12 and not re.search(r"[,;:()]| and | but | or |[.!?] |\b(?:because|when|while|if|that|who)\b", x) for x in lines]
+    n = 0
+    while n < len(lines):
+        group, n = [n], n + 1
+        while plain[group[0]] and len(group) < 3 and n < len(lines) and plain[n] and sum(bool(DENIED.search(lines[i])) for i in [*group, n]) < 2:
+            group.append(n)
+            n += 1
+        group.sort(key=lambda i: bool(DENIED.search(lines[i])))  # "never" comes last, so it can't take in what follows
+        parts = [lines[i].rstrip(".") if not k else lines[i].rstrip(".")[4:] for k, i in enumerate(group)]
+        said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+        out.append((sorted(group), said + (lines[group[0]][-1] if len(group) == 1 and lines[group[0]][-1] in "!?" else ".")))
+    return out
+
+
 class Portrait:
     def __init__(self, store, memory: Memory, local, settings):
         self.store, self.memory, self.local, self.settings, self.writing = store, memory, local, settings, False
@@ -131,10 +160,12 @@ class Portrait:
 
     @staticmethod
     def _key(facts: list[dict]) -> str:
-        return hashlib.sha256(json.dumps([(m["id"], m["text"]) for m in facts]).encode()).hexdigest()[:16]
+        return hashlib.sha256(json.dumps(["one text", *((m["id"], m["text"]) for m in facts)]).encode()).hexdigest()[:16]
 
     def _saved(self) -> dict:
-        return json.loads(self.store.note("portrait") or '{"key": "", "at": 0, "parts": []}')
+        """The text, in pieces that each know the notes they came from, so what is forgotten can be taken out at once."""
+        saved = json.loads(self.store.note("portrait") or '{"key": "", "at": 0}')
+        return {**saved, "pieces": saved["pieces"] if "pieces" in saved else saved.pop("parts", [])}  # it was once kept in parts
 
     def _lines(self, facts: list[dict]) -> dict[int, str]:
         """What is true now, by note, oldest first. Nothing for a note that is over."""
@@ -150,23 +181,22 @@ class Portrait:
 
     def prune(self) -> None:
         """The moment a note goes, so does what it said here."""
-        saved, now, parts, changed = self._saved(), {m["id"] for m in self._facts()}, [], False
-        if all(set(part["from"]) <= now for part in saved["parts"]):
+        saved, now, pieces = self._saved(), {m["id"] for m in self._facts()}, []
+        if all(set(piece["from"]) <= now for piece in saved["pieces"]):
             return
         lines = self._lines(self._facts())
-        for part in saved["parts"]:
-            stays = [n for n in part["from"] if n in lines]
-            if len(stays) < len(part["from"]):
-                part, changed = {**part, "from": stays, "lines": [], "text": " ".join(lines[n] for n in stays)}, True
-            if stays:
-                parts.append(part)
-        if changed:
-            self.store.note("portrait", json.dumps({**saved, "key": "", "parts": parts}))
+        for piece in saved["pieces"]:
+            stays = [n for n in piece["from"] if n in lines]
+            if len(stays) == len(piece["from"]):
+                pieces.append(piece)
+            else:
+                pieces += [{"from": [stays[i] for i in of], "text": text} for of, text in weave([told(lines[n]) for n in stays])]
+        self.store.note("portrait", json.dumps({"key": "", "at": saved["at"], "pieces": pieces, "sorted": saved.get("sorted", {})}))
 
     def look(self) -> dict:
         self.prune()
         saved, facts = self._saved(), self._facts()
-        return {"paragraphs": [p["text"] for p in saved["parts"]], "at": saved["at"], "facts": len(facts), "stale": bool(facts) and saved["key"] != self._key(facts)}
+        return {"text": " ".join(p["text"] for p in saved["pieces"]), "at": saved["at"], "facts": len(facts), "stale": bool(facts) and saved["key"] != self._key(facts)}
 
     async def catch_up(self, busy=lambda: False) -> None:
         """Writes it again if anything changed, and steps aside the moment the owner asks for something."""
@@ -180,49 +210,61 @@ class Portrait:
             if new := [n for n in lines if n not in part_of]:
                 shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in new],
                          "properties": {str(n): {"type": "string", "enum": list(PARTS)} for n in new}}
-                said = await self._ask(SORT, "\n".join(f"{n}. {lines[n]}" for n in new), shape, 60 + 12 * len(new), busy)
+                said = await answer(self.local, SORT, "\n".join(f"{n}. {lines[n]}" for n in new), shape, 60 + 12 * len(new), busy)
                 part_of |= {n: part for n in new if (part := said.get(str(n))) in list(PARTS)}
-            before, parts = {p["about"]: p for p in saved["parts"]}, []
-            for about in PARTS:
-                if group := [n for n in lines if part_of.get(n, "you") == about]:
-                    told = [lines[n] for n in group]
-                    same = before.get(about, {}).get("lines") == told  # only what changed is written again
-                    parts.append({"about": about, "from": group, "lines": told, "text": before[about]["text"] if same else await self._tell(told, busy)})
+            order = sorted(lines, key=lambda n: (list(PARTS).index(part_of.get(n, "you")), not FIRST.match(lines[n]), n))
+            whose = _whose([lines[n] for n in order])  # people and things that belong together are told together
+            order = [order[i] for i in sorted(range(len(order)), key=lambda i: (whose.index(whose[i]), i))]
+            pieces = await self._write([told(lines[n]) for n in order], [part_of.get(n, "you") for n in order], busy)
             if self._key(self._facts()) == self._key(facts):  # nothing changed meanwhile
-                self.store.note("portrait", json.dumps({"key": self._key(facts), "at": time.time(), "parts": parts, "sorted": part_of}))
+                pieces = [{"from": [order[i] for i in of], "text": text} for of, text in pieces]
+                self.store.note("portrait", json.dumps({"key": self._key(facts), "at": time.time(), "pieces": pieces, "sorted": part_of}))
         except (BrainError, InterruptedError):
             return  # the next look tries again
         finally:
             self.writing = False
 
-    async def _tell(self, lines: list[str], busy) -> str:
-        if len(lines) > MANY and (said := await self._join(lines, busy, short=True)):
-            return said
-        # People and things that belong together are joined together.
-        whose = _whose(lines)
-        lines = [lines[i] for i in sorted(range(len(lines)), key=lambda i: (whose.index(whose[i]), i))]
-        size = -(-len(lines) // -(-len(lines) // FEW))  # 6 becomes 3 and 3, not 5 and 1
-        some = [lines[i:i + size] for i in range(0, len(lines), size)]
-        return " ".join([x[0] if len(x) == 1 else await self._join(x, busy) or " ".join(x) for x in some])
+    async def _write(self, lines: list[str], parts: list[str], busy) -> list[tuple[list[int], str]]:
+        """The whole text, as sentences with the lines each of them tells."""
+        every, many, best = set(range(len(lines))), len(lines) > MANY, []
+        must = {i for i in every if FIRST.match(lines[i])} if many else every
+        for again in range(2 if len(lines) > 1 else 0):
+            missed = [lines[i] for i in sorted(must - {i for of, _ in best for i in of})] if best else []
+            nudge = "\n\nYour last try left out, changed or mixed up something. Stay closer to these sentences" + (", above all: " + " ".join(missed) if missed else ".") if again else ""
+            said = (await answer(self.local, WHOLE + MAIN * many, "\n".join(lines) + nudge, TEXT, 1200, busy)).get("text")
+            good, clean = self._sound(said if isinstance(said, str) else "", lines)
+            there = {i for of, _ in good for i in of}
+            if len(there) > len({i for of, _ in best for i in of}):
+                best = good
+            if clean and must <= there and len(there) >= min(len(lines), 4):
+                break
+        there = {i for of, _ in best for i in of}
+        missing = must - there
+        if many and len(there) < 4:  # the main points, without the AI: the newest of each part
+            missing |= {i for part in set(parts) for i in [i for i in every - there if parts[i] == part][-SOME:]}
+        # What is missing goes where it belongs, before the first sentence about something that comes later.
+        out, waiting = [], sorted(missing)
+        for of, text in [*best, ([len(lines)], "")]:
+            now = [i for i in waiting if i < min(of)]
+            waiting = [i for i in waiting if i not in now]
+            out += [([now[i] for i in those], woven) for those, woven in weave([lines[i] for i in now])]
+            out += [(of, text)] if text else []
+        return out
 
-    async def _join(self, lines: list[str], busy, short: bool = False) -> str:
-        for nudge in ("", "\n\nYour last try changed, mixed up or left out something. Stay closer to these sentences."):
-            said = (await self._ask(SHORTEN if short else JOIN, "\n".join(lines) + nudge, TEXT, 500, busy)).get("text")
-            if isinstance(said, str) and said.strip() and true_to(said, lines, short):
-                return " ".join(said.split())
-        return ""
-
-    async def _ask(self, system: str, text: str, shape: dict, longest: int, busy) -> dict:
-        session, out = await self.local.start(system, [{"role": "user", "content": text}], []), ""
-        session.longest = longest
-        session.extras = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, **session.extras}
-        async for piece in session.step():
-            if busy():
-                raise InterruptedError
-            out = "" if piece == START_AGAIN else out + piece if isinstance(piece, str) else out
-        found = re.search(r"\{.*\}", out, re.DOTALL)
-        try:
-            said = json.loads(found[0]) if found else {}
-        except ValueError:
-            said = {}
-        return said if isinstance(said, dict) else {}
+    @staticmethod
+    def _sound(text: str, lines: list[str]) -> tuple[list[tuple[list[int], str]], bool]:
+        """The sentences that say only what the notes say, about the right person, and whether that was all of them."""
+        good, each, lost = [], [(set(_list(x)) - FILLER, _denied(x)) for x in lines], ""
+        seen: set[int] = set()
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", " ".join(text.split())):
+            for tried in filter(None, (sentence, f"{lost} {sentence}" if lost else "")):  # "He" may need the sentence before
+                words, denied = set(_list(tried)), _denied(tried)
+                of = [i for i, (own, no) in enumerate(each) if own and own <= words and no <= denied]
+                if of and not set(of) <= seen and true_to(tried, [lines[i] for i in of]):
+                    good.append((of, tried))
+                    seen |= set(of)
+                    lost = ""
+                    break
+            else:
+                lost = sentence
+        return good, bool(good) and " ".join(t for _, t in good) == " ".join(text.split())
