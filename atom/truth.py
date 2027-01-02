@@ -121,7 +121,8 @@ class Truth:
 
         if _WRONG_WAY.search(sentence) and (self.waiting or self.pending):
             return True
-        if card := _CARD.search(sentence):
+        mail = any(tool in lookup.ABOUT["email"][1] and got.startswith("done") for tool, _, got in self.did)
+        if (card := _CARD.search(sentence)) and not (mail and "card" not in card[0].lower()):  # after a look at email, "Sana is waiting for you" is about Sana
             return not (self.waiting or self.pending or denied(card))
         if any(offer.search(sentence) and not needs & self.tools for offer, needs in _OFFERS):
             self.overpromised = True
@@ -212,6 +213,9 @@ class Screen:
                 continue
             if part and self.truth.false_claim(self.sentence + part):
                 if self.truth.planning:
+                    continue
+                if self.truth.about and self.truth.overpromised:  # only the offer goes, the answer stands
+                    self.truth.overpromised = False
                     continue
                 self.closed, self.held = True, ""
                 break

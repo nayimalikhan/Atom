@@ -1,5 +1,7 @@
 """An answer about the owner's email, calendar or files always rests on a real look."""
 
+import dataclasses
+
 import pytest
 
 from atom import lookup
@@ -94,3 +96,27 @@ def test_a_quiet_morning_and_a_free_day_need_a_connection(atom, settings, keys, 
     ai.requests = []
     assert "Gmail isn’t connected yet" in said(ask(atom, "Is it a quiet morning for messages?"))
     assert "Google Calendar isn’t connected yet" in said(ask(atom, "Am I free on Monday?")) and ai.requests == []
+
+
+@pytest.mark.parametrize(("text", "side"), [
+    ("What's in my business inbox?", "business"), ("What's on my personal calendar?", "personal"), ("And in my business?", "business"),
+    ("Did Sana write about the business plan?", ""), ("What did Sana want?", ""), ("Compare my business inbox and my personal inbox", "")])
+def test_only_a_named_account_narrows_the_search(text, side):
+    assert lookup.side(text) == side
+
+
+def test_a_guess_by_the_ai_never_hides_an_account(links, atom, ai):  # noqa: F811
+    asked = []
+    tool = atom.tools["find_email"]
+    atom.tools["find_email"] = dataclasses.replace(tool, run=lambda args: asked.append(args) or "id: x\nFrom: Sana")
+    atom.gate.tools["find_email"] = atom.tools["find_email"]
+    ai.replies = [[("find_email", {"query": "from:sana", "account": "personal"})], "She wrote about the thumbnail."]
+    ask(atom, "Any new emails from Sana?", choice="local")
+    assert [a["account"] for a in asked] == [""]
+
+
+def test_an_offer_nobody_can_keep_is_left_out_and_the_answer_stands():
+    did = [("find_email", "", "done"), ("read_email", "", "done")]
+    reply = "Sana is waiting for your choice. Shall I send her your answer? She needs it by Friday."
+    assert shown("Who wrote to me today?", reply, did) == ("Sana is waiting for your choice. She needs it by Friday.", False)
+    assert shown("Who wrote to me today?", "The approval card is ready.", did)[1]

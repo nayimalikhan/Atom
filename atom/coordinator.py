@@ -940,6 +940,9 @@ class Coordinator:
         tool = self.tools.get(call.name)
         if call.name == "find_email" and tool and tool.accepts(call.args):
             call.args = {**call.args, "query": lookup.mail_query(run.text, call.args["query"])}
+        if call.name in ("find_email", "see_calendar", "find_in_drive") and tool and tool.accepts(call.args):
+            # Both accounts, unless the owner named one. A guess by the AI would hide the other.
+            call.args = {**call.args, "account": lookup.side(run.text) if call.id != "own" else call.args["account"]}
         result = await asyncio.to_thread(self.gate.request, call.name, call.args, run.task, run.outside)
         run.outside = run.outside or bool(tool and tool.outside and result.status == "done")
         event = self._action(call.name, call.args, result)
