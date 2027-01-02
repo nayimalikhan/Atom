@@ -64,7 +64,7 @@ def test_a_promise_keeps_the_name_it_is_about(atom, ai, line, text):
 @pytest.mark.parametrize(("line", "kept"), [("I'll send Meera the logo files tomorrow.", False), ("My sister Sara lives in Pune and I'll visit her next week.", True),
                                             ("I need to take my tablets every morning.", True)])
 def test_a_promise_is_a_memory_only_if_it_also_holds_a_fact(atom, ai, line, kept):
-    notice(atom, ai, line, sort(n1=("promise", "")), json.dumps({"facts": [{"line": 1, "note": line, "corrects": None}]}), '{"1": "lasting"}')
+    notice(atom, ai, line, sort(n1=("promise", "")), json.dumps({"facts": [{"line": 1, "note": line, "corrects": None}]}), '{"1": "lasting"}', '{"1": "literal"}')
     assert len(atom.memory.items()) == 1
     assert [m["text"] for m in atom.memory.all()] == ([line.replace(" and I'll visit her next week", "")] if kept else [])
 

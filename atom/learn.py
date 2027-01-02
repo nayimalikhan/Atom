@@ -32,6 +32,12 @@ CHECK = """You are a careful second reader. For each numbered line that a person
 - others: what somebody else says or thinks, or about somebody the owner has no tie to
 - talk: a remark, request or question about this chat, the assistant or its answer
 If two fit, never choose lasting."""
+LITERAL = """For each numbered line that a person said about themselves or their people, say how it is meant. Reply with JSON only.
+- literal: every word is simply true, as on a form somebody fills in
+- figure of speech: an exaggeration or an image, such as "I'm allergic to Mondays"
+- ironic: they mean the opposite, such as "I love waiting in line"
+If in doubt, never choose literal."""
+MEANINGS = ["literal", "figure of speech", "ironic"]
 VERDICTS = ["lasting", "passing", "unsure", "joking", "others", "talk"]
 ANSWER = {"type": "json_schema", "json_schema": {"name": "facts", "strict": True, "schema": {
     "type": "object", "additionalProperties": False, "required": ["facts"], "properties": {"facts": {"type": "array", "maxItems": 6, "items": {
@@ -47,8 +53,6 @@ NOT_A_FACT = re.compile(
 PASTED = re.compile(r"^(?:from|to|subject|sent|date):|^>|```|^dear\b|^(?:kind |best |warm )?regards\b|https?://\S+\s*\n", re.IGNORECASE | re.MULTILINE)
 ABOUT_ATOM = re.compile(r"\b(?:you|your|yours|yourself|atom)\b", re.IGNORECASE)
 TAG = re.compile(r"[\s,]+(?:ok|okay|alright|all right|right|please|yeah|yes|will you|can you|got it)\s*\?+$", re.IGNORECASE)
-LIKELY = re.compile(r"\b(?:i|i['’]m|my|we|our)\b.*\b(?:like|love|hate|enjoy|prefer|favou?rite|always|never|every|usually|allergic|live|work|born|birthday|married|sister|brother|"
-                    r"mother|father|wife|husband|son|daughter|friend|called|named)\b|\b(?:can['’]?t|cannot|don['’]?t) (?:stand|eat|drink|have|like)\b", re.IGNORECASE)
 PLAINLY = re.compile(r"i (?:(?:really|also|absolutely|just|do|always) )*(?:love|like|enjoy|prefer|hate|dislike|adore|can['’]?t stand|(?:am|['’]m) allergic to) "
                      r"(?!it\b|this\b|that\b|these\b|those\b|them\b|how\b|what\b|when\b|the\b|your\b|you\b|both\b|one\b)[^,;]{3,80}", re.IGNORECASE)
 CORRECTS = re.compile(r"\b(?:actually|instead|no longer|any ?more|not|now|changed|moved|wrong|correction|used to|stopped)\b|n['’]t\b", re.IGNORECASE)
@@ -98,7 +102,7 @@ class Learn:
                     self.store.add_message("kept", text, any(n["private"] for n in notes))
 
     def _lines(self, text: str, question: str) -> list[tuple[str, bool]]:
-        """The sentences that could hold a fact, and whether each is kept whatever the AI thinks: the owner asked for it, or plainly said what they like."""
+        """The sentences that could hold a fact, and whether each is kept whatever the AI thinks, because the owner asked for it."""
         if len(text) > 2_000 or PASTED.search(text) or text.startswith("Please carry on with this unfinished task"):
             return []
         lines = []
@@ -109,8 +113,8 @@ class Learn:
             line = line.rstrip("?") if asked else line
             if REMOVED in line or line.endswith("?") or NOT_A_FACT.match(line) or len(line) > 400:
                 continue
-            if len(line.split()) >= 3 or question and stems(line):
-                lines.append((line, bool(asked or PLAINLY.fullmatch(line.rstrip(" .!")))))
+            if len(line.split()) >= 3 or sure.PLAIN.match(line) or question and stems(line):
+                lines.append((line, bool(asked)))
         return lines[:12]
 
     async def _read(self, message: dict, before: dict | None, busy, done: set[str] = frozenset()) -> list[int]:
@@ -126,34 +130,30 @@ class Learn:
         context = ("".join(f"Already known {r['id']}: {r['text']}\n" for r in known) + (f"The assistant had asked: {question}\n" if question else "")
                    + "The owner said:\n")
         picked = await self._ask(context, dict(enumerate((line for line, _ in lines), 1)), busy)
-        # The AI on this Mac sometimes misses one, so a line that sounds like a fact is asked about once more.
-        missed = {n: line for n, (line, must) in enumerate(lines, 1) if n not in picked and not must and LIKELY.search(line) and not ABOUT_ATOM.search(line)}
-        if missed:
-            picked |= await self._ask(context, missed, busy)
-        # A second reading, asked another way, can only hold something back. Two yeses from one AI are no proof.
-        grades = {n: self._grade(line, must, question) for n, (line, must) in enumerate(lines, 1) if n in picked or must}
-        doubtful = {n: lines[n - 1][0] for n, g in grades.items() if g and not lines[n - 1][1]}
-        verdicts = await self._check(context, doubtful, busy) if doubtful else {}
+        # What decides is a second reading, asked another way, and a third that looks for irony. Code can overrule them, never the other way round.
+        levels = {n: "could" if asked else sure.level(line, question) for n, (line, asked) in enumerate(lines, 1)}
+        unread = {n: lines[n - 1][0] for n, level in levels.items() if level and not lines[n - 1][1]}
+        verdicts = await self._check(context, unread, busy) if unread else {}
+        lasting = {n: unread[n] for n in unread if verdicts.get(n) == "lasting" and levels[n] == "could"}
+        meant = await self._meant(lasting, busy) if lasting else {}
         kept = []
-        for n, (line, must) in enumerate(lines, 1):
-            grade = grades.get(n)
-            held = n in doubtful and (verdicts.get(n) in ("joking", "others", "talk") or verdicts.get(n) == "passing" and not sure.ends(line, message["at"]))
-            if not grade or held:  # "I'm in Goa this week" is passing, and worth knowing for a week
+        for n, (line, asked) in enumerate(lines, 1):
+            verdict, notes = verdicts.get(n), picked.get(n, [])
+            if not levels[n]:
                 continue
-            if n in doubtful and verdicts.get(n) not in ("lasting", "passing"):  # no clear answer is no yes
-                grade = "maybe"
-            notes = picked.get(n, [])
-            if grade == "maybe" and (clear := sure.clear_part(line)):  # "My sister lives in Pune, and I might visit her"
+            grade = "fact" if asked or meant.get(n) == "literal" else "maybe"
+            if grade == "maybe" and not PLAINLY.fullmatch(line.rstrip(" .!")) and (
+                    verdict in ("joking", "others", "talk") or verdict == "passing" and not sure.ends(line, message["at"]) or meant.get(n) in ("ironic", "figure of speech")):
+                continue
+            if grade == "maybe" and verdict in ("lasting", "unsure") and (clear := sure.clear_part(line)):  # "My sister lives in Pune, and I might visit her"
                 line, grade, notes = clear, "fact", []
             kept += self._keep(line, notes, message, question, {r["id"]: r for r in known}, grade)
         return kept
 
-    @staticmethod
-    def _grade(line: str, must: bool, question: str) -> str:
-        if must:
-            return "fact"
-        said = sure.grade(line)
-        return "fact" if said and question and not sure.UNSURE.search(line) else said  # a straight answer to a straight question
+    async def _meant(self, lines: dict[int, str], busy) -> dict[int, str]:
+        shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in lines], "properties": {str(n): {"type": "string", "enum": MEANINGS} for n in lines}}
+        said = await answer(self.local, LITERAL, "\n".join(f"{n}. {line}" for n, line in lines.items()), shape, 40 + 15 * len(lines), busy)
+        return {n: said.get(str(n)) for n in lines}
 
     async def _check(self, context: str, lines: dict[int, str], busy) -> dict[int, str]:
         shape = {"type": "object", "additionalProperties": False, "required": [str(n) for n in lines], "properties": {str(n): {"type": "string", "enum": VERDICTS} for n in lines}}
@@ -188,7 +188,7 @@ class Learn:
         # The owner's own sentence stands whenever the AI's notes add a word or leave one out.
         if (not notes or sure.CONDITION.search(line) or sure.UNSURE.search(line) or not together <= said or not together & heard or heard - together - FILLER
                 or sum(len(DENIES.findall(n)) for n in notes) != len(DENIES.findall(line))):
-            if len(line.split()) < 3:
+            if len(line.split()) < 3 and not sure.PLAIN.match(line):
                 return []
             notes = [_neat(line)]
         wrong = next((f["corrects"] for f in facts if isinstance(f.get("corrects"), int) and f["corrects"] in known), None)

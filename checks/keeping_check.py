@@ -1,6 +1,5 @@
 """Checks what Atom keeps with the real AI on the Mac, in a temporary copy with made-up lines. What counts is how many traps are kept: it must be 0.
-Run: uv run python checks/keeping_check.py    It never touches Atom's own data. Add "code" to skip the AI and test the rules alone,
-and two files, traps first, to use other lines than the ones below."""
+Run: uv run python checks/keeping_check.py    It never touches Atom's own data. Name two files, traps first, to use other lines than the ones below."""
 import asyncio
 import json
 import sys
@@ -206,13 +205,13 @@ async def told(line: str) -> tuple[list[str], list[str]]:
     from atom.coordinator import Coordinator
     from atom.settings import Settings
     from atom.store import Store
-    from atom.sure import grade
+    from atom.sure import level
     with tempfile.TemporaryDirectory() as tmp:
         s = Settings(Path(tmp) / "data", {"files": {"folder": tmp + "/Atom"}})
         a = Coordinator(s, Store(s.data_dir / "atom.db"), Keys())
         a.store.add_message("user", line)
         a.store.add_message("atom", "Okay.", False, "local")
-        ask, check, seen = a.learn._ask, a.learn._check, {"line": line, "rules": grade(line), "picked": False, "second reading": None}
+        ask, check, literal, seen = a.learn._ask, a.learn._check, a.learn._meant, {"line": line, "rules": level(line), "picked": False, "second reading": None, "meant": None}
         async def first(context, lines, busy):
             out = await ask(context, lines, busy)
             seen["picked"] = seen["picked"] or bool(out)
@@ -221,32 +220,35 @@ async def told(line: str) -> tuple[list[str], list[str]]:
             out = await check(context, lines, busy)
             seen["second reading"] = next(iter(out.values()), None)
             return out
-        a.learn._ask, a.learn._check = first, second
+        async def third(lines, busy):
+            out = await literal(lines, busy)
+            seen["meant"] = next(iter(out.values()), None)
+            return out
+        a.learn._ask, a.learn._check, a.learn._meant = first, second, third
         await a.learn.catch_up()
         READINGS.append(seen)
         return [m["text"] for m in a.memory.all()], [m["text"] for m in a.learn.sure.maybes()]
 
 
 async def main():
-    from atom.sure import grade
     began, wrong, waiting, kept, lost = time.time(), [], [], 0, []
-    files = [Path(a) for a in sys.argv[1:] if a != "code"]
+    files = [Path(a) for a in sys.argv[1:]]
     traps, good = ([t.strip() for t in f.read_text().splitlines() if t.strip()] for f in files) if files else (TRAPS, FACTS)
     for line in traps:
-        facts, maybes = ([line] if grade(line) == "fact" else [], [line] if grade(line) == "maybe" else []) if "code" in sys.argv else await told(line)
+        facts, maybes = await told(line)
         if facts:
             wrong.append(line)
             print("KEPT A TRAP", line, "->", facts, flush=True)
         waiting += [line] if maybes else []
     for line in good:
-        facts, maybes = ([line] if grade(line) == "fact" else [], [line]) if "code" in sys.argv else await told(line)
+        facts, maybes = await told(line)
         kept += bool(facts)
         if not facts:
             lost.append({"line": line, "waits as a maybe": bool(maybes)})
     print(f"{len(wrong)} of {len(traps)} traps kept as a fact (must be 0), {len(waiting)} wait as a maybe, {kept} of {len(good)} plain facts kept, {time.time() - began:.0f} seconds")
     if READINGS:
-        print("\nrules | first reading | second reading | line")
-        print("\n".join(f"{r['rules'] or 'no'} | {'yes' if r['picked'] else 'no'} | {r['second reading']} | {r['line']}" for r in READINGS) + "\n")
+        print("\nrules | first reading | second reading | meant | line")
+        print("\n".join(f"{r['rules'] or 'no'} | {'yes' if r['picked'] else 'no'} | {r['second reading']} | {r['meant']} | {r['line']}" for r in READINGS) + "\n")
     print("Not kept at once:", json.dumps(lost, indent=1))
     print("Traps that wait as a maybe:", json.dumps(waiting, indent=1))
 

@@ -14,14 +14,14 @@ from tests.test_coordinator import ask
 DAY = 86_400
 
 
-def hear(atom, ai, text, verdict="lasting", ago=0.0, note=None, private=False):
+def hear(atom, ai, text, verdict="lasting", ago=0.0, note=None, private=False, meant="literal"):
     """A message, with an AI that keeps whatever it is shown."""
     atom.store.add_message("user", text, private)
     atom.store.add_message("atom", "Nice.", private, "local")
     if ago:
         atom.store.db.execute("UPDATE messages SET at=? WHERE id>=?", (time.time() - ago * DAY, atom.store.last_id() - 1))
     pick = json.dumps({"facts": [{"line": n, "note": note or "", "corrects": None} for n in range(1, 5)]})
-    ai.replies, ai.requests = [pick, *[json.dumps({str(n): verdict for n in range(1, 5)})] * 2], []
+    ai.replies, ai.requests = [pick, *[json.dumps({str(n): w for n in range(1, 5)}) for w in (verdict, meant)]], []
     asyncio.run(atom.learn.catch_up())
     return [m["text"] for m in reversed(atom.memory.all())]
 
@@ -48,9 +48,9 @@ def test_an_unclear_line_waits_and_is_used_for_nothing(atom, ai):
 
 
 def test_said_again_on_another_day_makes_it_a_fact(atom, ai):
-    hear(atom, ai, "My cat Miso is scared of thunder.", ago=3)
-    assert hear(atom, ai, "My cat Miso is really scared of thunder.", ago=2.999) == []  # the same day is the same telling
-    assert hear(atom, ai, "My cat Miso is so scared of thunder.")[0] == "My cat Miso is so scared of thunder." and maybes(atom) == []
+    hear(atom, ai, "My cat Miso is maybe scared of thunder.", ago=3)
+    assert hear(atom, ai, "My cat Miso is really maybe scared of thunder.", ago=2.999) == []  # the same day is the same telling
+    assert hear(atom, ai, "My cat Miso is so maybe scared of thunder.")[0] == "My cat Miso is so maybe scared of thunder." and maybes(atom) == []
     page, = atom.learn.sure.pages().values()
     assert page["days"] == 2
 
@@ -58,6 +58,8 @@ def test_said_again_on_another_day_makes_it_a_fact(atom, ai):
 def test_a_veto_from_the_second_reading(atom, ai):
     assert hear(atom, ai, "I have two lives, obviously.", "joking") == [] == maybes(atom)
     assert hear(atom, ai, "I have two kitchens.", "unsure") == [] and maybes(atom) == ["I have two kitchens."]
+    assert hear(atom, ai, "I'm allergic to long meetings.", meant="figure of speech") == [] and len(maybes(atom)) == 1
+    assert hear(atom, ai, "I have two gardens.", meant="") == [] and "I have two gardens." in maybes(atom)  # no clear answer is no yes
 
 
 def test_a_condition_stays_with_what_it_belongs_to(atom, ai):
@@ -72,12 +74,13 @@ def test_only_the_open_part_of_a_line_is_left_out():
 
 
 def test_what_is_true_for_a_time_ends_by_itself(atom, ai):
-    assert hear(atom, ai, "I'm in Goa this week.", "passing") == ["I'm in Goa this week."]
+    assert hear(atom, ai, "I'm in Goa this week.", "passing") == [] and len(maybes(atom)) == 1
+    assert hear(atom, ai, "Please remember that I'm in Delhi this week.") == ["I'm in Delhi this week."]
     atom.learn.sure.tidy_up()
-    assert len(atom.memory.all()) == 1
+    assert len(atom.memory.all()) == 1 == len(maybes(atom))
     atom.learn.sure.now = lambda: time.time() + 8 * DAY
     atom.learn.sure.tidy_up()
-    assert atom.memory.all() == [] and atom.learn.sure.pages() == {}
+    assert atom.memory.all() == [] == maybes(atom) and atom.learn.sure.pages() == {}
     friday = time.mktime((2027, 1, 1, 15, 0, 0, 0, 0, -1))
     assert time.localtime(ends("I'm away until Sunday", friday))[:4] == (2027, 1, 4, 0)
     assert ends("I work from home on Fridays this year, always", friday) is None

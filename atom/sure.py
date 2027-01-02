@@ -67,6 +67,15 @@ def grade(line: str) -> str:
     return "fact" if PLAIN.match(line) or re.match(r"(?:i|we|my|our)\b", line, re.IGNORECASE) and ROUTINE.search(line) else "maybe"
 
 
+def level(line: str, question: str = "") -> str:
+    """What the AI's readings may make of a line: a fact ("could"), no more than a "maybe", or nothing at all ("")."""
+    if not grade(line):
+        return ""
+    if question:  # a straight answer to a straight question
+        return "maybe" if UNSURE.search(line) else "could"
+    return "maybe" if UNSURE.search(line) or POINTS.search(line) or FOR_A_TIME.search(line) and not ROUTINE.search(line) else "could"
+
+
 def clear_part(line: str) -> str:
     """The first part of a line, if that is said outright and only what follows is open. What an "I think" or an "if" covers is never cut loose."""
     if not grade(line) or CONDITION.search(line):

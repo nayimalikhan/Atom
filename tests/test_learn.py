@@ -9,7 +9,7 @@ from tests.test_coordinator import ask
 
 
 def learn(atom, ai, *replies):
-    ai.replies, ai.requests = [json.dumps({"facts": [{"line": n, "note": t, "corrects": c} for n, t, c in r]}) if isinstance(r, list) else r for r in replies] + [json.dumps({str(n): "lasting" for n in range(1, 9)})], []
+    ai.replies, ai.requests = [json.dumps({"facts": [{"line": n, "note": t, "corrects": c} for n, t, c in r]}) if isinstance(r, list) else r for r in replies] + [json.dumps({str(n): w for n in range(1, 9)}) for w in ("lasting", "literal")], []
     asyncio.run(atom.learn.catch_up())
     return [m["text"] for m in reversed(atom.memory.all())]
 
@@ -46,7 +46,7 @@ def test_what_the_owner_did_not_say_is_never_kept(atom, ai):
     say(atom, "I have never liked coriander in food.")
     assert learn(atom, ai, [(1, "I like coriander in food.", None), (7, "I live in Goa.", None)]) == ["I have never liked coriander in food."]
     say(atom, "I edit my videos at night. Our cat is called Miso.")
-    assert learn(atom, ai, [(2, "Our cat Miso is a Persian.", None)])[1:] == ["Our cat is called Miso."]
+    assert learn(atom, ai, [(2, "Our cat Miso is a Persian.", None)])[1:] == ["I edit my videos at night.", "Our cat is called Miso."]
 
 
 def test_remember_this_is_kept_whatever_the_ai_thinks(atom, ai):
@@ -117,20 +117,26 @@ def test_two_facts_in_one_line_part_only_when_nothing_is_lost(atom, ai):
     assert learn(atom, ai, [(1, "My cat is Miso.", None)])[2:] == ["My cat Miso hates thunder."]
 
 
-def test_a_likely_fact_gets_a_second_look(atom, ai):
-    say(atom, "We always eat late on Fridays. It's raining here.")
-    assert learn(atom, ai, [], [(1, "We always eat late on Fridays.", None)]) == ["We always eat late on Fridays."] and len(ai.requests) == 3  # the last is the second reading
-    assert "raining" not in ai.requests[1][1]["messages"][-1]["content"]
+def test_the_first_reading_cannot_lose_a_fact(atom, ai):
+    say(atom, "We always eat late on Fridays. I'm left-handed.")
+    assert learn(atom, ai, []) == ["We always eat late on Fridays.", "I'm left-handed."] and len(ai.requests) == 3
 
 
 @pytest.mark.parametrize("text", ["I love football.", "I love football", "Hey Atom, I really love football!", "By the way, I love football."])
 def test_a_plain_like_is_always_kept_also_from_an_old_chat(atom, ai, text):
     say(atom, text)
     atom.store.new_chat()
-    assert "love football." in learn(atom, ai, [], [])[0]
+    assert "love football." in learn(atom, ai, [])[0]
 
 
 @pytest.mark.parametrize("text", ["I love it.", "I like that one.", "I like the second one.", "I love how you did that."])
 def test_a_passing_remark_is_not_a_like(atom, ai, text):
     say(atom, text)
-    assert learn(atom, ai, [], []) == []
+    assert learn(atom, ai, []) == []
+
+
+def test_a_plain_like_is_never_lost(atom, ai):
+    say(atom, "I love football.")
+    ai.replies = ['{"facts": []}', '{"1": "passing"}']
+    asyncio.run(atom.learn.catch_up())
+    assert atom.memory.all() == [] and atom.learn.sure.maybes()[0]["text"] == "I love football."
