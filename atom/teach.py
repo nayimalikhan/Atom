@@ -14,8 +14,11 @@ from .senders import address, called, sender
 from .tools import ToolError
 
 DAY = 86400
-WRONG = {"handled": "Already handled", "not_me": "Not for me", "kind": "Wrong kind of email", "later": "Not now"}
-TEACHES = ("needs", "right", "not_me", "kind")  # "already handled" and "not now" say nothing about the sender
+NOT = {"unimportant": "Not important", "irrelevant": "Irrelevant", "mistake": "Wrong hit",
+       "not_me": "Not for me", "kind": "Wrong kind of email"}  # the last two are older answers, still counted
+MISREAD = ("mistake", "kind")  # Atom saw a reason that wasn't there
+WRONG = {**NOT, "handled": "Done", "later": "Need some time"}
+TEACHES = ("needs", "right", *NOT)  # "done" and "need some time" say nothing about the sender
 REASONS = {
     "choose": "Asks you to choose something", "failed": "Something failed", "date": "A date is close", "changes": "Something of yours is changing",
     "person": "Someone is waiting for you", "fix": "Some details need fixing",
@@ -50,11 +53,16 @@ class Lessons:
         alike = [r for r in self.rows if (r["about"]["kind"], r["about"]["reason"]) == (m["kind"], m["reason"])]
         if any(r["said"] in ("needs", "right") for r in alike):
             return "up"
-        return "down" if len({r["about"]["key"] for r in alike}) > 1 else ""
+        return "down" if len({r["about"]["key"] for r in alike if r["said"] in MISREAD}) > 1 else ""
 
     def doubted(self, key: str) -> int:
-        """On how many different days the owner said this group didn't need them."""
-        return len({r["about"]["day"] for r in self.rows if r["about"]["key"] == key and r["said"] in ("not_me", "kind")})
+        """How strongly the owner's own words speak against this group. Two or more, and it is worth asking about.
+        Each day counts once, "irrelevant" counts double, and a wrong hit was Atom's mistake, not the sender's."""
+        days: dict[str, int] = {}
+        for r in self.rows:
+            if r["about"]["key"] == key and r["said"] in NOT and r["said"] != "mistake":
+                days[r["about"]["day"]] = max(days.get(r["about"]["day"], 0), 2 if r["said"] == "irrelevant" else 1)
+        return sum(days.values())
 
 
 def place(m: dict, rule: dict | None, lessons: Lessons) -> tuple[str, str]:
@@ -148,9 +156,13 @@ class Teach:
         if said in ("needs", "right"):
             start = "Thank you. " if said == "right" else "Sorry I missed that. " if m["pile"] == "aside" else "It’s on your list. "
             return start + f"I’ll bring you closely similar {name} straight away." + (f" I’ve also stopped setting {name} aside." if missed else "")
+        if said == "mistake":
+            reason = REASONS.get(m["reason"], "")
+            seen = f"“{reason}” was the wrong reason" if reason else "I picked it up by mistake"
+            return f"Off your list. {seen}, so I’ll trust that less in {name} like this one. It doesn’t count against the sender."
         if Lessons(self.feedback.all()).doubted(m["key"]) > 1:
-            return f"Off your list. You’ve said this about {name} on more than one day, so I’ll ask whether to set them aside."
-        return f"Off your list. {name[:1].upper()}{name[1:]} like this one now go under “not sure”. I won’t hide any without asking you."
+            return f"Off your list. I’ll soon ask whether to set {name} aside. I won’t hide any without your yes."
+        return f"Off your list. {name[:1].upper()}{name[1:]} like this one now come last, under “not sure”. I won’t hide any without your yes."
 
     def undo(self, one: int) -> dict:
         row = self.feedback.undo(one)

@@ -6,6 +6,7 @@ import json
 import pytest
 
 from atom.senders import checked, house, shape
+from atom.teach import Lessons
 from atom.tools import ToolError
 from tests.test_inbox import ME, links, names, opened, web  # noqa: F401 - fixtures
 from tests.test_links import sign_in
@@ -185,12 +186,47 @@ def test_wrong_only_moves_similar_email_to_not_sure_and_asks_after_two_days(link
     stuck(web, ai, "z2")
     stuck(web, ai, "z3")
     read(links)
-    assert "won’t hide any without asking" in teach(links, "z1", "not_me")["text"]
+    assert "won’t hide any without your yes" in teach(links, "z1", "unimportant")["text"]
     seen = links.inbox.piles()
     assert not seen["needs"] and len(seen["unsure"]) == 2 and seen["aside"] == 0
     later(links, 1)
-    assert "more than one day" in teach(links, "z2", "kind")["text"]
+    assert "soon ask whether to set SwiftCrate updates aside" in teach(links, "z2", "unimportant")["text"]
     assert links.inbox.teach.feedback.rules() == {}
+
+
+def test_each_kind_of_no_teaches_something_else(links, web, ai):  # noqa: F811
+    for one in ("z1", "z2"):
+        stuck(web, ai, one)
+    read(links)
+    lessons = lambda: Lessons(links.inbox.teach.feedback.all())
+    for what, doubt, similar in (("unimportant", 1, False), ("irrelevant", 2, False), ("mistake", 0, False), ("later", 0, None)):
+        receipt = teach(links, "z1", what)
+        like = next(m for m in links.inbox.teach._live() if m["id"].endswith("z2"))
+        assert (lessons().doubted(KEY), lessons().similar(like)) == (doubt, similar), what
+        if what == "mistake":
+            assert "wrong reason" in receipt["text"] and "doesn’t count against the sender" in receipt["text"]
+        links.inbox.teach.undo(receipt["undo"])
+
+
+def test_one_irrelevant_brings_the_question_but_never_the_rule(links, web, ai):  # noqa: F811
+    web.add_mail("a1", "Ravi <ravi@x.example>", "Notes", "Here are the notes.", checked="pass")
+    web.add_mail("a2", "Ravi <ravi@x.example>", "More notes", "Here are more notes.", checked="pass")
+    ai.replies = ['{"kind": "informs", "will": "read"}'] * 2
+    read(links)
+    teach(links, "a1", "irrelevant")
+    later(links, 1)
+    seen = read(links)
+    assert [c["name"] for c in seen["cards"]] == ["Ravi emails"] and names(seen["unsure"]) == ["Ravi"]
+
+
+def test_two_misread_senders_make_a_reason_weaker_everywhere(links, web, ai):  # noqa: F811
+    for n, what in enumerate(("mistake", "mistake")):
+        stuck(web, ai, f"z{n}", f"Shop{n} <n@shop{n}.example>")
+        read(links)
+        teach(links, f"z{n}", what)
+    stuck(web, ai, "b1", "PostHaste <n@posthaste.example>")
+    ai.replies.append('{"needs": "unsure"}')
+    assert names(read(links)["unsure"]) == ["PostHaste"]
 
 
 def test_a_reason_carries_to_a_new_sender_but_the_group_does_not(links, web, ai):  # noqa: F811
@@ -208,13 +244,13 @@ def test_a_reason_carries_to_a_new_sender_but_the_group_does_not(links, web, ai)
 def test_judged_examples_reach_the_ai_on_this_mac_only_when_close(links, web, ai):  # noqa: F811
     stuck(web, ai, subject="Parcel trouble")
     read(links)
-    teach(links, "z1", "kind")
+    teach(links, "z1", "irrelevant")
     ai.requests.clear()
     stuck(web, ai, "z2", subject="Another parcel")
     ai.replies.append('{"needs": "no"}')
     seen = read(links)
     asked = [json.dumps(sent) for kind, sent in ai.requests]
-    assert len(asked) == 2 and "Parcel trouble" in asked[1] and "wrong kind of email" in asked[1] and len(seen["unsure"]) == 1
+    assert len(asked) == 2 and "Parcel trouble" in asked[1] and "irrelevant" in asked[1] and len(seen["unsure"]) == 1
     assert all(kind == "local" for kind, _ in ai.requests)
 
 

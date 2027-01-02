@@ -139,12 +139,17 @@ function mailRow(m, sorted) {
   const say = (text, said) => act(text, "small", () => teach({ id: m.id, said }));
   const wrong = act(sorted === "needs" ? "Wrong" : "No", "small", () => {
     row.classList.add("why");
-    wrong.replaceWith(...[["Already handled", "handled"], ["Not for me", "not_me"], ["Wrong kind", "kind"], ["Not now", "later"]].map(([text, said]) => say(text, said)));
-    row.querySelector(".small").focus();
+    row.replaceChildren(words, ...[["Not important", "unimportant"], ["Irrelevant", "irrelevant"], ["Need some time", "later"], ["Wrong hit", "mistake"]].map(([text, said]) => say(text, said)));
+    row.querySelector("button").focus();
   });
   row.append(words);
-  if (sorted === "needs") row.append(...(m.agreed ? [] : [say("Right", "right")]), wrong);
-  if (sorted === "unsure") row.append(say("Needs me", "needs"), wrong);
+  if (sorted === "unsure") { // "Needs me" opens the email as well, so it needs no Open of its own
+    link.textContent = "Needs me";
+    link.setAttribute("aria-label", `It needs me: open the email from ${m.from} in Gmail`);
+    link.addEventListener("click", () => teach({ id: m.id, said: "needs" }));
+    row.append(wrong);
+  }
+  if (sorted === "needs") row.append(...(m.agreed ? [say("Done", "handled")] : [say("Right", "right"), wrong]));
   if (sorted === "aside") row.append(say("Needed me", "needs"));
   row.append(link);
   return row;

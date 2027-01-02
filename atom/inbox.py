@@ -16,7 +16,7 @@ from .brains import START_AGAIN, BrainError
 from .feedback import Feedback
 from .privacy import hide_secrets
 from .senders import GUARD, address, sender, shape
-from .teach import REASONS, Teach
+from .teach import REASONS, Lessons, Teach
 from .tools import ToolError
 
 DAYS, MOST = 7, 50  # how far back Atom looks, and at how many emails in each mailbox
@@ -315,8 +315,10 @@ class Inbox:
             if seen["pile"] != "shut":
                 line |= {"subject": hide_secrets(row["subject"]), "why": WHY.get(seen["note"] or seen["why"], "")}
             out[seen["pile"]].append(line)
-        for name in ("needs", "unsure", "shut"):  # Personal first, then Business, each newest first
-            out[name].sort(key=lambda r: (r["side"] != "Personal", -r["at"]))
+        lessons = Lessons(self.teach.feedback.all())
+        low = {i for i, m in known.items() if m["key"] and lessons.similar(m) is False}
+        for name in ("needs", "unsure", "shut"):  # Personal first, then Business, each newest first, and what is like an unimportant one last
+            out[name].sort(key=lambda r: (r["side"] != "Personal", r["id"] in low, -r["at"]))
         return out
 
     def rest(self, piles: dict) -> str:
