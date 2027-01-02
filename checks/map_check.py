@@ -16,7 +16,7 @@ NOTES = [("I live in Lisbon.", "Lisbon", "place"), ("I work at night.", "night",
 
 async def main() -> None:
     from atom.coordinator import Coordinator
-    from atom.map import DAYPART
+    from atom.map import DAYPART, WHEN
     from atom.settings import Settings
     from atom.store import Store
 
@@ -36,11 +36,11 @@ async def main() -> None:
         right += ok
         print("ok   " if ok else "WRONG", text)
     print("On the map:", "; ".join(f"{t['name']} ({t['kind']})" for t in things))
-    times = [t["name"] for t in things if DAYPART.fullmatch(t["name"]) or t["kind"] == "place" and DAYPART.search(t["name"])]
-    print(f"\n{right} of {len(NOTES)} in the right part. A time on its own or as a place, which must be none: {times or 'none'}")
+    times = [f"{t['name']} ({t['kind']})" for t in things if WHEN.fullmatch(t["name"]) and t["kind"] not in ("date", "like") or DAYPART.fullmatch(t["name"]) or t["kind"] == "place" and DAYPART.search(t["name"])]
+    print(f"\n{right} of {len(NOTES)} in the right part. A time of day on its own, or any time outside Dates and Preferences, which must be none: {times or 'none'}")
     await atom.portrait.catch_up()
     pieces = atom.portrait._saved()["pieces"]
-    print(f"\nThe summary, in {len(pieces)} sentences for {len(NOTES)} notes, {len({n for p in pieces for n in p['from']})} of them told. It must read as one text:\n{atom.portrait.look()['text']}")
+    print(f"\nThe summary, in {len(pieces)} sentences for {len(NOTES)} notes, {len({n for p in pieces for n in p['from']})} of them told. Written by {atom.portrait.by}. It must read as one text:\n{atom.portrait.look()['text']}")
     print(f"\n{time.time() - began:.0f} seconds")
 
 

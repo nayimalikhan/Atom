@@ -529,3 +529,9 @@ def test_two_lookups_at_once_never_mix_up_their_rows(atom):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert not wrong
+
+
+def test_going_back_to_an_earlier_atom_finds_its_own_question(atom, store):
+    store.note("question", '{"key": "proud", "kind": "general", "text": "x", "since": "2027-01-01"}')
+    atom.questions.opened(day(0))
+    assert "proud" in store.note("question") and "x" in store.note("question")

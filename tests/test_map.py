@@ -142,7 +142,8 @@ def test_a_link_never_says_that_what_is_true_now_is_over(atom, ai):
     ("nights", "project", "Nights are for editing.", ("editing at night", "like")), ("mornings", "like", "I like mornings.", ("mornings", "like")),
     ("night", "place", "Sam works late at night.", ("work late at night", "like")), ("Sunday", "place", "I post on Sunday.", ("post on Sunday", "like")),
     ("night", "place", "Miso cries at night.", None), ("night", "like", "My flight is at night.", None),  # not what the owner does
-    ("silence", "place", "I work best in silence.", ("silence", "like")), ("window seats", "place", "I like window seats.", ("window seats", "like")), ("March", "place", "Blue Kite launches in March.", ("March", "date")),
+    ("silence", "place", "I work best in silence.", ("silence", "like")), ("window seats", "place", "I like window seats.", ("window seats", "like")), ("spring", "place", "I want to visit Japan in spring.", ("spring", "date")), ("Sunday", "place", "I want to see Sara on Sunday.", ("Sunday", "date")), ("12 March", "project", "Meera comes on 12 March.", ("12 March", "date")),
+    ("winter", "like", "I love winter.", ("winter", "like")), ("March", "place", "Blue Kite launches in March.", ("March", "date")),
     ("Lisbon", "place", "I live in Lisbon.", ("Lisbon", "place")), ("goa", "place", "i live in goa", ("goa", "place")), ("the office", "place", "I like the office on Mondays.", ("the office", "place")),
     ("Midnight", "person", "My cat is called Midnight.", ("Midnight", "person")), ("Night Desk", "channel", "Night Desk is my channel.", ("Night Desk", "channel")), ("Sunday", "date", "I post on Sunday.", ("Sunday", "date")),
 ])

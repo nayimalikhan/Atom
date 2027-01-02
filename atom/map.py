@@ -43,7 +43,11 @@ CREATE TABLE IF NOT EXISTS mapped (memory INTEGER PRIMARY KEY);
 # Times are never a place, a person or a project. What counts is what the owner does then.
 DAYPART = re.compile(r"\b(?:nights?|midnight|mornings?|evenings?|afternoons?|noon|dawn|dusk|sunrise|sunset|nighttime|daytime|weekends?|weekdays?|tonight)\b", re.IGNORECASE)
 WHEN = re.compile(rf"(?:(?:{DAYPART.pattern}|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+                  r"|\b(?:springs?|summers?|autumns?|fall|winters?|monsoons?|seasons?|christmas|easter|diwali|eid|holi|new year(?:['’]s)?|st|nd|rd|th)\b"
+                  r"|\b\d+(?:st|nd|rd|th)\b"
                   r"|\b(?:today|tomorrow|yesterday|days?|weeks?|months?|years?|hours?|minutes?|oclock|am|pm|late|early|every|each|at|in|on|the|during|after|before|around|very|all|next|last|\d+))\W*)+", re.IGNORECASE)
+WEEKDAY = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.IGNORECASE)
+AHEAD = re.compile(r"\b(?:want|would like|['’]d like|will|['’]ll|going to|plan\w*|hope|next|this|coming)\b", re.IGNORECASE)
 LEAD = re.compile(r"(?:(?:think(?= that\b| you\b)|that(?= you\b)|you(?:['’](?:m|re|ll|d))?|your|are|do|does|can|will|would|should|have to|usually|always|often|mostly|generally|normally|typically|really|sometimes|only|just|tend to|try to"
                   r"|get|(?:like|love|prefer|enjoy|want)(?= \w+ing\b| to\b)|to)\s+)+", re.IGNORECASE)
 LIKES = re.compile(r"\b(?:like|love|prefer|enjoy|hate|adore|favou?rite)\w*\b", re.IGNORECASE)
@@ -89,12 +93,15 @@ def placed(name: str, kind: str, note: str) -> tuple[str, str] | None:
     if kind == "date" and not DAYPART.fullmatch(name):
         return name, kind
     if WHEN.fullmatch(name):
-        called = kind in ("person", "project", "channel", "app") and re.search(rf"(?<=[a-z,] ){re.escape(name[:1].upper() + name[1:])}\b", note)
+        called = name[:1].isalpha() and kind in ("person", "project", "channel", "app") and re.search(rf"(?<=[a-z,] ){re.escape(name[:1].upper() + name[1:])}\b", note)
         if called:  # a cat called Midnight
             return name, kind
-        if said := habit(name, note):
+        daily = DAYPART.search(name)
+        # "I post on Sunday" is what the owner does. "I want to go in spring" is only when.
+        loved = re.search(rf"{LIKES.pattern}\s+(?:the )?{re.escape(name)}\b", note, re.IGNORECASE)
+        if (daily or loved or WEEKDAY.search(name) and not AHEAD.search(note)) and (said := habit(name, note)):
             return said, "like"
-        return None if DAYPART.search(name) else (name, "date")
+        return None if daily else (name, "date")
     if kind != "place":
         return name, kind
     own = re.escape(name)

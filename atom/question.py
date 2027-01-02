@@ -144,10 +144,10 @@ class Questions:
         return json.loads(self.store.note("questions-left") or "{}")
 
     def _now(self) -> dict:
-        return json.loads(self.store.note("question") or "{}")
+        return json.loads(self.store.note("question-open") or "{}")
 
     def _keep(self, now: dict) -> None:
-        self.store.note("question", json.dumps(now))
+        self.store.note("question-open", json.dumps(now))  # an earlier Atom wouldn't know these questions, so its own note is left alone
 
     def today(self, day: str) -> dict | None:
         """The question that is open now, or nothing once it has been dealt with, until Atom is opened again or a new day begins."""
