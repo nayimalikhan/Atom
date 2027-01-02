@@ -58,7 +58,8 @@ def test_said_again_on_another_day_makes_it_a_fact(atom, ai):
 def test_a_veto_from_the_second_reading(atom, ai):
     assert hear(atom, ai, "I have two lives, obviously.", "joking") == [] == maybes(atom)
     assert hear(atom, ai, "I have two kitchens.", "unsure") == [] and maybes(atom) == ["I have two kitchens."]
-    assert hear(atom, ai, "I'm allergic to long meetings.", meant="figure of speech") == [] and len(maybes(atom)) == 1
+    assert hear(atom, ai, "I'm allergic to long meetings.", meant="figure of speech") == [] and len(maybes(atom)) == 2
+    assert hear(atom, ai, "I love long queues.", meant="ironic") == [] and len(maybes(atom)) == 3  # a plain like is asked about, never lost
     assert hear(atom, ai, "I have two gardens.", meant="") == [] and "I have two gardens." in maybes(atom)  # no clear answer is no yes
 
 
@@ -139,3 +140,17 @@ def test_an_ai_cannot_save_what_was_never_said(atom, ai):
     ai.replies = [remember("The owner's wedding anniversary is 5 May."), "Noted."]
     ask(atom, "Please remember my anniversary is 5 May.")
     assert [m["text"] for m in atom.memory.all()] == ["My anniversary is 5 May."]
+
+
+@pytest.mark.parametrize("line", ["I'm in Porto for a wedding.", "I'm taking the bus because the bike's at the shop.", "My kitchen is being painted.", "I lost my gloves."])
+def test_where_someone_is_now_is_never_a_fact_whatever_the_ai_says(atom, ai, line):
+    assert hear(atom, ai, line) == [] and maybes(atom) == [line]
+
+
+@pytest.mark.parametrize("line", ["I sleepwalk.", "I'm left-handed.", "I stay with Meera when I'm in Porto.", "I lost my hearing in one ear years ago."])
+def test_short_and_settled_facts_are_kept(atom, ai, line):
+    assert hear(atom, ai, line) == [line]
+
+
+def test_a_friend_is_not_a_stranger(atom, ai):
+    assert hear(atom, ai, "My best friend lives in Porto.", "others") == [] and maybes(atom) == ["My best friend lives in Porto."]

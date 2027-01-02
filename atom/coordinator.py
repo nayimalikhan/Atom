@@ -646,7 +646,9 @@ class Coordinator:
     async def _not_connected(self, run: "_Run") -> str:
         """Without a connection there is nothing to look at, and an AI might make it up."""
         asks = lookup.topics(run.text)
-        off = [c.name for c in self.connections if not c.ready and c.name in ("Gmail", "Google Drive") and {t.name for t in c.tools()} & set().union(*asks.values())]
+        if not re.search(r"\b(?:calendar|free|busy)\b", run.text, re.IGNORECASE):
+            asks.pop("calendar", None)  # a plan can also be on the open list or in memory
+        off = [c.name for c in self.connections if not c.ready and c.name in ("Gmail", "Google Calendar", "Google Drive") and {t.name for t in c.tools()} & set().union(*asks.values())]
         return f"{' and '.join(off)} {'isn’t' if len(off) == 1 else 'aren’t'} connected yet, so I can’t look there. You can connect it in Settings." if off and len(off) == len(asks) else ""
 
     async def _needs_me(self, run: "_Run") -> str:
@@ -963,6 +965,8 @@ class Coordinator:
             return {"type": "plan", "steps": steps}, "The owner can see the plan. Start on step 1.", False, False
         tool = self.tools.get(call.name)
         result, args = None, call.args
+        if call.name == "find_email" and tool and tool.accepts(args):
+            args = call.args = {**args, "query": lookup.mail_query(run.text, args["query"])}
         if call.name == "remember" and call.id != "own" and tool and tool.accepts(args) and not args["kind"].strip().lower().startswith("habit"):
             try:  # an AI can't add a fact that the owner never said
                 args = {**args, "text": self.learn.in_their_words(args["text"])}

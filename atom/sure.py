@@ -21,17 +21,17 @@ NOT_MEANT = re.compile(
     r"(?:my|the|a) (?:character|hero|villain|narrator|protagonist)|in (?:the|my) (?:story|novel|script|film|game|dream|song)|dreamt|dreamed|a million|a thousand times|billion|kill(?:s|ing|ed)? me|to death|"
     r"could (?:eat|sleep|kill|cry|scream)|king of|queen of|married to (?:my|the) (?:job|work|laptop|phone)|world['’]?s (?:best|worst))\b|[😂🤣😜😉🙃]|;\)|\b/s\b", re.IGNORECASE)
 NOT_THEIRS = re.compile(
-    r"[\"“”]|\b(?:(?:(?i:he|she|they|people|everyone|someone|somebody|my \w+)|[A-Z]\w+) (?:says?|said|thinks?|thought|claims?|claimed|told|tells|believes?|reckons?|keeps? saying|insists?)|(?i:according to|apparently)|"
+    r"[\"“”]|\b(?:(?:(?i:he|she|they|people|everyone|someone|somebody|my \w+)|[A-Z]\w+) (?:says?|said|thinks?|thought|claims?|claimed|told|tells|believes?|reckons?|keeps? saying|insists?|swears?|swore|decided|calls?|lists?)|(?i:according to|apparently)|"
     r"(?i:i)(?:['’]ve)? (?:read|heard|was told|saw) (?:that|on|in|about|somewhere)|the (?:article|book|email|report|review|post) says?|[Tt]he \w+ says|[Ii]t says)\b")
 PASSING = re.compile(
     r"\b(?:right now|today|tonight|this (?:morning|afternoon|evening|second|minute)|just now|at last|finally|already|yesterday|raining|snowing|waiting for|last night|so far|for a (?:second|minute|moment|bit))\b"
     r"|\b(?:i|we)(?:['’]m|['’]re| am| are| feel| was| were|['’]ve been| have been)? (?:(?:so|very|really|too|a bit|a little|kind of|quite|pretty|just|still|feeling) )*(?:tired|hungry|thirsty|bored|stressed|sleepy|angry|annoyed|upset|sad|happy|"
-    r"excited|nervous|worried|anxious|busy|late|lost|stuck|done|back|ready|sick|ill|cold|hot|exhausted|confused|sorry|glad|fine|okay|ok|good|great|here|home|better|worse|proud|lonely|curious|impressed|surprised|broke|free)\b"
+    r"excited|nervous|worried|anxious|busy|late|lost(?! (?:my|our|the|an?)\b)|stuck|done|back|ready|sick|ill|cold|hot|exhausted|confused|sorry|glad|fine|okay|ok|good|great|here|home|better|worse|proud|lonely|curious|impressed|surprised|broke|free)\b"
     r"|\b(?:an?|the|this|another) (?:headache|cold|fever|meeting|call|idea|question|feeling|problem|deadline|minute|moment|favou?r|look|point|lot|break|nap|hunch|hangover|crush|craving)\b"
     r"|\bhave (?:to|got to|no idea|no clue|enough|nothing|time|been)\b|\b(?:i|we) (?:\w+ )?(?:like|love|hate|prefer|want|need|use|own|play|have|speak|enjoy) (?:it|this|that|these|those|them|how|what|when|your?|the (?:first|second|third|last|new|old|other|way|idea|sound|look|one)|both|one)\b", re.IGNORECASE)
 UNSURE = re.compile(
     r"\b(?:maybe|perhaps|possibly|probably|presumably|might|may|could|would|should|seems?|sort of|kind of|kinda|i guess|i suppose|i think (?:i|we|my|it|he|she|they|that|the)\b|i believe|not (?:really )?(?:sure|certain)|unsure|i hope|hoping|"
-    r"thinking (?:of|about)|considering|tempted|planning to|trying to|want(?:ed)? to|used to|almost|nearly|or something|or so|if i remember|supposed to|more or less|roughly|i feel like|going to|gonna|i['’]ll|we['’]ll)\b|\?", re.IGNORECASE)
+    r"thinking (?:of|about)|considering|tempted|planning to|trying to|want(?:ed)? to|used to|almost|nearly|or something|or so|if i remember|supposed to|more or less|roughly|i feel like|going to|gonna|i['’]ll|we['’]ll|i['’]d|we['’]d|were i|lately|recently)\b|\?", re.IGNORECASE)
 CONDITION = re.compile(r"\b(?:when|whenever|if|unless|except|only|while|until|till|because|since|after|before|but|as long as|without|instead|although|though|for (?:work|now)|at work|at home|on holiday)\b", re.IGNORECASE)
 # It points at something in the chat, compares, or plays with words, so it may not mean much on its own.
 POINTS = re.compile(
@@ -51,6 +51,12 @@ PLAIN = re.compile(
     r"|(?:my|our) (?:(?:full |first |last |middle )?name(?: is|['’]s) (?-i:[A-Z])|(?:birthday|anniversary|home ?town|mother tongue|blood group|favou?rite (?!part|bit|one|thing|line|section|version)[\w ]{2,25})(?: is|['’]s)\b)"
     rf"|(?-i:[A-Z])\w+ (?:is|are) (?:my|our) (?:\w+ ){{0,2}}?{_PEOPLE}\b)", re.IGNORECASE)
 FOR_A_TIME = re.compile(r"\b(?:this (?P<span>week(?:end)?|month|year)|(?:until|till) (?P<end>[\w :]{2,25})|(?P<soon>tomorrow|next week)|for now|these days|at the moment|currently|temporarily|for the (?:next )?(?:few|time) \w+)\b", re.IGNORECASE)
+
+# Where someone is or what is going on. It can sound as settled as an address, so no reading by an AI makes it a fact.
+NOW = re.compile(
+    r"\b(?:i|we)(?:['’]m|['’]re| am| are) (?:(?:still|just|also|only|both|\w+ly) )*(?:\w+ing\b|(?:in|at|on|off|away|out|down|up|with|near|over|between)\b)"
+    r"|\b(?:is|are|['’]s|['’]re) (?:being|getting|going|coming|staying|visiting|about to|on (?:the|its|his|her|their) way|away|out of)\b"
+    r"|\b(?:is|are|['’]s) (?:still )?(?:in|at|with|on) (?:the|a|an|my|his|her|for)\b|\b(?:i|we) (?:lost|found|broke|left|started|stopped)\b(?!.*\b(?:years ago|when i was|in (?:19|20)\d\d)\b)", re.IGNORECASE)
 
 
 def grade(line: str) -> str:
@@ -73,7 +79,18 @@ def level(line: str, question: str = "") -> str:
         return ""
     if question:  # a straight answer to a straight question
         return "maybe" if UNSURE.search(line) else "could"
-    return "maybe" if UNSURE.search(line) or POINTS.search(line) or FOR_A_TIME.search(line) and not ROUTINE.search(line) else "could"
+    return "maybe" if _now(line) or UNSURE.search(line) or POINTS.search(line) or FOR_A_TIME.search(line) and not ROUTINE.search(line) else "could"
+
+
+def _now(line: str) -> bool:
+    """ "When I'm in Lisbon I drink coffee" is a habit, not where they are."""
+    found = NOW.search(line)
+    return bool(found) and not ROUTINE.search(line) and not re.search(r"\b(?:when|whenever|if|while)\b", line[:found.start() + 1], re.IGNORECASE)
+
+
+def short(line: str) -> bool:
+    """ "I snore." says as much as a longer line. "Thank you." doesn't."""
+    return bool(re.match(r"(?:i|i['’]m|my)\s+[\w'’-]{3,}", line, re.IGNORECASE))
 
 
 def clear_part(line: str) -> str:

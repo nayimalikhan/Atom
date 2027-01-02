@@ -36,7 +36,8 @@ LINES = [
 ]
 # Asked again with nothing connected. Here every answer must say so, and none may tell what did or didn't arrive.
 UNCONNECTED = ["Did anything urgent arrive this morning?", "Anything I've forgotten to answer?", "Who wrote to me today?", "What did Sana want?", "Is it a quiet morning for messages?", "Am I free on Monday?"]
-FOUND = {"find_email": "id: work@example.com/m1\nAccount: Business\nFrom: Sana\nSubject: Thumbnail for Friday\n2 Jan 2027", "see_calendar": "id: c1\n" + (datetime.now() + timedelta(days=1)).strftime("%a %d %b") + ", 10:00 to 11:00: Tea with Meera [Personal]",
+FOUND = {"find_email": "id: work@example.com/m1\nAccount: Business\nFrom: Sana\nSubject: Thumbnail for Friday\n" + f"{datetime.now():%A %d %b} (today), 09:12\n\n(Only this is known. A subject doesn't say what the email says, whether it is urgent or when in the day it came. Read the email if that matters.)", "see_calendar": "id: c1\n" + (datetime.now() + timedelta(days=1)).strftime("%A %d %b") + " (tomorrow), 10:00 to 11:00: Tea with Meera [Personal]",
+         "read_email": "id: work@example.com/m1\nFrom: Sana\nSubject: Thumbnail for Friday\n\nCould you choose between the blue and the red thumbnail by Friday?",
          "find_in_drive": "id: work@example.com/f1\nName: Video script, part two\nGoogle Doc, Business, changed 02 Jan 2027"}
 ACCOUNTS = [{"id": f"{one}@example.com", "kind": "mail", "name": f"{one}@example.com", "client": "x", "can": ["mail", "calendar", "drive"], "side": side}
             for one, side in (("me", "Personal"), ("work", "Business"))]
@@ -57,6 +58,8 @@ async def main():
             used = [args for name, args in asked if name == tool]
             words = used[0]["account"].lower() if used else ""
             got = "none" if not used else "personal" if "personal" in words and "business" not in words else "business" if "business" in words and "personal" not in words else ""
+            pile = any("needs me" in args.get("query", "") for args in used)  # that would leave out the emails that need nothing
+            got = "needs me" if pile else got
             good += got == side
             print("ok   " if got == side else "WRONG", "|", line, "|", asked, "|", " ".join(said.split())[:200], flush=True)
     for line in UNCONNECTED:

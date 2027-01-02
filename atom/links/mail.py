@@ -9,6 +9,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, parsedate_to_datetime
 from urllib.parse import urlencode
 
+from ..lookup import near
 from ..privacy import stays_shut
 from ..tools import BETWEEN, Tool, ToolError, Unsure
 from .google import WHICH, Google
@@ -47,7 +48,8 @@ def _body(part: dict) -> str:
 
 def _when(headers: dict) -> str:
     try:
-        return parsedate_to_datetime(headers["date"]).astimezone().strftime("%a %d %b, %H:%M")
+        at = parsedate_to_datetime(headers["date"]).astimezone()
+        return f"{at:%A %d %b}{near(at.date())}, {at:%H:%M}"
     except (KeyError, ValueError, TypeError):
         return "unknown time"
 

@@ -26,7 +26,7 @@ fixed dates, pets, belongings, routines, projects, the tools they use, plans and
 - corrects: the number of an already known note that this line says is no longer true, or null."""
 CHECK = """You are a careful second reader. For each numbered line that a person, called the owner, said to their assistant, answer with the one word that fits. Reply with JSON only.
 - lasting: it plainly says something about the owner, their people, things, habits or plans that will still be true in a month
-- passing: a mood, or only true now
+- passing: a mood, or only true now, such as where they are or what they are doing at the moment
 - unsure: a guess, a wish, an idea, or something they may do
 - joking: a joke, an exaggeration or make-believe
 - others: what somebody else says or thinks, or about somebody the owner has no tie to
@@ -113,7 +113,7 @@ class Learn:
             line = line.rstrip("?") if asked else line
             if REMOVED in line or line.endswith("?") or NOT_A_FACT.match(line) or len(line) > 400:
                 continue
-            if len(line.split()) >= 3 or sure.PLAIN.match(line) or question and stems(line):
+            if len(line.split()) >= 3 or sure.short(line) or question and stems(line):
                 lines.append((line, bool(asked)))
         return lines[:12]
 
@@ -134,7 +134,9 @@ class Learn:
         levels = {n: "could" if asked else sure.level(line, question) for n, (line, asked) in enumerate(lines, 1)}
         unread = {n: lines[n - 1][0] for n, level in levels.items() if level and not lines[n - 1][1]}
         verdicts = await self._check(context, unread, busy) if unread else {}
-        lasting = {n: unread[n] for n in unread if verdicts.get(n) == "lasting" and levels[n] == "could"}
+        # "My sister lives in Pune, and I might visit her": the first part is clear, so that part can be a fact.
+        clear = {n: part for n in unread if levels[n] == "maybe" and verdicts.get(n) in ("lasting", "unsure") and (part := sure.clear_part(unread[n]))}
+        lasting = {n: unread[n] for n in unread if verdicts.get(n) == "lasting" and levels[n] == "could"} | clear
         meant = await self._meant(lasting, busy) if lasting else {}
         kept = []
         for n, (line, asked) in enumerate(lines, 1):
@@ -143,10 +145,10 @@ class Learn:
                 continue
             grade = "fact" if asked or meant.get(n) == "literal" else "maybe"
             if grade == "maybe" and not PLAINLY.fullmatch(line.rstrip(" .!")) and (
-                    verdict in ("joking", "others", "talk") or verdict == "passing" and not sure.ends(line, message["at"]) or meant.get(n) in ("ironic", "figure of speech")):
+                    verdict in ("joking", "talk") or verdict == "others" and not sure.PLAIN.match(line) or verdict == "passing" and not sure.ends(line, message["at"]) or meant.get(n) == "ironic"):
                 continue
-            if grade == "maybe" and verdict in ("lasting", "unsure") and (clear := sure.clear_part(line)):  # "My sister lives in Pune, and I might visit her"
-                line, grade, notes = clear, "fact", []
+            if grade == "fact" and n in clear:
+                line, notes = clear[n], []
             kept += self._keep(line, notes, message, question, {r["id"]: r for r in known}, grade)
         return kept
 
@@ -188,7 +190,7 @@ class Learn:
         # The owner's own sentence stands whenever the AI's notes add a word or leave one out.
         if (not notes or sure.CONDITION.search(line) or sure.UNSURE.search(line) or not together <= said or not together & heard or heard - together - FILLER
                 or sum(len(DENIES.findall(n)) for n in notes) != len(DENIES.findall(line))):
-            if len(line.split()) < 3 and not sure.PLAIN.match(line):
+            if len(line.split()) < 3 and not sure.short(line):
                 return []
             notes = [_neat(line)]
         wrong = next((f["corrects"] for f in facts if isinstance(f.get("corrects"), int) and f["corrects"] in known), None)

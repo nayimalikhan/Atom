@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
+from ..lookup import near
 from ..tools import BETWEEN, Tool, ToolError
 from .google import WHICH, Google
 
@@ -136,7 +137,7 @@ class Diary:
         events = self.between(begin, datetime.combine(last + timedelta(days=1), datetime.min.time()).astimezone(), args["account"])
         if not events:
             return "Nothing is in the calendar then."
-        rows = [f"id: {e['id']}\n{e['start']:%a %d %b}, {self.line(e)}" for e in events]
+        rows = [f"id: {e['id']}\n{e['start']:%A %d %b}{near(e['start'].date())}, {self.line(e)}" for e in events]
         overlap = [f"Clash: {a['title']} and {b['title']} overlap on {a['start']:%a %d %b}." for a, b in self.clashes(events)]
         return BETWEEN.join(rows + overlap)
 
