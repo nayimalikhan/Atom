@@ -136,7 +136,9 @@
           <p class="note">The two amounts cover Claude and GPT together. Each stays off until it has a key and there is a stop amount.</p>
           <details class="fold" id="claude-fold"><summary><span>Claude</span><small id="claude-state"></small></summary>
             <label><span id="claude-label"></span><input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-            <p class="note">It goes into this Mac’s Keychain.</p></details>
+            <p class="note">It goes into this Mac’s Keychain.</p>
+            <label class="check"><input id="claude-memory" type="checkbox">Claude may read what I remember about you, private notes too, to sort and summarise it</label>
+            <p class="note">Money and passwords are never included. When this is off, every note is sorted on this Mac alone, which works less well.</p></details>
           <details class="fold" id="gpt-fold"><summary><span>GPT</span><small id="gpt-state"></small></summary>
             <label><span id="gpt-label"></span><input id="gpt-key" type="password" autocomplete="off" placeholder="sk-proj-…"></label>
             <p class="note">It goes into this Mac’s Keychain. GPT needs an OpenAI API account with credit. A ChatGPT plan doesn’t include it.</p></details>
@@ -157,6 +159,7 @@
       <h3 id="summary-title">About you</h3>
       <div id="summary" aria-live="polite"></div>
       <p id="summary-note" class="note"></p>
+      <p id="summary-sorted" class="note" hidden></p>
       <section id="traits"></section>
     </section>
   </div>

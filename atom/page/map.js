@@ -188,12 +188,16 @@ function placeTopic() {
 
 // Beside the map: who the owner is, as far as Atom knows.
 function drawSummary() {
-  const { text, at, facts } = map.summary;
+  const { text, at, facts, by, writing, sorted: done } = map.summary;
   $("summary-title").textContent = state.name ? `About ${state.name}` : "About you";
   $("summary").replaceChildren(...(text ? [el("p", text)] : []));
   $("summary-note").textContent = !facts ? "I don’t know you yet. Tell me about your people, your work and what you like, and this grows with every chat."
-    : text ? `From what you told me. Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
+    : writing ? "I’m writing this again with what’s new…"
+    : text ? `${by ? "Written with Claude’s help, from what you told me." : "From what you told me."} Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
     : "I know too little for a summary yet. What I remember is on the map.";
+  const line = $("summary-sorted");
+  line.hidden = !done;
+  if (done) line.replaceChildren(done.facts > done.notes ? `I sorted ${done.notes} of your notes into ${done.facts} separate things. ` : `I reworded ${done.notes === 1 ? "one of your notes" : `${done.notes} of your notes`}. `, act("Undo", "small", () => edit({ what: "undo-sorting" })));
 }
 
 // How the owner chooses: first what they said is right, then Atom's guesses with the choices behind them.
@@ -277,7 +281,7 @@ async function lookAtMap() {
   drawSummary();
   if (!$("traits").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTraits();
   if (!$("topic").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTopic();
-  if (map.waiting && tries++ < 40) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
+  if ((map.waiting || map.summary.writing) && tries++ < 40) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
 }
 
 function openMap() { chosen = tries = 0; $("topic").hidden = true; $("map").replaceChildren(); return lookAtMap(); }

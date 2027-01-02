@@ -11,10 +11,11 @@ import re
 from .brains import START_AGAIN, BrainError
 from .memory import Memory, stems
 from .portrait import OVER, to_you
+from .privacy import AILMENTS
 from .tools import ToolError
 
 KINDS = {"person": "People", "project": "Projects", "work": "Work", "channel": "Channels", "app": "Apps and tools", "place": "Places",
-         "like": "Preferences", "health": "Health", "date": "Dates", "topic": "Topics"}
+         "like": "Preferences", "skill": "Strengths", "health": "Health", "date": "Dates", "topic": "Topics"}
 OWNER = {"i", "me", "my", "mine", "myself", "owner", "the owner", "user"}
 SYSTEM = f"""You file one note about a person called the owner. "I" and "my" in a note mean the owner.
 Reply with JSON only, in this shape:
@@ -23,6 +24,7 @@ Reply with JSON only, in this shape:
 from the note. Include every person, app and tool it names. Never the owner. Use a known name if it is the same thing.
 - kind: one of {", ".join(KINDS)}.
 - like: anything the owner likes, dislikes, prefers or usually does, such as window seats. For how or when they do something, the name says it whole: "I work at night" is "work at night", never only "night".
+- skill: what the owner is good at, said whole: "I am good at chess" is "good at chess". Also give the thing itself, here "chess", as like.
 - place: only somewhere one can go, such as a city, a country or an office. A time, such as night or Sunday, is never a place.
 - ties: how two things in this note belong together, such as ["Meera", "designs", "Blue Kite"]. Leave it empty if the note doesn't say. Every name in a tie is also in things.
 - same_as: the number of an older note that says the same thing, or null."""
@@ -71,7 +73,7 @@ BARE = frozenset(["app", "apps", "application", "tool", "website", "site", "chan
 
 # A word on its own that says nothing about the owner.
 EMPTY = frozenset(["work", "working", "works", "live", "lives", "like", "likes", "love", "use", "uses", "go", "best", "thing", "things", "time", "times", "way", "day", "days", "life", "lot", "something", "want", "edit", "listen", "prefer", "think", "start", "stop", "make", "people", "owner"])
-AILING = re.compile(r"(?i)allerg|intoleran|asthma|diabet|\bpain(?:s|ful)?\b|aches?\b|migraine|medic|doctor|dentist|clinic|hospital|therap|illness|\bill\b|\bsick\b|injur|surger|operation|vitamin|insulin|blood|pressure|cholesterol|heart|\bback\b|knee|sleep"
+AILING = re.compile(rf"(?i){AILMENTS}|" r"allerg|intoleran|asthma|diabet|\bpain(?:s|ful)?\b|aches?\b|migraine|medic|doctor|dentist|clinic|hospital|therap|illness|\bill\b|\bsick\b|injur|surger|operation|vitamin|insulin|blood|pressure|cholesterol|heart|\bback\b|knee|sleep"
                     r"|insomnia|anxi|depress|stress|diet|vegan|vegetarian|gluten|lactose|weight|health|fever|symptom|disease|disorder|\bcan(?:'t|not| not) (?:eat|have|drink|tolerate)\b|glasses|hearing|pregnan")
 
 
@@ -199,6 +201,7 @@ class Map:
         for table in ("about", "ties", "mapped"):
             self.db.execute(f"DELETE FROM {table} WHERE memory NOT IN ({now})")
         self.db.execute("DELETE FROM things WHERE id NOT IN (SELECT thing FROM about)")
+        self.db.execute("DELETE FROM ties WHERE one NOT IN (SELECT id FROM things) OR two NOT IN (SELECT id FROM things)")
 
     def things(self) -> list[dict]:
         self.tidy_up()
@@ -323,6 +326,17 @@ class Map:
         twin = next((r for r in like if r["id"] == said.get("same_as")), None)
         if twin and note["kind"] == "fact" and twin["private"] == note["private"]:
             self._merge(note, twin)
+
+    def tie(self, note: int, one: str, word: str, two: str) -> None:
+        """How things from two notes belong together, such as two halves of one answer. It goes when either of them goes."""
+        a, b = (next((t["id"] for t in self._rows("SELECT id FROM things WHERE name=?", _plain(end))), 0) for end in (one, two))
+        if a and b and a != b and len(word) <= 30 and not self._rows("SELECT 1 FROM ties WHERE one=? AND two=? OR one=? AND two=?", a, b, b, a):
+            self.db.execute("INSERT INTO ties VALUES (?,?,?,?)", (note, a, _plain(word), b))
+
+    def again(self, note: int) -> None:
+        """Its words have changed, so it is filed anew."""
+        for table in ("about", "ties", "mapped"):
+            self.db.execute(f"DELETE FROM {table} WHERE memory=?", (note,))
 
     def _merge(self, new: dict, old: dict) -> None:
         """Two notes that say the same become one. The fuller one stays, and the other is kept as its older version."""

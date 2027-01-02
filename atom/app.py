@@ -139,6 +139,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
             "local": found[1] if (found := await atom.local.find()) else "",
             "local_asleep": not found and atom.local.STARTER.exists(),
             "memories": [{**m, **sure.get(m["id"], {}), **pages.get(m["id"], {})} for m in atom.memory.all()], "items": atom.memory.items(),
+            "memory_claude": settings["memory"]["claude"],
             "links": {} if request.scope.get("tablet") else links.state(),
             "speech": {"ready": ears.ready, "size_mb": ears.size_mb},
             "spending": {"month": atom.spending.month_total(), "warning": atom.spending.warning(),
@@ -156,11 +157,13 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def whole_map(request: Request):
         """Looking at the map is also a reason to finish it."""
-        if atom.map.waiting() and not store.stopped and not atom.jobs:
+        if (atom.map.waiting() or atom.mind.waiting() or atom.mind.due()) and not store.stopped and not atom.jobs:
             filing = asyncio.create_task(atom.sort_memories())
             greeting.add(filing)
             filing.add_done_callback(greeting.discard)
-        return JSONResponse({**atom.map.look(), "summary": atom.portrait.look(), "traits": atom.traits.look(), "maybes": [{k: m[k] for k in ("id", "text", "at")} for m in atom.memory.sure.maybes()[:20]]})
+        seen = atom.map.look()
+        seen["waiting"] = max(seen["waiting"], len(atom.mind.waiting()))
+        return JSONResponse({**seen, "summary": {**atom.portrait.look(), "writing": not seen["waiting"] and atom.mind.due(), "sorted": atom.mind.sorted_last()}, "traits": atom.traits.look(), "maybes": [{k: m[k] for k in ("id", "text", "at")} for m in atom.memory.sure.maybes()[:20]]})
 
     async def earlier(request: Request):
         before = request.query_params.get("before", "")
@@ -264,7 +267,7 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
 
     async def save_settings(request: Request):
         data = await body(request)
-        changes = {k: data[k] for k in ("name", "monthly_usd") if k in data}
+        changes = {k: data[k] for k in ("name", "monthly_usd", "memory") if k in data}
         if "limits" in data:
             raise Refused("Atom was updated and now counts in dollars. Reload this window first.")
         try:
@@ -338,6 +341,9 @@ def build_app(atom: Coordinator, token: str, port: int = PORT, ears: Ears | None
                 atom.traits.add(text)
             else:
                 raise Refused("Atom doesn't know that change.")
+            return JSONResponse({"ok": True})
+        if what == "undo-sorting":
+            atom.mind.undo()
             return JSONResponse({"ok": True})
         if type(number) is not int:
             raise Refused("Atom couldn't read that.")

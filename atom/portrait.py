@@ -1,8 +1,8 @@
 """A short summary of the owner, for the Memory screen: one flowing text about everything Atom knows of them.
 
-Code writes it from the notes each time it is looked at, so nothing is kept that was forgotten and no AI can add to it. It
-turns each note to the owner, "I love" into "You love", gives it a theme that the note itself bears out, and joins what
-belongs together. The AI on this Mac wrote it once, but its text was never both true and flowing.
+Claude writes it (mind.py), and code checks it. Where Claude can't help, or for notes it may not read, code writes from the notes each
+time they are looked at. It turns each note to the owner, "I love" into "You love", gives it a theme that the note itself bears out, and joins what
+belongs together. That is true but reads like a list, so it is only the spare.
 """
 
 import re
@@ -195,6 +195,8 @@ def compose(lines: list[str], parts: list[str]) -> list[tuple[list[int], str]]:
 
 
 class Portrait:
+    mind = None  # what Claude wrote, once attached
+
     def __init__(self, store, memory: Memory, settings):
         self.memory, self.settings = memory, settings
         memory.portrait = self
@@ -212,7 +214,7 @@ class Portrait:
 
     def _lines(self, facts: list[dict]) -> dict[int, str]:
         """What is true now, by note, oldest first. Nothing for a note that is over."""
-        notes = sorted(facts, key=lambda m: m["id"])
+        notes = sorted(facts, key=lambda m: (m["at"], m["id"]))
         said = settle([to_you(m["text"], self.settings["name"]) for m in notes])
         return {m["id"]: line for m, line in zip(notes, said, strict=True) if line}
 
@@ -224,7 +226,11 @@ class Portrait:
 
     def look(self) -> dict:
         facts = self._facts()
-        return {"text": self._write(list(self._told(facts[:120]).values())), "at": max((m["at"] for m in facts), default=0), "facts": len(facts)}  # the newest count if there are very many
+        told, at, text = self._told(facts[:120]), max((m["at"] for m in facts), default=0), ""  # the newest count if there are very many
+        if self.mind and (written := self.mind.text()):
+            sentences, covered, at = written
+            text, told = " ".join(sentences), {n: line for n, line in told.items() if n not in covered}
+        return {"text": f"{text} {self._write(list(told.values()))}".strip(), "at": at, "facts": len(facts), "by": "claude" if text else ""}
 
     @staticmethod
     def _write(lines: list[str]) -> str:

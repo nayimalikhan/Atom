@@ -17,6 +17,7 @@ from .learn import Learn
 from .lookback import LookBack
 from .map import Map
 from .memory import Memory, memory_tools
+from .mind import Mind
 from .night import Night, wanted
 from .notice import Notice
 from .pages import Pages
@@ -192,6 +193,7 @@ class Coordinator:
         self.learn.notice = Notice(store, self.gate, self.local, self.promises, self.decisions)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
         self.gpt = GPTBrain(settings, self.spending, keys, gpt_url)
+        self.mind = Mind(store, self.memory, self.map, self.portrait, self.local, self.claude, settings)
         self.talk: discuss.Discussion | None = None  # the discussion that is running, so the owner can step in
         self.before_talk: dict | None = None  # a discussion that waits for the owner's answer to a question or two
         self.jobs: set[asyncio.Task] = set()
@@ -212,10 +214,11 @@ class Coordinator:
             await asyncio.wait(set(self.jobs))
 
     async def sort_memories(self) -> None:
-        """Puts new notes on the map, then reads new choices. The owner always goes first."""
+        """Understands new notes, puts them on the map, then reads new choices. The owner always goes first."""
         def busy():
             return bool(self.jobs) or self.store.stopped
         self.learn.sure.tidy_up()
+        await self.mind.catch_up(busy)
         await self.map.catch_up(busy)
         await self.traits.catch_up(busy)
 
