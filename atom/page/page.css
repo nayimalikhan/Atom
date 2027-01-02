@@ -182,3 +182,6 @@ body.plain { flex-direction: column; background: var(--back); align-items: cente
 #email-said { border: 0; } #email-said > p { margin: 0; } .need.why { flex-wrap: wrap; } .need.why > p { flex-basis: 100%; }
 .ask-mail { margin-top: 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); } .ask-mail > p { margin: 0 0 10px; } .ask-mail .row { flex-wrap: wrap; margin-top: 10px; }
 .ask-mail > p small { display: block; margin-top: 4px; font-size: 13px; color: var(--soft); } #email-rest > :not(summary) { margin-left: 16px; }
+/* The Mac draws its own small menus and ignores their height, so these are drawn here. */
+:root select { -webkit-appearance: none; appearance: none; padding-right: 34px; background-repeat: no-repeat; background-size: 6px 6px; background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); }
