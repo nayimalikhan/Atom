@@ -11,6 +11,8 @@ A personal AI assistant that runs on your own Mac. You give it an objective. It 
 - **Memory is a map.** The AI on your Mac sorts what you tell it into people, projects and other topics around you, and links what belongs together. Every topic and link comes from a note you can read, correct or delete.
 - **It keeps only what it is sure of.** The AI on your Mac reads each line three ways: what it says, whether it lasts, and whether it is meant literally. Only if all agree, and code finds no doubt in the wording, does it become a memory, with its conditions ("when mine is in repair"). Anything less clear is a maybe: faint on the map, never used in an answer, and gone after 60 days. It becomes a memory when you say it again on another day, or say yes. Jokes, moods and other people's words are left out, and "until Friday" ends on Friday. The AI is never asked how confident it is.
 - **It keeps your place.** Ask "Where was I?", or "Where was I with the garden plan?". Code answers from Atom's own record: where you left off, what is undecided and what is open. The AI on the Mac only adds a small next step.
+- **It picks up the thread.** Half an hour after a real discussion ends, the AI on your Mac makes a page of it: the problem, the options, what you ruled out and why, the limits and what is still open. Every entry is a line that was really said. When you come back to it, Atom says in two sentences where it stopped. If your message already settles it, Atom just carries on. "Forget the talk about the garden plan" drops the page.
+- **It looks back over the day.** In the evening, once you've gone quiet and the charger is in, the AI on your Mac compares what you said that day with what stood before. If two things can't both hold, the question of the day asks which one counts. It looks at consequences, never at motives, and leaves out health, family and money.
 - **It keeps your promises.** Say "I'll send the files tomorrow" in passing and it goes on your list. Atom asks about it once, in time.
 - **It keeps a decision diary.** What you decided and why, and three weeks later how it turned out. It also asks what would change your mind, and brings the decision up again once you say that has happened. It reminds you of that when you face something similar.
 - **It learns how you like work done.** Ask for the same change, such as "shorter", in two pieces of work on different days, and Atom asks whether to do it from now on. The AI on the Mac also sees one version you turned down and one you liked from similar work.
@@ -121,6 +123,8 @@ uv run ruff check .
 | `atom/learn.py`, `atom/sure.py` | Learning from what you say, and how sure Atom is |
 | `atom/map.py` | How memories belong together |
 | `atom/recall.py` | "Where was I?" |
+| `atom/pages.py` | Pages for discussions, and picking up the thread |
+| `atom/lookback.py` | The daily look back |
 | `atom/notice.py`, `atom/promises.py`, `atom/decisions.py` | Promises and decisions made in passing |
 | `atom/ways.py` | How you like work done, and a pattern now and then |
 | `atom/traits.py` | How you choose, as guesses with the choices behind them |

@@ -68,7 +68,8 @@ class Watch:
             return
         for name, minutes, job in (("reminders", 0, self.reminders), ("n8n", 5, self.look_at_flows),
                                    ("security", 10, self.look_at_security), ("mail", 10, self.look_at_mail), ("evening", 0, self.evening),
-                                   ("backup", 30, self.back_up), ("learn", 0, self.keep_what_was_said), ("map", 1, self.file_memories), ("sort", 1, self.sort_mail)):
+                                   ("backup", 30, self.back_up), ("learn", 0, self.keep_what_was_said), ("map", 1, self.file_memories), ("sort", 1, self.sort_mail),
+                                   ("look back", 5, self.look_back)):
             now = self.now().timestamp()
             if now - self._last.get(name, 0) < minutes * 60:
                 continue
@@ -145,6 +146,12 @@ class Watch:
         """New notes go on the map soon after a chat, while the AI on this Mac is still loaded. It is never woken just for this."""
         if time.time() - self.atom.local.used < 300 and not self.atom.jobs:
             await self.atom.sort_memories()
+
+    async def look_back(self) -> None:
+        """Once a talk is over. This may wake the AI on this Mac, so only on the charger and with memory to spare."""
+        night = self.atom.night
+        if not self.atom.jobs and not night.doing() and await asyncio.to_thread(night.power) and not await asyncio.to_thread(night.squeezed):
+            await self.atom.look_back()
 
     async def look_at_mail(self) -> None:
         """Code only. New email never interrupts the owner."""

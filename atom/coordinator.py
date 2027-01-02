@@ -14,10 +14,12 @@ from .brains import START_AGAIN, BrainError, Call, ClaudeBrain, GPTBrain, LocalB
 from .decisions import Decisions
 from .gate import Gate, Result
 from .learn import Learn
+from .lookback import LookBack
 from .map import Map
 from .memory import Memory, memory_tools
 from .night import Night, wanted
 from .notice import Notice
+from .pages import Pages
 from .portrait import Portrait
 from .privacy import HIDDEN, REMOVED, hide_secrets, looks_private
 from .promises import Promises
@@ -181,8 +183,10 @@ class Coordinator:
         self.decisions = self.memory.diary = Decisions(self.memory)
         self.traits = traits.Traits(store, self.decisions, self.gate, self.local)
         self.ways = Ways(store, self.memory, self.gate)
-        self.questions = Questions(store, self.memory, self.decisions, settings, self.traits, self.ways)
-        self.recall = Recall(store, self.memory, self.decisions, self.local)
+        self.pages = Pages(store, self.local)
+        self.lookback = LookBack(store, self.memory, self.decisions, self.pages, self.local)
+        self.questions = Questions(store, self.memory, self.decisions, settings, self.traits, self.ways, self.lookback)
+        self.recall = Recall(store, self.memory, self.decisions, self.local, pages=self.pages)
         self.learn = Learn(store, self.memory, self.gate, self.local)
         self.learn.notice = Notice(store, self.gate, self.local, self.promises, self.decisions)
         self.claude = ClaudeBrain(settings, self.spending, keys, claude_url)
@@ -214,6 +218,13 @@ class Coordinator:
         await self.map.catch_up(busy)
         await self.portrait.catch_up(busy)
         await self.traits.catch_up(busy)
+
+    async def look_back(self) -> None:
+        """Pages for the talks that have gone quiet, and once a day a look over all of them. Silent, free and on this Mac."""
+        def busy():
+            return bool(self.jobs) or self.store.stopped
+        await self.pages.catch_up(busy)
+        await self.lookback.catch_up(busy)
 
     def stop(self) -> None:
         self.store.set_stopped(True)
@@ -320,7 +331,7 @@ class Coordinator:
             async for event in self._discuss(run, began, ack_ms, before):
                 yield event
             return
-        if answer := self.promises.reply(text, message_id) or self._just_did(text) or self._abilities(text) or self.night.answer(text):
+        if answer := self.promises.reply(text, message_id) or self._just_did(text) or self._abilities(text) or self.night.answer(text) or self.pages.forget(text):
             yield {"type": "text", "text": answer}
             self.store.set_task(task, "done")
             self.store.add_message("atom", answer, private or looks_private(answer), "atom", task)
@@ -373,8 +384,14 @@ class Coordinator:
             brains.insert(len(brains) if big else 0, self.local)
         if big and not cloud_allowed and choice != "local" and message_id and ready:
             yield self._ask_to_share(run, BOTH if together and len(ready) == 2 else ready[0], [{"from": "Your message", "text": text}], "to have it answer this instead of the AI on your Mac")
-        status, first_ms = "interrupted", None
+        status, first_ms, opener = "interrupted", None, ""
         try:
+            if message_id and not (given or run.recheck or SMALL_JOB.match(text.strip()) or text.startswith("Please carry on with this unfinished task")):
+                run.page = await self.pages.pick_up({"id": message_id, "text": text, "private": private})
+                if run.page and run.page["opener"]:
+                    run.private = run.private or bool(run.page["page"]["private"])
+                    opener = run.page["opener"] + "\n\n"
+                    yield {"type": "text", "text": opener}
             while brains:
                 brain = brains.pop(0)
                 try:
@@ -382,6 +399,8 @@ class Coordinator:
                         if event["type"] == "text" and first_ms is None:
                             first_ms = int((time.monotonic() - began) * 1000)
                         yield event
+                        if event["type"] == "redo" and opener:  # the answer starts again, where the last talk stopped stays
+                            yield {"type": "text", "text": opener}
                     status = "waiting" if self._still_waiting(task) else "done"
                     break
                 except (BrainError, LimitReached) as e:
@@ -402,7 +421,7 @@ class Coordinator:
             self.store.set_task(task, status)
             if run.model:
                 self.store.log("answer", status, {"name": run.model})
-            if said := run.said.strip():
+            if said := (opener + run.said).strip():
                 self.store.add_message("atom", hide_secrets(said), run.private, f"{run.brain}+{run.checked}" if run.checked else run.brain, task, ack_ms, first_ms,
                                        _record(run.did))
             if run.note:
@@ -724,6 +743,8 @@ class Coordinator:
         if earlier := not run.research and self.decisions.near(run.text, brain.cloud):
             history[-1]["content"] += ("\n\n(The owner decided this before. If it is about the same kind of choice, remind them of it in one short sentence, with how it turned out if "
                                        "that is given, and say so if what they gave as worth another look fits now. Never guess how it turned out. Otherwise leave it out. Don't mention this note. " + " ".join(f"[{e}]" for e in earlier) + ")")
+        if run.page and not run.research:
+            history[-1]["content"] += self.pages.beside(run.page, brain.cloud)
         if not run.research:
             history[-1]["content"] += self.traits.beside(run.text, brain.cloud)
             if not brain.cloud and not run.call and THINKING.search(run.text):
@@ -1105,6 +1126,7 @@ class _Run:
         self.brain, self.model = None, None
         self.call = False  # is the answer heard rather than read?
         self.named = ""  # the paid AI the owner asked for by name
+        self.page: dict | None = None  # the earlier talk this message goes on with
         self.recheck = ""  # earlier work the owner wants the other AI to look at
         self.research = False  # may it search the web?
         self.looked, self.checked, self.open = False, "", ""  # has the other AI been asked, who it was, and what is for the owner to settle

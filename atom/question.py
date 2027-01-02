@@ -1,9 +1,9 @@
 """One good question a day, on the home screen. It fills in what Atom doesn't know yet, and never interrupts.
 
-Code picks it, in this order: how an earlier decision turned out, why the owner decided something and what would change
-their mind, a pattern
-(once a week at most) or a liking in how work is done, whether something Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what
-Atom knows. A question that was answered or skipped doesn't come back.
+Code picks it, in this order: two things the owner said that can't both hold, how an earlier decision turned out, why the
+owner decided something and what would change their mind, a pattern (once a week at most) or a liking in how work is done,
+whether something Atom isn't sure of is so, whether a guess about how they choose is right, then a gap in what Atom knows.
+A question that was answered or skipped doesn't come back.
 """
 
 import json
@@ -50,8 +50,8 @@ ABOUT = {
 
 
 class Questions:
-    def __init__(self, store, memory: Memory, diary: Decisions, settings, traits=None, ways=None):
-        self.store, self.memory, self.diary, self.settings, self.traits, self.ways = store, memory, diary, settings, traits, ways
+    def __init__(self, store, memory: Memory, diary: Decisions, settings, traits=None, ways=None, lookback=None):
+        self.store, self.memory, self.diary, self.settings, self.traits, self.ways, self.lookback = store, memory, diary, settings, traits, ways, lookback
 
     def _past(self) -> list[str]:
         return json.loads(self.store.note("questions-past") or "[]")
@@ -83,6 +83,8 @@ class Questions:
         if now["kind"] in ("why", "outcome", "flip"):
             entry = next((d for d in self.diary.all() if d["id"] == now["memory"]), None)
             return bool(entry and not entry[now["kind"]])
+        if now["kind"] == "clash":
+            return self.lookback.stands(now["clash"])
         if now["kind"] == "way":
             return any(p["kind"] == now["way"] for p in self.ways.proposals())
         if now["kind"] == "pattern":
@@ -99,6 +101,8 @@ class Questions:
         return any(re.search(BANK[key][2], m["text"], re.IGNORECASE) for m in self.memory.all())
 
     def _pick(self, day: str) -> dict | None:
+        if self.lookback and (clash := self.lookback.to_ask()):
+            return clash
         if entry := self.diary.due():
             at = datetime.fromtimestamp(entry["at"])
             return {"key": f"outcome-{entry['id']}", "kind": "outcome", "memory": entry["id"],
@@ -135,6 +139,8 @@ class Questions:
     def _set_aside(self, now: dict) -> None:
         if now["kind"] in ("why", "outcome"):
             self.diary.not_now(now["memory"])
+        elif now["kind"] == "clash":
+            self.lookback.settled(now["clash"], "")
         else:
             self._done(now["key"])
 
@@ -174,6 +180,10 @@ class Questions:
             self.store.log("remember", "done", {})
             self._done(now["key"])
             told = "Good to know. If you tell me that has happened, I’ll bring this decision up again." if not NOTHING.fullmatch(text) else "Then it’s settled, and I won’t ask again."
+        elif now["kind"] == "clash":
+            self.lookback.settled(now["clash"], text)
+            self.store.log("remember", "done", {})
+            told = "Thank you. I’ll go by that."
         elif now["kind"] == "trait":
             told = self.traits.answered(now["trait"], text)
             self._done(now["key"])

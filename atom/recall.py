@@ -47,8 +47,8 @@ def _ago(at: float, now: float) -> str:
 
 
 class Recall:
-    def __init__(self, store, memory: Memory, diary: decisions.Decisions, local, now=time.time):
-        self.store, self.memory, self.diary, self.local, self.now = store, memory, diary, local, now
+    def __init__(self, store, memory: Memory, diary: decisions.Decisions, local, now=time.time, pages=None):
+        self.store, self.memory, self.diary, self.local, self.now, self.pages = store, memory, diary, local, now, pages
 
     def asked(self, text: str) -> str | None:
         """None if this is something else. Otherwise what it is about, or "" for whatever was last."""
@@ -100,8 +100,10 @@ class Recall:
             items = [i for i in items if promises.waiting(i) or i["due"] and i["due"] < self.now() + 2 * 86_400 or len(stems(i["text"]) & said) > 1][:4]
             decided, known = [d for d in self.diary.all() if own and d["at"] >= own[0]["at"]][:2], []
         found = {"topic": shown, "own": own, "reply": reply, "items": items[:5], "decided": decided, "known": known, "doubts": self._doubts(own, decided, topic),
-                 "also": self._also(own) if not about else [], "unfinished": self.store.unfinished_tasks() if not about else [], "helped": False}
-        found["private"] = any(m["private"] for m in [*own, *([reply] if reply else []), *found["items"], *decided, *known])
+                 "also": self._also(own) if not about else [], "unfinished": self.store.unfinished_tasks() if not about else [], "helped": False, "ruled": []}
+        if page := self.pages and topic and self.pages.about(topic):
+            found["ruled"] = page["body"].get("ruled out", [])[-3:]
+        found["private"] = any(m["private"] for m in [*own, *([reply] if reply else []), *found["items"], *decided, *known]) or bool(found["ruled"] and page["private"])
         return found
 
     def _doubts(self, own: list[dict], decided: list[dict], topic: str) -> list[str]:
@@ -150,6 +152,7 @@ class Recall:
             return
         blocks = [self._block("Still undecided", [f"“{_quote(line)}”" for line in open_]),
                   self._block("Decided", [re.sub(r"^.*?: ", "", self.diary.line(d)) for d in found["decided"]]),
+                  self._block("Ruled out", [f"“{_quote(e['line'])}”" for e in found["ruled"]]),
                   self._block("On your list", [i["text"] + (f", {told(i['due'])}" if i["due"] else "") for i in found["items"]]),
                   self._block("Unfinished", [_quote(t["goal"], 120) for t in found["unfinished"][:2]]),
                   f"**Next small step:** {step}" if step else "",
