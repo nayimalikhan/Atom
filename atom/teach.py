@@ -231,12 +231,11 @@ class Teach:
             name, n = self._name(key, live), len(group)
             card = {"key": key, "name": name, "again": bool(rules.get(key)), "count": n}
             if group[0]["pile"] == "shut":
-                out.append(card | {"shut": True, "keep": [], "text": f"{name}: {plural(n)} in the last 7 days. I never open these. Shall I fold them into one line with a count?"})
+                out.append(card | {"shut": True, "keep": [], "text": f"{name}: {plural(n)} in 7 days. I never open these. Fold them into one line?"})
                 continue
             tried = {"choice": "aside", "stopped": 0}
             keep = [m for m in group if place(m, tried, lessons)[0] != "aside"]
-            text = f"{name}: {plural(n)} in the last 7 days. I’d set aside {'all of them' if not keep else n - len(keep)}"
-            text += f", and still show you {len(keep)} that may need you." if keep else ", and still show you any that need you."
+            text = f"{name}: {plural(n)} in 7 days. " + (f"Set {n - len(keep)} aside, and keep showing the {len(keep)} that may need you?" if keep else "Set them aside, unless one needs you?")
             out.append(card | {"shut": False, "keep": [self._line(m) for m in keep[:5]],
                                "text": ("I got one of these wrong, so I stopped. Shall I try again? " if card["again"] else "") + text})
         sample = [m for m in live if m["id"] in kept["sample"] and m["pile"] == "aside"]

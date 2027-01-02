@@ -86,7 +86,7 @@ def test_a_card_shows_what_a_yes_would_do_and_nothing_hides_without_one(links, w
     seen = read(links)
     assert names(seen["needs"]) == ["SwiftCrate"] and seen["needs"][0]["why"] == "Something failed"
     card = seen["cards"][0]
-    assert card["name"] == "SwiftCrate updates" and "I’d set aside 5, and still show you 1" in card["text"] and len(card["keep"]) == 1
+    assert card["name"] == "SwiftCrate updates" and "Set 5 aside, and keep showing the 1" in card["text"] and len(card["keep"]) == 1
     receipt = rule(links)
     after = links.inbox.piles()
     assert "stay out of your way, unless something failed" in receipt["text"] and not any(c["key"] == KEY for c in after["cards"])
