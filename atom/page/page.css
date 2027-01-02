@@ -35,14 +35,14 @@ header { flex: none; display: flex; align-items: center; padding: 14px 24px 6px 
 #stop { white-space: nowrap; color: var(--alert); font-size: 14px; margin-left: 4px; } #stop:hover { background: color-mix(in srgb, var(--alert) 10%, transparent); }
 #banner { margin: 4px 36px 8px; padding: 10px 16px; border-radius: 12px; font-size: 14px; background: color-mix(in srgb, var(--alert) 12%, var(--back)); color: var(--alert); }
 main { flex: 1; overflow-y: auto; padding: 10px 36px 32px; } main > * { max-width: 760px; margin-inline: auto; } main > section { margin-bottom: 32px; }
-#home h3 { font-size: 15px; margin: 0 0 12px; display: flex; justify-content: space-between; } #home h3 small { font-weight: 400; color: var(--soft); font-size: 14px; }
+#home h3, #mail h3 { font-size: 15px; margin: 0 0 12px; display: flex; justify-content: space-between; } #home h3 small { font-weight: 400; color: var(--soft); font-size: 14px; }
 
 .needs { background: var(--raised); border-radius: 20px; box-shadow: var(--shadow); padding: 4px 20px; }
 .need { display: flex; align-items: center; gap: 12px; padding: 14px 0; overflow-wrap: anywhere; } .need + *, .needs .card + * { border-top: 1px solid var(--line); }
 .need p, .job p { margin: 0; flex: 1; } .need p { font-weight: 500; } .need small, .job small { display: block; font-weight: 400; font-size: 14px; color: var(--soft); white-space: pre-line; }
 .need button { flex: none; min-height: 38px; }
 .side-name { margin: 0; padding: 14px 0 2px; font-size: 13px; font-weight: 600; color: var(--accent); } .side-name + .need { border-top: 0; }
-#email details { margin-top: 10px; } #email summary { cursor: pointer; min-height: 36px; line-height: 36px; font-size: 14px; color: var(--soft); } #email .needs > .note { padding: 14px 0; margin: 0; } #email-note { margin: 10px 0 0; } .need .button { min-height: 38px; color: inherit; flex: none; }
+#mail details { margin-top: 10px; } #mail summary, #watching summary { cursor: pointer; min-height: 36px; line-height: 36px; font-size: 14px; color: var(--soft); } #mail .needs > .note { padding: 14px 0; margin: 0; } #email-note { margin: 10px 0 0; } .need .button { min-height: 38px; color: inherit; flex: none; }
 .needs .card { box-shadow: none; border-radius: 0; padding: 16px 0 20px; margin: 0; animation: none; }
 
 #times { list-style: none; margin: 0; padding: 0; }
@@ -182,9 +182,11 @@ body.plain { flex-direction: column; background: var(--back); align-items: cente
 .night-part { margin-bottom: 28px; } .night-part .about { align-items: center; } .night-part .message { margin: 8px 0 0; animation: none; } .night-part form { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; } .night-part textarea, .night-edit textarea { flex: 1; display: block; width: 100%; border: 0; border-radius: 12px; background: var(--field); padding: 10px 14px; resize: none; field-sizing: content; color: var(--ink); font-size: 15px; }
 .night-edit { padding: 14px 0; border-top: 1px solid var(--line); } .night-edit > div { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } .night-edit input, .night-edit select { margin: 0; min-height: 40px; font-size: 15px; } .night-edit input { flex: 1; width: auto; font-weight: 500; } .night-edit select { width: auto; flex: none; } .night-edit .icon { flex: none; width: 34px; } .night-edit .up svg { transform: rotate(90deg); } #night-text > .row { position: sticky; bottom: -28px; background: var(--raised); padding: 12px 0; }
 @media (max-width: 560px) { .night-edit > div { flex-wrap: wrap; } .trio { grid-template-columns: 1fr 1fr; } .trio label:last-child { grid-column: 1 / 3; } }
-#email-said { border: 0; } #email-said > p { margin: 0; } .need.why { flex-wrap: wrap; } .need.why > p { flex-basis: 100%; }
+#email-said { border: 0; } #mail > #email-said + * { border-top: 0; } #email-said > p { margin: 0; } .need.why { flex-wrap: wrap; } .need.why > p { flex-basis: 100%; }
 .ask-mail { margin-top: 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); } .ask-mail > p { margin: 0 0 10px; } .ask-mail .row { flex-wrap: wrap; margin-top: 10px; }
-.ask-mail > p small { display: block; margin-top: 4px; font-size: 13px; color: var(--soft); } #email-rest > :not(summary) { margin-left: 16px; }
+.ask-mail > p small { display: block; margin-top: 4px; font-size: 13px; color: var(--soft); } 
 /* The Mac draws its own small menus and ignores their height, so these are drawn here. */
 :root select { -webkit-appearance: none; appearance: none; padding-right: 34px; background-repeat: no-repeat; background-size: 6px 6px; background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); }
+#home h3[hidden] { display: none; } #email-line { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 64px; padding: 14px 20px; text-align: left; color: var(--ink); font-size: 16px; font-weight: 500; } #email-line small { display: block; font-weight: 400; font-size: 14px; color: var(--soft); } #email-line svg { flex: none; color: var(--soft); }
+#mail-now { color: var(--soft); margin: 2px 0 0; } #email-said { margin-bottom: 20px; }

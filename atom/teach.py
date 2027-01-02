@@ -162,7 +162,7 @@ class Teach:
             return f"Off your list. {seen}, so I’ll trust that less in {name} like this one. It doesn’t count against the sender."
         if Lessons(self.feedback.all()).doubted(m["key"]) > 1:
             return f"Off your list. I’ll soon ask whether to set {name} aside. I won’t hide any without your yes."
-        return f"Off your list. {name[:1].upper()}{name[1:]} like this one now come last, under “not sure”. I won’t hide any without your yes."
+        return f"Off your list. {name[:1].upper()}{name[1:]} like this one now come last, under “Does this need you?”. I won’t hide any without your yes."
 
     def undo(self, one: int) -> dict:
         row = self.feedback.undo(one)

@@ -72,7 +72,7 @@ To remove it, run `uv tool uninstall atom-assistant`. Your files stay in `~/Atom
 - **Drive.** Google's reading permission covers all of Drive. Atom looks only in the folders you add by link in Settings, and there it leaves files about money, passwords or identity papers closed. It reads Docs, Sheets, Slides and plain text.
 - **n8n.** Make an API key with only `workflow:list`, `execution:list` and `execution:read`, and paste it in Settings, n8n.
 
-The home screen then shows email that seems to need you, a "not sure" list, and how much was set aside. Only the AI on your Mac helps sort it. Atom also guesses what you will do with each email, and checks itself two days later. It keeps no words from your email for this, only who sent it and why it might matter.
+Email then has its own screen: what seems to need you, what Atom isn't sure about, and the rest. The home screen keeps one line about it. Only the AI on your Mac helps sort it. Atom also guesses what you will do with each email, and checks itself two days later. It keeps no words from your email for this, only who sent it and why it might matter.
 
 **It learns from your taps.** Say "Right" or "Wrong" on an email, and "Needed me" on one it set aside. Atom also groups the mail of each sender, such as its offers and its delivery updates, and asks at most four small questions a day. Each shows what a yes would have done to last week's email. "This needed me" counts at once for similar email. A group is set aside only after your yes, and an email in it that says something failed, is changing or needs you should still come up. Every tap can be undone, and Gmail itself never changes.
 

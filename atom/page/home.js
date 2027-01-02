@@ -55,11 +55,6 @@ function spinning() {
   return orb;
 }
 
-function inShort(text) {
-  const plain = aloud(text.replace(/^\s*(?:\*\*[^*\n]+\*\*|#+ .*)\s*$/gm, "")).replace(/\s+/g, " ").trim();
-  return plain.length > 140 ? `${plain.slice(0, 140).replace(/\s+\S*$/, "")}…` : plain;
-}
-
 // Putting a line on the list right, or taking it off without doing it.
 let changing = false;
 function changeItem(li, item) {
@@ -211,35 +206,55 @@ function bySide(all, sorted) {
 function listed(rows, sorted) {
   return rows.flatMap((m, n) => [...(m.side && m.side !== rows[n - 1]?.side ? [el("p", m.side, "side-name")] : []), mailRow(m, sorted)]);
 }
+const some = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Home has one line about email, and everything else is on its own screen.
+function drawMailLine(mail) {
+  const needs = mail.needs.length, unsure = mail.unsure.length, who = [...new Set(mail.needs.map((m) => m.from))];
+  const from = who.length ? `From ${who.length > 2 ? `${who.slice(0, 2).join(", ")} and ${who.length - 2} more` : who.join(" and ")}` : "";
+  const line = $("email-line").firstElementChild;
+  line.replaceChildren(needs ? `${some(needs, "email")} need${needs === 1 ? "s" : ""} you` : !mail.checked ? "Reading your email for the first time…" : unsure ? `${some(unsure, "email")} to check` : "No email needs you");
+  if (mail.trouble) line.append(el("small", mail.trouble, "error"));
+  else if (from) line.append(el("small", from));
+  else if (unsure) line.append(el("small", "I’m not sure whether they need you"));
+}
 function drawMail() {
   const mail = day.mail;
-  $("email").hidden = !mail.on;
-  if (!mail.on) return;
+  $("email").hidden = $("show-mail").hidden = !mail.on;
+  if (!mail.on) { if (!$("mail").hidden) show("home"); return; }
+  drawMailLine(mail);
+  const needs = mail.needs.length, unsure = mail.unsure.length;
+  $("mail-now").className = mail.trouble ? "error" : "";
+  $("mail-now").textContent = mail.trouble || (!mail.checked ? "I’m reading your email for the first time. This takes a minute or two."
+    : `${needs ? `${some(needs, "email")} need${needs === 1 ? "s" : ""} you` : "No email needs you right now"}${unsure ? `, and ${unsure} I’m not sure about` : ""}. Checked at ${clock(mail.checked)}.`);
   const now = JSON.stringify({ ...mail, checked: Boolean(mail.checked) });
-  $("email-at").textContent = mail.needs.length && mail.trouble || (mail.checked ? `checked ${clock(mail.checked)}` : "");
   if (now === mailDrawn) return;
   mailDrawn = now;
-  const first = el("p", mail.trouble || (mail.checked ? "I found none I’m sure of." : "Reading your email for the first time…"), mail.trouble ? "note error" : "note");
-  $("email-needs").replaceChildren(...(mail.needs.length ? bySide(mail.needs, "needs") : [first]));
-  for (const [name, title] of [["unsure", "Not sure about"], ["shut", "Left closed: money or signing in"]]) {
-    const box = $(`email-${name}`), rows = mail[name];
-    box.hidden = !rows.length;
-    box.firstElementChild.textContent = `${title} (${rows.length})`;
-    box.lastElementChild.replaceChildren(...bySide(rows, name));
+  for (const name of ["needs", "unsure"]) {
+    $(`email-${name}`).hidden = !mail[name].length;
+    $(`email-${name}`).lastElementChild.replaceChildren(...bySide(mail[name], name));
   }
-  const asides = mail.quiet.filter((g) => !g.trial && !g.shut).flatMap((g) => g.rows);
-  keepOpen($("email-quiet"), [
-    ...mail.quiet.filter((g) => g.trial).map((g) => foldRow(g.key, `Set aside under your new rule: ${g.name} (${g.rows.length})`, g.rows, "aside", g.key)),
-    ...mail.quiet.filter((g) => g.shut).map((g) => foldRow(g.key, `${g.name} (${g.rows.length}), never opened`, g.rows, "shut")),
-    ...(asides.length ? [foldRow("aside", `Set aside (${asides.length})`, asides, "aside")] : []),
-  ]);
   // One question at a time. The next one comes after a tap.
+  $("email-ask").hidden = !mail.cards.length;
   keepOpen($("email-cards"), mail.cards.slice(0, 1).map((c) => cardRow(c, mail.cards.length - 1)));
-  const quiet = mail.quiet.flatMap((g) => g.rows).length, fresh = mail.quiet.filter((g) => g.trial).flatMap((g) => g.rows).length;
-  $("email-rest").hidden = !mail.checked;
-  $("email-rest").firstElementChild.textContent = `Everything else (${mail.shut.length + quiet}${fresh ? `, ${fresh} under a new rule` : ""})`;
-  $("email-note").textContent = mail.checked ? [mail.rest, mail.counts].filter(Boolean).join(" ") : "";
+  const asides = mail.quiet.filter((g) => !g.trial && !g.shut).flatMap((g) => g.rows), folds = [
+    ...mail.quiet.filter((g) => g.trial).map((g) => foldRow(g.key, `${g.name}, set aside by your new rule (${g.rows.length})`, g.rows, "aside", g.key)),
+    ...(asides.length ? [foldRow("aside", `Newsletters and other automatic email (${asides.length})`, asides, "aside")] : []),
+    ...mail.quiet.filter((g) => g.shut).map((g) => foldRow(g.key, `${g.name} (${g.rows.length}). I don’t open these`, g.rows, "shut")),
+    ...(mail.shut.length ? [foldRow("shut", `About money or signing in (${mail.shut.length}). I don’t open these, so look yourself`, mail.shut, "shut")] : []),
+  ];
+  $("email-rest").hidden = !folds.length;
+  $("email-rest").firstElementChild.textContent = mail.shut.length || mail.quiet.some((g) => g.shut) ? "The rest" : "Nothing to do here";
+  keepOpen($("email-quiet"), folds);
+  $("email-note").textContent = mail.checked ? [`This covers the last ${mail.days} days${mail.full ? ", and only the newest 50 in each account" : ""}.`, mail.counts].filter(Boolean).join(" ") : "";
 }
+function openMail() {
+  show("mail");
+  $("mail").scrollTop = 0;
+  $("mail-title").focus();
+  lookAtDay();
+}
+$("email-line").addEventListener("click", openMail);
+$("show-mail").addEventListener("click", openMail);
 
 function drawDay() {
   if (!passing && !recorder && !call) tell();
@@ -264,21 +279,20 @@ function drawDay() {
   drawList();
   drawMail();
 
-  const jobs = day.doing.map((d) => {
-    const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon(d.state === "ok" ? "check" : "close"));
+  // What is being done now, or went wrong, is shown. What simply runs is one quiet line.
+  const jobs = day.doing.filter((d) => d.state !== "ok").map((d) => {
+    const row = jobRow(d.title, d.note, d.state === "working" ? spinning() : icon("close"));
     row.classList.add(d.state);
     return row;
   });
-  const last = state?.messages.filter((m) => m.role === "atom" || m.role === "notice").at(-1);
-  if (last) {
-    const row = jobRow(inShort(last.text), `${last.role === "notice" ? "Told you" : "Answered"} at ${clock(last.at)}. Open it.`, icon("chat"), "button");
-    row.type = "button";
-    row.addEventListener("click", () => show("chat"));
-    jobs.push(row);
-  }
   $("doing").replaceChildren(...jobs);
-  $("ideas").hidden = jobs.length > 0;
-  $("doing-title").textContent = jobs.length ? "Atom is on it" : "You could ask";
+  const fine = day.doing.filter((d) => d.state === "ok");
+  $("watching").hidden = !fine.length;
+  $("watching").firstElementChild.textContent = `${some(fine.length, "thing")} running quietly, all fine`;
+  $("watching").lastElementChild.replaceChildren(...fine.map((d) => jobRow(d.title, d.note, icon("check"))));
+  $("ideas").hidden = day.doing.length > 0;
+  $("doing-title").hidden = !jobs.length && fine.length > 0;
+  $("doing-title").textContent = day.doing.some((d) => d.state === "trouble") ? "Something needs a look" : jobs.length ? "Atom is on it" : "You could ask";
 }
 
 // `open`: the owner has just opened Atom, so there is a new question. An answer that is being typed isn’t taken away.

@@ -28,6 +28,8 @@ function show(view) {
   const chat = view === "chat";
   $("home").hidden = view !== "home";
   $("shift").hidden = view !== "shift";
+  if (view !== "mail") $("email-said").hidden = true;
+  $("mail").hidden = view !== "mail";
   $("back").hidden = view === "home";
   main.hidden = !chat;
   $("show-chat").hidden = chat;
