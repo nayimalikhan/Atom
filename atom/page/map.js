@@ -188,13 +188,11 @@ function placeTopic() {
 
 // Beside the map: who the owner is, as far as Atom knows.
 function drawSummary() {
-  const { paragraphs, at, facts, stale } = map.summary, writing = stale && !state.stopped;
+  const { text, at, facts } = map.summary;
   $("summary-title").textContent = state.name ? `About ${state.name}` : "About you";
-  $("summary").replaceChildren(...paragraphs.map((p) => el("p", p)));
-  $("summary").setAttribute("aria-busy", String(writing));
+  $("summary").replaceChildren(...(text ? [el("p", text)] : []));
   $("summary-note").textContent = !facts ? "I don’t know you yet. Tell me about your people, your work and what you like, and this grows with every chat."
-    : writing ? (paragraphs.length ? "I’m bringing this up to date…" : "I’m writing this…")
-    : paragraphs.length ? `From what you told me. Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
+    : text ? `From what you told me. Updated ${new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. To change it, correct a memory on the map.`
     : "I know too little for a summary yet. What I remember is on the map.";
 }
 
@@ -279,7 +277,7 @@ async function lookAtMap() {
   drawSummary();
   if (!$("traits").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTraits();
   if (!$("topic").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawTopic();
-  if (map.waiting || map.summary.stale && !state.stopped && tries++ < 40) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
+  if (map.waiting && tries++ < 40) again = setTimeout(async () => { await refresh(false); if ($("memory").open) lookAtMap(); }, 3000);
 }
 
 function openMap() { chosen = tries = 0; $("topic").hidden = true; $("map").replaceChildren(); return lookAtMap(); }

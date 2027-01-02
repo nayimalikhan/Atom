@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from atom.map import KINDS, TURNS, placed
+from atom.portrait import to_you
 from atom.tools import ToolError
 from tests.test_coordinator import ask
 
@@ -132,3 +134,102 @@ def test_a_link_never_says_that_what_is_true_now_is_over(atom, ai):
     note(atom, ai, "Sara lives in Delhi now, no longer in Pune.", [("Sara", "person"), ("Delhi", "place")], [("Sara", "lived in", "Delhi")])
     note(atom, ai, "Omar works at Harbor.", [("Omar", "person"), ("Harbor", "place")], [("Omar", "works at", "Harbor")])
     assert sorted(t["word"] for t in atom.memory.map.look()["ties"]) == ["", "works at"]
+
+
+@pytest.mark.parametrize("name, kind, text, right", [
+    ("night", "place", "I work at night.", ("work at night", "like")), ("Night", "place", "When I think best: Night.", ("think best at night", "like")),
+    ("Late at night, after eleven", "like", "When I think best: Late at night, after eleven.", ("think best late at night", "like")),
+    ("night", "topic", "I prefer to work at night because it's quiet.", ("work at night", "like")), ("night", "place", "I think that I do my best work at night.", ("best work at night", "like")),
+    ("nights", "project", "Nights are for editing.", ("editing at night", "like")), ("mornings", "like", "I like mornings.", ("mornings", "like")),
+    ("night", "place", "Sam works late at night.", ("work late at night", "like")), ("Sunday", "place", "I post on Sunday.", ("post on Sunday", "like")),
+    ("night", "place", "Miso cries at night.", None), ("night", "like", "My flight is at night.", None),  # not what the owner does
+    ("silence", "place", "I work best in silence.", ("silence", "like")), ("window seats", "place", "I like window seats.", ("window seats", "like")), ("spring", "place", "I want to visit Japan in spring.", ("spring", "date")), ("Sunday", "place", "I want to see Sara on Sunday.", ("Sunday", "date")), ("12 March", "project", "Meera comes on 12 March.", ("12 March", "date")),
+    ("winter", "like", "I love winter.", ("winter", "like")), ("March", "place", "Blue Kite launches in March.", ("March", "date")),
+    ("Lisbon", "place", "I live in Lisbon.", ("Lisbon", "place")), ("goa", "place", "i live in goa", ("goa", "place")), ("the office", "place", "I like the office on Mondays.", ("the office", "place")),
+    ("Midnight", "person", "My cat is called Midnight.", ("Midnight", "person")), ("Night Desk", "channel", "Night Desk is my channel.", ("Night Desk", "channel")), ("Sunday", "date", "I post on Sunday.", ("Sunday", "date")),
+])
+def test_the_note_decides_where_something_belongs(name, kind, text, right):
+    assert placed(name, kind, to_you(text, "Sam")) == right
+
+
+def test_night_is_never_filed_as_a_place(atom, ai):
+    note(atom, ai, "I work at night.", [("night", "place")], [["I", "work at", "night"]])
+    assert names(atom) == {"work at night": "like"} and atom.map.look()["kinds"]["like"] == "Preferences"
+
+
+def test_what_was_filed_wrongly_is_put_right_once(atom, ai):
+    c = atom.memory.db.execute
+    ids = [atom.memory.add(t, "fact", "test") for t in ("I work at night.", "Miso cries at night.", "I work best in silence.", "I live in Lisbon.", "I like tea.")]
+    for n, (name, kind, notes) in enumerate([("night", "place", ids[:2]), ("silence", "place", ids[2:3]), ("Lisbon", "place", ids[3:4]), ("My late hours", "place", ids[4:])], 1):
+        c("INSERT INTO things VALUES (?,?,?)", (n, name, kind))
+        for i in notes:
+            c("INSERT INTO about VALUES (?,?)", (i, n))
+            c("INSERT INTO mapped VALUES (?)", (i,))
+    atom.map.put_right()
+    now = {"work at night": "like", "silence": "like", "Lisbon": "place", "My late hours": "place"}  # the last is a name the owner gave
+    assert names(atom) == now and [m["id"] for m in atom.map.waiting()] == [ids[1]]  # read once more
+    atom.map.put_right()
+    assert names(atom) == now and len(atom.memory.all()) == 5
+
+
+@pytest.mark.parametrize("text, name, label", [
+    ("I never drink coffee.", "drink coffee", "never drink coffee"), ("I never drink coffee.", "coffee", "never drink coffee"), ("I never drink coffee.", "drinking coffee", "never drink coffee"),
+    ("I don’t like aisle seats.", "aisle seats", "don't like aisle seats"), ("I do not like aisle seats.", "like aisle seats", "do not like aisle seats"), ("I hate early meetings.", "early meetings", "hate early meetings"),
+    ("I can't stand early meetings.", "early meetings", "can't stand early meetings"), ("I avoid dairy.", "dairy", "avoid dairy"), ("I stopped eating sugar last year.", "eating sugar", "stopped eating sugar"),
+    ("I no longer eat meat.", "eat meat", "no longer eat meat"), ("I don't work at night.", "night", "don't work at night"), ("I don't like mornings.", "mornings", "don't like mornings"), ("I never work on Sundays.", "Sundays", "never work on Sundays"),
+    ("I never drink coffee but I love tea.", "tea", "tea"), ("I love tea, never coffee.", "tea", "tea"), ("I avoid dairy and sugar.", "sugar", "avoid dairy and sugar"), ("I don't like tea, coffee or milk.", "milk", "don't like tea, coffee or milk"), ("I hate rain and love snow.", "snow", "snow"), ("I love football.", "football", "football"),
+])
+@pytest.mark.parametrize("kind", ["like", "topic"])
+def test_a_label_never_says_the_opposite(atom, ai, text, name, label, kind):
+    note(atom, ai, text, [(name, kind)])
+    assert list(names(atom)) == [label]
+
+
+NOTES = ["I never drink coffee.", "I don't like aisle seats.", "I hate early meetings in the office.", "I can't stand loud music at night.", "I avoid dairy and sugar.", "I stopped smoking last year.", "I no longer eat meat.", "I used to play chess every evening.",
+         "I do not work on weekends.", "I rarely watch television in the morning.", "I'm not a morning person.", "I never ever let anyone else drive my old blue car in the city.", "I work without music.", "I'm allergic to peanuts."]
+
+
+@pytest.mark.parametrize("text", NOTES)
+def test_whatever_the_ai_picks_the_never_stays(text):
+    """Every stretch of words the AI could pick, as every kind. What begins with what was denied keeps the denial."""
+    said = to_you(text)
+    words, turn = said.rstrip(".").split(), TURNS.search(said)
+    for a in range(len(words)):
+        for b in range(a + 1, len(words) + 1):
+            name = " ".join(words[a:b])
+            if len(name) < 2 or said.index(name) < turn.end() and not TURNS.match(name):
+                continue
+            for kind in KINDS:
+                right = placed(name, kind, said)
+                if right and right[1] in ("like", "topic", "work", "health"):
+                    assert TURNS.search(right[0]) or " " not in right[0], (name, kind, right)
+
+
+def test_a_bare_app_or_sister_goes_by_its_name(atom, ai):
+    note(atom, ai, "My sister Meera designs the Blue Kite app.", [("sister", "person"), ("Meera", "person"), ("Blue Kite", "project"), ("app", "app")], [["Meera", "designs", "app"]])
+    look = atom.map.look()
+    assert names(atom) == {"Meera": "person", "Blue Kite": "project"}
+    assert {look["ties"][0]["one"], look["ties"][0]["two"]} == {t["id"] for t in look["things"]}
+    note(atom, ai, "I use Notion for my channel.", [("Notion", "app"), ("channel", "channel")])
+    assert "channel" in names(atom)  # it has no name here
+
+
+def test_a_label_filed_before_gets_its_never_back_and_a_bare_one_goes(atom):
+    c = atom.memory.db.execute
+    ids = [atom.memory.add(t, "fact", "test") for t in ("I never drink coffee.", "Meera designs the Blue Kite app.")]
+    for n, (name, kind, of) in enumerate([("drink coffee", "like", 0), ("Blue Kite", "project", 1), ("app", "app", 1)], 1):
+        c("INSERT INTO things VALUES (?,?,?)", (n, name, kind))
+        c("INSERT INTO about VALUES (?,?)", (ids[of], n))
+    [c("INSERT INTO mapped VALUES (?)", (i,)) for i in ids]
+    for _ in range(2):
+        atom.map.put_right()
+        assert names(atom) == {"never drink coffee": "like", "Blue Kite": "project"} and not atom.map.waiting()
+
+
+@pytest.mark.parametrize("text, name, kind, right", [
+    ("I can't stand early meetings.", "early meetings", "health", ("can't stand early meetings", "like")), ("I no longer eat meat.", "meat", "health", ("no longer eat meat", "like")),
+    ("I'm allergic to peanuts.", "peanuts", "health", ("allergic to peanuts", "health")), ("My knee hurts after running.", "knee", "health", ("knee", "health")), ("My teacher paints.", "teacher", "health", ("teacher", "topic")),
+    ("I work at night.", "work", "topic", None), ("I love football.", "love", "like", None),
+])
+def test_health_is_health_and_a_bare_verb_is_nothing(text, name, kind, right):
+    assert placed(name, kind, to_you(text)) == right

@@ -216,7 +216,7 @@ function reportsSection(reports) {
   Object.assign(morning, { type: "checkbox", checked: reports.morning });
   const asks = el("label", "", "check"), question = el("input");
   Object.assign(question, { type: "checkbox", checked: reports.question });
-  asks.append(question, "One question a day on the home screen");
+  asks.append(question, "Ask me a question about me each time I open Atom");
   label.append(morning, "Morning report, when I first use Atom");
   const evening = field("Evening summary at (empty for none)", { type: "time", value: reports.evening });
   return rows(box, label, asks, evening.box, act("Save", "plain", () => change("reports", { morning: morning.checked, evening: evening.input.value, question: question.checked })));

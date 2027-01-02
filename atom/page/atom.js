@@ -108,6 +108,7 @@
 
   // Hidden windows get no frames from the browser, and a covered home screen gets none from here.
   new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) wake(); }).observe(canvas);
+  new ResizeObserver(() => draw(still.matches ? 0 : last / 1000)).observe(canvas); // a resting atom keeps its shape too
   new MutationObserver(wake).observe(document.body, { attributeFilter: ["data-state"] });
   window.addEventListener("focus", wake);
   still.addEventListener("change", wake);

@@ -93,8 +93,6 @@ class Memory:
             self.db.execute("DELETE FROM decisions WHERE memory=?", (current,))
             if self.sure:
                 self.db.execute("DELETE FROM known WHERE memory=?", (current,))
-        if self.portrait:
-            self.portrait.prune()
 
     def relevant(self, asked: str, room: int, cloud: bool) -> list[dict]:
         """Everything if it fits. Otherwise habits first, then what the question is about, then the newest."""

@@ -80,7 +80,7 @@ function changeItem(li, item) {
   input.focus();
 }
 
-// One question a day. What is being typed stays until it is saved or skipped.
+// A question each time Atom is opened, at the side. What is being typed stays until it is saved or skipped.
 let asking = "";
 function drawQuestion() {
   const q = day.question;
@@ -97,7 +97,7 @@ async function settle(given) {
   buttons.forEach((b) => { b.disabled = true; });
   try {
     const { text } = await (await post("/api/question", { key: asking, ...given })).json();
-    asking = "";
+    asking = $("question-answer").value = "";
     $("question").querySelector("form").hidden = true;
     $("question-note").className = "note";
     $("question-note").textContent = text;
@@ -276,9 +276,10 @@ function drawDay() {
   $("doing-title").textContent = jobs.length ? "Atom is on it" : "You could ask";
 }
 
-async function lookAtDay(again = false) {
+// `open`: the owner has just opened Atom, so there is a new question. An answer that is being typed isn’t taken away.
+async function lookAtDay(again = false, open = false) {
   try {
-    const response = await fetch(again ? "/api/day?again=1" : "/api/day");
+    const response = await fetch(`/api/day?${again ? "again=1&" : ""}${open && !$("question-answer").value.trim() ? "opened=1" : ""}`);
     if (!response.ok) return;
     day = await response.json();
   } catch { return; }
@@ -359,5 +360,5 @@ window.addEventListener("blur", () => { left = Date.now(); });
 window.addEventListener("focus", () => {
   if (busy || recorder || call) return;
   if (left && Date.now() - left > 600_000 && !$("text").value) show("home");
-  lookAtDay();
+  lookAtDay(false, left && Date.now() - left > 60_000);
 });

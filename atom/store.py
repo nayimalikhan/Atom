@@ -59,7 +59,8 @@ class Store:
     def __init__(self, path: Path):
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         os.chmod(path, 0o600)
-        self.db = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False, factory=OneAtATime)
+        # Nothing is kept ready between lookups: two threads asking the same thing at once would share it, and get each other's rows.
+        self.db = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False, factory=OneAtATime, cached_statements=0)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self._bring_up_to_date()

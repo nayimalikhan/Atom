@@ -25,6 +25,7 @@ from .tools import ToolError
 
 OWN = "\u2063"  # ends a line that stays on this Mac. It can't be seen
 SETTLE = 900  # seconds after Atom opens before any work nobody asked for
+WHILE = 3600  # seconds quiet work may go on after it started with memory to spare
 DAY_BEGINS = 4  # a late night still belongs to the day before
 
 
@@ -47,7 +48,7 @@ class Watch:
         self.settings, self.store, self.memory = atom.settings, atom.store, atom.memory
         self.inbox = mail.inbox
         self._last: dict[str, float] = {}
-        self._opened, self.pressure = time.time(), memory_pressure
+        self._opened, self.pressure, self._began = time.time(), memory_pressure, 0.0
         self._reporting = asyncio.Lock()
 
     @property
@@ -155,7 +156,12 @@ class Watch:
         night = self.atom.night
         if time.time() - self._opened < SETTLE or self.atom.jobs or night.doing():
             return
-        if await asyncio.to_thread(night.power) and await asyncio.to_thread(self.pressure) < 2:
+        if not await asyncio.to_thread(night.power):
+            return
+        level = await asyncio.to_thread(self.pressure)
+        if level < 2:
+            self._began = time.time()
+        if level < 2 or level < 4 and time.time() - self._began < WHILE:  # the AI itself takes memory, and that alone must not stop what it was woken for
             await self.atom.look_back()
 
     async def look_at_mail(self) -> None:

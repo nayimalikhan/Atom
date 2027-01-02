@@ -194,9 +194,54 @@ def test_a_plain_decision_settles_the_question_and_the_look_back_finds_the_clash
     assert "The launch film must stay under two minutes" in asked["text"] and "four minutes long" in asked["text"]
 
 
+@pytest.mark.parametrize("called", ["next", "option", "none"])
+def test_lets_go_with_it_is_a_decision_whatever_the_ai_calls_it(atom, ai, called):
+    say(atom, [("user", "Where do we film the opening shot? I have two options."), ("user", "Let's go with the harbour for the opening shot.")], 86_400)
+    made = read(atom, ai, {"1": "problem", "2": "none", "3": called}, {"3": "harbour"})
+    assert [e["line"] for e in made[0]["body"]["decided"]] == ["Let's go with the harbour for the opening shot."]
+
+
+def test_a_clash_goes_before_a_question_that_can_wait(atom):
+    first = atom.questions.today("2027-03-01")
+    assert first["kind"] != "clash"
+    now = atom.lookback.now()
+    atom.store.db.execute("INSERT INTO clashes (at, old, new, old_at, new_at, why) VALUES (?,?,?,?,?,?)", (now, "It stays short", "It gets long", now - 9, now - 5, "words"))
+    clash = atom.questions.today("2027-03-01")
+    assert clash["kind"] == "clash" and atom.questions.today("2027-03-02") == clash
+    atom.questions.skip(clash["key"], "2027-03-02")
+    assert atom.questions.today("2027-03-03")["key"] == first["key"]
+
+
 @pytest.mark.parametrize("line", ["Let's think about the launch film.", "Let's make a list for the launch film.", "Maybe let's keep the launch film short.", "Let's see how long the launch film gets."])
 def test_lets_talk_settles_nothing(line):
     assert not backed("decided", line, True)
+
+
+HARBOUR, FOUR = "Let's go with the harbour for the opening shot.", "Let's make the launch film four minutes long."
+
+
+@pytest.mark.parametrize(("lines", "stand"), [
+    ([HARBOUR, FOUR], [HARBOUR, FOUR]), ([FOUR, HARBOUR], [FOUR, HARBOUR]),
+    ([HARBOUR, FOUR, "Let's make the launch film three minutes long."], [HARBOUR, "Let's make the launch film three minutes long."]),
+    ([HARBOUR, "Let's go with the beach for the opening shot."], ["Let's go with the beach for the opening shot."]),
+    ([FOUR, HARBOUR, "Actually, let's go with the beach."], [FOUR, "Actually, let's go with the beach."]),
+    (["Let's go with option A.", "Let's go with option B."], ["Let's go with option B."])])
+def test_a_later_decision_only_replaces_one_about_the_same_thing(atom, lines, stand):
+    body = {"option": [{"message": 2, "line": "Option A: blue", "name": "blue"}, {"message": 2, "line": "Option B: green", "name": "green"}],
+            "open": [{"message": 1, "line": "How long should the launch film be?"}, {"message": 1, "line": "Where do we film the opening shot?"}]}
+    names = {"Let's go with option A.": "blue", "Let's go with option B.": "green"}
+    for n, line in enumerate(lines, 3):
+        atom.pages._add(body, "decided", {"message": n, "line": line, "name": names.get(line, "")})
+    assert [d["line"] for d in body["decided"]] == stand
+
+
+def test_one_decision_leaves_the_other_question_open(atom):
+    body = {"open": [{"message": 1, "line": "How long should the launch film be?"}, {"message": 1, "line": "Where do we shoot the opening?"}]}
+    atom.pages._add(body, "decided", {"message": 2, "line": HARBOUR})
+    assert [q["line"] for q in body["open"]] == ["How long should the launch film be?"]
+    body = {"open": [{"message": 1, "line": "How long should the launch film be?"}, {"message": 1, "line": "Where do we film the opening shot?"}]}
+    atom.pages._add(body, "decided", {"message": 2, "line": FOUR})
+    assert [q["line"] for q in body["open"]] == ["Where do we film the opening shot?"]
 
 
 @pytest.mark.parametrize(("line", "settled"), [("Let's make the launch film four minutes long.", True), ("Let's use the harbour in the launch film.", False)])
@@ -236,6 +281,14 @@ def test_quiet_work_waits_for_room_the_charger_and_a_while_after_the_start(atom,
         atom.night.power, watch.pressure = lambda power=power: power, lambda pressure=pressure: pressure
         asyncio.run(watch.look_back())
         assert len(done) == runs
+    watch.pressure = lambda: 2  # the AI has just been loaded, which alone fills this much
+    asyncio.run(watch.look_back())
+    watch.pressure = lambda: 4
+    asyncio.run(watch.look_back())
+    assert len(done) == 2
+    watch.pressure, watch._began = lambda: 2, watch._began - 3_601
+    asyncio.run(watch.look_back())
+    assert len(done) == 2
 
 
 @pytest.mark.parametrize(("name", "text"), [("channel", "Who is your channel made for?"), ("my channel", "Who is your channel made for?"), ("Night Desk", "Who is Night Desk made for?")])

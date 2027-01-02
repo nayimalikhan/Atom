@@ -75,7 +75,11 @@ class Day:
             threading.Thread(target=self._read_calendar, args=(midnight,), daemon=True).start()
         return self._turn.locked()
 
-    def look(self, needs: int = 0, running: bool = False, again: bool = False) -> dict:
+    def _question(self, opened: bool) -> dict | None:
+        questions = self.links.atom.questions
+        return (questions.opened if opened else questions.today)(self.links.watch.day)
+
+    def look(self, needs: int = 0, running: bool = False, again: bool = False, opened: bool = False) -> dict:
         now = self.now()
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         reading = self._calendar(midnight, again)
@@ -83,7 +87,7 @@ class Day:
         mail = self.links.inbox.piles()
         mail |= {"rest": self.links.inbox.rest(mail), "trouble": self.store.note("trouble:mail") or ""}
         return {"brief": brief(needs, rows, now.timestamp(), len(mail["needs"])), "mail": mail, "now": now.timestamp(), "rows": rows, "undated": undated,
-                "calendar": self.links.diary.ready, "reading": reading, "trouble": self._trouble, "question": self.links.atom.questions.today(self.links.watch.day), "doing": self._doing(now, running)}
+                "calendar": self.links.diary.ready, "reading": reading, "trouble": self._trouble, "question": self._question(opened), "doing": self._doing(now, running)}
 
     def _rows(self, now: datetime, midnight: datetime) -> tuple[list[dict], int]:
         begin, end = midnight.timestamp(), (midnight + timedelta(days=1)).timestamp()

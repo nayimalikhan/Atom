@@ -178,7 +178,8 @@ class Coordinator:
         self.local = LocalBrain(settings)
         self.tidy = Tidy(self.local)
         self.map = Map(self.memory, self.local)
-        self.portrait = Portrait(store, self.memory, self.local, settings)
+        self.portrait = Portrait(store, self.memory, settings)
+        self.map.put_right()
         self.promises = Promises(store, self.memory)
         self.decisions = self.memory.diary = Decisions(self.memory)
         self.traits = traits.Traits(store, self.decisions, self.gate, self.local)
@@ -211,12 +212,11 @@ class Coordinator:
             await asyncio.wait(set(self.jobs))
 
     async def sort_memories(self) -> None:
-        """Puts new notes on the map, writes the summary of the owner again if it changed, then reads new choices. The owner always goes first."""
+        """Puts new notes on the map, then reads new choices. The owner always goes first."""
         def busy():
             return bool(self.jobs) or self.store.stopped
         self.learn.sure.tidy_up()
         await self.map.catch_up(busy)
-        await self.portrait.catch_up(busy)
         await self.traits.catch_up(busy)
 
     async def look_back(self) -> None:

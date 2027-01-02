@@ -110,7 +110,7 @@ class Settings:
             if not isinstance(out, list) or not all(isinstance(w, str) and re.fullmatch(r"[^\s@\"(){}]+(@[^\s@\"(){}]+)?", w) and "." in w for w in out):
                 raise SettingsError("Each address to leave out must look like company.com or name@company.com.")
             if type(values["reports"]["question"]) is not bool:
-                raise SettingsError("The daily question must be on or off.")
+                raise SettingsError("The question must be on or off.")
             if type(values["tablet"]["on"]) is not bool:
                 raise SettingsError("Tablet access must be on or off.")
             url = values["local"]["url"]

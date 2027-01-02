@@ -43,6 +43,11 @@
     <button id="talk" type="button" data-talk data-wait="1" aria-pressed="false"><svg><use href="#i-call"/></svg><span>Call Atom</span></button>
     <p class="keys">Control, Option, Space opens Atom</p>
   </div>
+  <section id="question" aria-labelledby="question-title" hidden><h3 id="question-title">Getting to know you</h3>
+    <form><label id="question-text" for="question-answer"></label>
+      <input id="question-answer" autocomplete="off" maxlength="400" placeholder="Your answer">
+      <div><button type="submit" class="yes">Save</button><button type="button" id="question-skip" class="plain">Skip</button></div></form>
+    <p id="question-note" class="note" role="status"></p></section>
   <form id="ask">
     <label class="hidden" for="text">Message to Atom</label>
     <textarea id="text" rows="1" placeholder="Type a message"></textarea>
@@ -76,10 +81,6 @@
       <details id="email-rest"><summary></summary><details id="email-shut"><summary></summary><div class="needs"></div></details>
         <div id="email-quiet"></div><p id="email-note" class="note"></p></details></section>
     <section><h3>Today <small id="date"></small></h3><ul id="times"></ul><p id="day-note" class="note"></p></section>
-    <section id="question" hidden><h3>One question</h3>
-      <form><label id="question-text" for="question-answer"></label>
-        <div><input id="question-answer" autocomplete="off" maxlength="400"><button type="submit" class="yes">Save</button><button type="button" id="question-skip" class="plain">Skip</button></div></form>
-      <p id="question-note" class="note" role="status"></p></section>
     <section id="listed" hidden><h3>Your list</h3><ul id="items" class="list"></ul></section>
     <section id="tonight" hidden><h3>Night Shift</h3><div id="night-brief" class="needs"></div></section>
     <section><h3 id="doing-title">Atom is on it</h3><div id="doing"></div><div id="ideas"></div></section>

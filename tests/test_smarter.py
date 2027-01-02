@@ -1,7 +1,8 @@
-"""Where was I, promises, the decision diary and the question of the day."""
+"""Where was I, promises, the decision diary and the question at the side."""
 
 import asyncio
 import json
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 from atom import times
 from atom.links import Links
 from atom.promises import SOURCE, spot
+from atom.question import BANK
 from tests.test_coordinator import ask, said
 
 FRIDAY = datetime(2027, 1, 1, 15, 0)
@@ -232,23 +234,69 @@ def test_forgetting_or_correcting_a_decision_takes_its_page_along(atom):
     assert atom.decisions.all() == [] and atom.memory._rows("SELECT * FROM decisions") == []
 
 
-# The question of the day
+# The question at the side
 def day(n):
     return (FRIDAY + timedelta(days=n)).strftime("%Y-%m-%d")
 
 
-def test_one_question_a_day_and_never_the_same_again(atom):
+def visit(atom, monkeypatch, n=0):
+    """The owner opens Atom again, a while later."""
+    monkeypatch.setattr("atom.question.SAME", 0)
+    return atom.questions.opened(day(n))
+
+
+def test_a_question_waits_and_never_comes_back_once_dealt_with(atom):
     q = atom.questions.today(day(0))
     assert atom.questions.today(day(0)) == q and atom.questions.today(day(2)) == q  # it waits
     assert atom.questions.today(day(3))["key"] != q["key"]  # but not for ever
     seen, n = {q["key"]}, 3
-    while (q := atom.questions.today(day(n))) and n < 60:
+    while (q := atom.questions.today(day(n))) and n < 200:
         assert q["key"] not in seen
         seen.add(q["key"])
         atom.questions.skip(q["key"], day(n))
         assert atom.questions.today(day(n)) is None
         n += 1
-    assert len(seen) == 18
+    assert len(seen) == len(BANK)
+
+
+def test_every_opening_brings_another_question(atom, monkeypatch):
+    first = atom.questions.opened(day(0))
+    assert atom.questions.opened(day(0)) == first  # a second look within a minute is the same visit
+    atom.questions.skip(first["key"], day(0))
+    assert atom.questions.today(day(0)) is None
+    seen = [first["key"]]
+    for _ in range(20):
+        seen.append(visit(atom, monkeypatch)["key"])
+    assert len(set(seen)) == 21
+
+
+def test_a_question_left_alone_returns_twice_and_can_still_be_answered(atom, monkeypatch):
+    monkeypatch.setattr("atom.question.BANK", {k: BANK[k] for k in ("focus", "proud")})
+    shown = [q["key"] for _ in range(9) if (q := visit(atom, monkeypatch))]
+    assert sorted(shown) == ["focus"] * 3 + ["proud"] * 3 and shown[0] != shown[1]
+    monkeypatch.setattr("atom.question.BANK", dict(BANK))
+    first, _ = visit(atom, monkeypatch), visit(atom, monkeypatch)
+    now = atom.questions.today(day(0))
+    atom.questions.answer(first["key"], "Something", day(0))  # from the tablet, where it is still on the screen
+    assert atom.memory.all()[0]["text"].endswith(": Something.") and atom.questions.today(day(0)) == now
+
+
+def test_what_came_up_is_asked_once_a_day_and_the_rest_is_about_the_owner(atom, monkeypatch):
+    decide(atom, "I decided to post on Sundays.")
+    assert [visit(atom, monkeypatch)["kind"] for _ in range(4)] == ["why", "general", "general", "general"]
+    assert visit(atom, monkeypatch, 1)["kind"] == "why"
+
+
+def test_the_emptiest_part_of_the_map_is_asked_about_first(atom, monkeypatch):
+    for n, name in enumerate(("chess", "tea", "rain", "jazz")):
+        note = atom.memory.add(f"I like {name}.", "fact", "test", private=True)
+        atom.map.keep(atom.memory.one(note), {"things": [{"name": name, "kind": "like"}]}, [])
+    parts = []
+    for _ in range(12):
+        q = visit(atom, monkeypatch)
+        atom.questions.skip(q["key"], day(0))
+        parts.append(BANK[q["key"]][3])
+    assert "like" not in parts and len(set(parts)) == 6
 
 
 def test_an_answer_becomes_a_memory_that_can_be_read(atom):
@@ -463,3 +511,27 @@ def test_the_next_step_never_makes_the_choice(atom, ai):
     talk(atom, ("I can't decide between red and green for the podcast cover.", "I'd pick red."))
     ai.replies = ['{"open": [1], "next": "Choose the color red for the podcast cover"}']
     assert "**Next small step:** Decide between red and green for the podcast cover." in said(ask(atom, "Where was I with the podcast?"))
+
+
+def test_two_lookups_at_once_never_mix_up_their_rows(atom):
+    for n in range(40):
+        atom.memory.add(f"Note number {n}", "fact", "test")
+    wrong = []
+
+    def look():
+        for _ in range(1500):
+            try:
+                if len(rows := atom.memory.all()) != 40 or any(r["text"] is None for r in rows):
+                    wrong.append(1)
+            except Exception as e:  # noqa: BLE001
+                wrong.append(e)
+    threads = [threading.Thread(target=look) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not wrong
+
+
+def test_going_back_to_an_earlier_atom_finds_its_own_question(atom, store):
+    store.note("question", '{"key": "proud", "kind": "general", "text": "x", "since": "2027-01-01"}')
+    atom.questions.opened(day(0))
+    assert "proud" in store.note("question") and "x" in store.note("question")

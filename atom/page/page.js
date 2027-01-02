@@ -562,4 +562,4 @@ $("show-activity").addEventListener("click", async () => {
 });
 $("activity-close").addEventListener("click", () => $("activity").close());
 
-refresh().then(() => lookAtDay());
+refresh().then(() => lookAtDay(false, true));
