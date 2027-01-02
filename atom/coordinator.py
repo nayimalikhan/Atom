@@ -967,6 +967,9 @@ class Coordinator:
         result, args = None, call.args
         if call.name == "find_email" and tool and tool.accepts(args):
             args = call.args = {**args, "query": lookup.mail_query(run.text, args["query"])}
+        if call.name in ("find_email", "see_calendar", "find_in_drive") and tool and tool.accepts(args):
+            # Both accounts, unless the owner named one. A guess by the AI would hide the other.
+            args = call.args = {**args, "account": lookup.side(run.text) if call.id != "own" else args["account"]}
         if call.name == "remember" and call.id != "own" and tool and tool.accepts(args) and not args["kind"].strip().lower().startswith("habit"):
             try:  # an AI can't add a fact that the owner never said
                 args = {**args, "text": self.learn.in_their_words(args["text"])}

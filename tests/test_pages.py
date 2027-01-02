@@ -98,9 +98,45 @@ def test_going_with_what_was_ruled_out_is_followed_and_not_argued_with(atom, ai)
 @pytest.mark.parametrize("text", ["I can't go with option B.", "If we go with option B, what changes?", "Should I go with option B", "We could go with option B or option A."])
 def test_talking_about_an_option_is_not_choosing_it(atom, ai, text):
     page(atom, ai)
-    ai.replies = ['{"it": "other"}', "Sure."]
+    ai.replies = ["Sure."]
     ask(atom, text, choice="local")
     assert "decided" not in atom.pages.all()[0]["body"]
+
+
+NAMED = {"3": {"name": "small rented server", "same": None}, "4": {"name": "scheduled job on the laptop", "same": None}, "5": {"name": "hosted automation service", "same": None}, "6": {"name": "Option B", "same": None}}
+
+
+@pytest.fixture
+def described(atom, ai):
+    """The AI names an option by what it is, and the owner still calls it B."""
+    say(atom, TALK, 2 * 86_400)
+    return read(atom, ai, KINDS, NAMED)[0]
+
+
+def test_option_b_is_still_option_b_when_the_ai_calls_it_something_else(atom, ai, described):
+    assert described["body"]["ruled out"][0]["name"] == "scheduled job on the laptop"
+    ai.replies, ai.requests = ["Fine."], []
+    assert said(ask(atom, "Let's go with option B.", choice="local")) == "Fine."
+    assert atom.pages.all()[0]["body"]["decided"][0]["name"] == "scheduled job on the laptop"
+
+
+def test_coming_back_to_what_was_ruled_out_opens_with_why(atom, ai, described):
+    ai.replies, ai.requests = ["It could."], []
+    out = said(ask(atom, "Maybe option B after all, if I leave the laptop on?", choice="local"))
+    assert out == "You’d ruled that one out: “Option B won't work because the laptop sleeps at night.”\n\nIt could." and len(ai.requests) == 1
+
+
+def test_option_b_of_a_newer_answer_is_not_the_old_one(atom, ai, described):
+    atom.store.add_message("atom", "Two colours:\n- Option A: blue\n- Option B: green", False, "local")
+    ai.replies = ["Green it is."]
+    assert said(ask(atom, "Let's go with option B.", choice="local")) == "Green it is." and "decided" not in atom.pages.all()[0]["body"]
+
+
+def test_two_names_in_one_line_are_two_options(atom, ai):
+    say(atom, [("user", "I'm torn between Night Desk and Slow Radio."), ("user", "Slow Radio is already taken by another show, so that one is out."), ("user", "Let's go with Night Desk.")], 86_400)
+    body = read(atom, ai, {"1": "option", "2": "ruled out", "3": "decided"},
+                {"1": {"name": "Night Desk", "same": None}, "2": {"name": "Slow Radio", "same": 1}, "3": {"name": "Night Desk", "same": 1}})[0]["body"]
+    assert [e["name"] for e in body["option"]] == ["Night Desk", "Slow Radio"] and body["ruled out"][0]["name"] == "Slow Radio" and body["decided"][0]["name"] == "Night Desk"
 
 
 def test_an_article_is_not_option_a(atom):

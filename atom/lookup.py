@@ -106,7 +106,8 @@ def needs_me(text: str) -> bool:
 
 def side(text: str) -> str:
     """Personal or business, if the owner named one of them."""
-    said = {s for s in ("personal", "business") if re.search(rf"\b{s}\b", text, re.IGNORECASE)}
+    said = {s for s in ("personal", "business") if re.search(
+        rf"\b{s}\s+(?:google )?(?:e-?mails?|mail|inbox|mailbox|gmail|calendar|diary|schedule|agenda|drive|account|files?|folders?|side|one)\b|\b(?:my|the|in|on|for) {s}\W*$", text, re.IGNORECASE)}
     return said.pop() if len(said) == 1 else ""
 
 

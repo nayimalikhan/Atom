@@ -54,13 +54,14 @@ BACK_AGAIN = """A person talked something over with their assistant some time ag
 - mentions: it only names the matter in passing, tells something about it, or is mainly about something else
 - other: it is about another matter
 If you are not sure, say mentions."""
-RULED = re.compile(r"\b(?:not|no|never|nope|cannot|rul\w+ out|drop\w*|reject\w*|too|skip|against|without|forget|hate|rather not|out of the question|off the table)\b|n['’]t\b", re.IGNORECASE)
+RULED = re.compile(r"\b(?:not|no|never|nope|cannot|rul\w+ out|drop\w*|reject\w*|too|skip|against|without|forget|hate|rather not|out of the question|off the table|(?:is|are) (?:already )?(?:out|taken|gone))\b|n['’]t\b", re.IGNORECASE)
 LIMIT = re.compile(r"\b(?:must|ha(?:s|ve) to|need\w*|only|can['’]?t|cannot|budget|under|at most|at least|no more than|within|before|by|without|max\w*|never|free|as long as)\b|\d", re.IGNORECASE)
 OPEN = re.compile(r"\?|\b(?:depends|open question|deciding question|question is|unclear|find out|whether|not decided)\b", re.IGNORECASE)
 NEXT = re.compile(r"\b(?:next|first step|first thing|start with|let['’]?s|tomorrow)\b", re.IGNORECASE)
 AGAIN = re.compile(r"\b(?:back|again|after all|still|reconsider|second thoughts?|didn['’]t (?:rule|drop|reject)|actually)\b", re.IGNORECASE)
 TAKES = re.compile(r"(?i:\b(?:go(?:ing)? (?:with|for)|(?:settle|decide)d? (?:on|for)))\b|(?i:\b(?:take|pick|choose|use|do) (?:option |plan |version )?)[A-Z]\b")
 UNSETTLED = re.compile(r"\b(?:if|would|could|should|might|maybe|perhaps|what|how|why|when|which)\b", re.IGNORECASE)
+BETWEEN = re.compile(r"\bbetween (?P<one>[^,.;?!]{2,40}?) (?:and|or) (?P<two>[^,.;?!]{2,40}?)[\s.!?]*$", re.IGNORECASE)
 WORTH = re.compile(r"\b(?:option|plan [A-Z]\b|idea|approach|versus|vs|or|rule|either|instead|because|too)\b", re.IGNORECASE)
 LISTED = re.compile(r"^\s*(?:[-*•]|\d+[.)]|#+|\*\*|(?:option|plan)\b)", re.IGNORECASE)
 LETTER = re.compile(r"\b(?i:option|plan|version|idea|number)\s+([A-Za-z]|\d)\b(?!['’])|\b([A-Z]|\d)(?=\s*(?:[:.,;!)]|$))")  # not the "A" in "A small server"
@@ -251,6 +252,7 @@ class Pages:
             said = await answer(self.local, SORT, (f"Just before:\n{before}\n\n" if before else "") + "\n".join(f"{n}. {'Owner' if own else 'Assistant'}: {line}" for n, (_, line, own) in part.items()),
                                 shape, 40 + 12 * len(part), busy)
             kinds |= {n: said.get(str(n)) for n in part}
+        kinds = {n: "open" if k not in KINDS[:-1] and lines[n - 1][2] and DOUBT.search(lines[n - 1][1]) else k for n, k in kinds.items()}  # a doubt said outright needs no AI
         kinds = {n: k for n, k in kinds.items() if k in KINDS[:-1] and backed(k, lines[n - 1][1], lines[n - 1][2])}
         named = await self._names({n: lines[n - 1][1] for n, k in kinds.items() if k in ("option", "ruled out", "back", "decided")}, busy)
         for n, kind in kinds.items():
@@ -258,6 +260,11 @@ class Pages:
             entry = {"message": m["id"], "line": line, "at": m["at"]}
             if n in named:
                 entry["name"] = named[n]
+            if kind in ("problem", "option", "open") and (both := BETWEEN.search(line)):  # two options in one line
+                for name in (both["one"], both["two"]):
+                    self._add(body, "option", {**entry, "name": re.sub(r"^(?:the|a|an) ", "", name.strip(), flags=re.IGNORECASE)})
+                if kind == "option":
+                    continue
             if kind == "problem" and body.get(kind):
                 continue
             self._add(body, kind, entry)
@@ -289,20 +296,27 @@ class Pages:
         for n, line in lines.items():
             given = said.get(str(n)) if isinstance(said.get(str(n)), dict) else {}
             earlier, name = given.get("same"), " ".join(str(given.get("name") or "").split()).strip(" .:\"“”")
-            if isinstance(earlier, int) and earlier in names and earlier < n:
+            name = name if len(name.split()) <= 6 and set(_tokens(name)) <= set(_tokens(line)) else ""
+            marked = next((old for old in names if self._letters(line) and self._letters(line) == self._letters(lines[old])), None)  # "option B" is option B
+            if marked:
+                names[n] = names[marked]
+            elif isinstance(earlier, int) and earlier in names and earlier < n and (not name or stems(name) & stems(names[earlier]) or not stems(name)):
                 names[n] = names[earlier]
-            elif name and len(name.split()) <= 6 and set(_tokens(name)) <= set(_tokens(line)):
+            elif name:
                 names[n] = next((old for old in names.values() if old.lower() == name.lower()), name)
         return names
 
     # Picking up the thread
-    def _candidate(self, text: str) -> tuple[dict, dict | None] | None:
-        """The page this could be about, and the option it names, if it picks one."""
+    def _candidate(self, text: str) -> tuple[dict, dict | None, bool] | None:
+        """The page this could be about, the option it names, and whether it picks that one."""
         now, words = self.now(), stems(text)
         pages = [p for p in self.all() if GAP < now - p["last"] < OLD]
+        # "Option B" is only about an old talk if nothing newer has options of its own.
+        newer = any(m["role"] == "atom" and now - m["at"] < GAP and any(map(LISTED.match, m["text"].split("\n"))) for m in self.store.messages_before(self.store.last_id() + 1, 20))
+        option = self._option(pages[0], text) if pages and not newer and now - pages[0]["last"] < RECENT else None
         takes = backed("decided", text, True) and not (text.rstrip().endswith("?") or UNSETTLED.search(text) or RULED.search(text) or DOUBT.search(text))
-        if takes and pages and now - pages[0]["last"] < RECENT and (option := self._option(pages[0], text)):
-            return pages[0], option
+        if option:
+            return pages[0], option, takes
         best = max(pages, key=lambda p: (len(words & self._words(p)), p["last"]), default=None)
         if not best:
             return None
@@ -310,7 +324,8 @@ class Pages:
         core = set().union(*(stems(e.get("name", "") or e["line"]) for kind in ("problem", "option", "open") for e in best["body"].get(kind, [])), set())
         if len(shared) < 2 and not (shared & core and len(text.split()) <= 12):
             return None
-        return best, self._option(best, text) if takes else None
+        option = None if newer else self._option(best, text)
+        return best, option, bool(takes and option)
 
     @staticmethod
     def _letters(text: str) -> set[str]:
@@ -321,7 +336,7 @@ class Pages:
         letters = self._letters(text)
         for e in [*page["body"].get("option", []), *page["body"].get("ruled out", [])]:
             name = e.get("name", "")
-            if self._letters(name or e["line"][:12]) & letters or name and len(name) > 2 and set(_tokens(name)) <= said:
+            if (self._letters(name) | self._letters(e["line"])) & letters or name and len(name) > 2 and set(_tokens(name)) <= said:
                 found.setdefault(name.lower(), e)
         return next(iter(found.values())) if len(found) == 1 else None
 
@@ -331,24 +346,27 @@ class Pages:
         text = message["text"]
         if len(text) > 1_000 or NOT_A_TOPIC.fullmatch(text.strip(" .?!")) or not (found := self._candidate(text)):
             return None
-        page, option = found
-        if option:  # "let's go with B" settles it, so nobody repeats why B was ruled out
+        page, option, takes = found
+        if takes:  # "let's go with B" settles it, so nobody repeats why B was ruled out
             old = next((e for e in page["body"].get("ruled out", []) if e.get("name") == option.get("name")), None)
             body = json.loads(json.dumps(page["body"]))
             self._add(body, "decided", {"message": message["id"], "line": _clip(text, 300), "at": self.now(), "name": option.get("name", "")})
             self._save(page["id"], body, last=self.now(), private=page["private"] or message["private"])
             self._belongs(message["id"], page["id"])
             return {"page": self.one(page["id"]), "opener": "", "old": old}
+        out = next((e for e in page["body"].get("ruled out", []) if option and e.get("name") == option.get("name")), None)
         lines = "\n".join(f"{kind}: {e['line']}" for kind in KINDS for e in page["body"].get(kind, [])[:4])
-        try:
-            does = await asyncio.wait_for(self._ask(BACK_AGAIN, f"The earlier talk:\n{lines}\n\nThe new message: {text}", "it", ["continues", "mentions", "other"]), PATIENCE)
-        except (BrainError, TimeoutError):
-            return None
+        does = "continues" if out and self._letters(text) else ""  # naming a ruled-out option again is clear without an AI
+        if not does:
+            try:
+                does = await asyncio.wait_for(self._ask(BACK_AGAIN, f"The earlier talk:\n{lines}\n\nThe new message: {text}", "it", ["continues", "mentions", "other"]), PATIENCE)
+            except (BrainError, TimeoutError):
+                return None
         if does != "continues":
             return None
         self._belongs(message["id"], page["id"])
         self.db.execute("UPDATE pages SET last=? WHERE id=?", (self.now(), page["id"]))
-        return {"page": page, "opener": self.opener(page, text), "old": None}
+        return {"page": page, "opener": f"You’d ruled that one out: “{_clip(out['line'], 160)}”" if out else self.opener(page, text), "old": None}
 
     @staticmethod
     def left(body: dict) -> list[str]:

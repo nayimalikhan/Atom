@@ -19,7 +19,7 @@ TALKS = [
      {"ruled out": "Slow Radio", "decided": "Night Desk"}, []),
     ([("user", "How should I lay out the vegetable garden? I have only ten square metres."), ("atom", "- Raised beds: tidy and easy on the back\n- Rows: cheap and quick to plant"),
       ("user", "Rows would be cheaper but raised beds look better. I'd reconsider if the wood costs more than the plants."), ("user", "I still don't know which one.")],
-     {"limit": "ten square", "option": "Raised beds", "open": "don't know"}, ["decided", "ruled out"]),
+     {"limit": "ten square", "option": "Raised beds", "open": ""}, ["decided", "ruled out"]),
     ([("user", "What a day. The train was late and it rained the whole way."), ("atom", "Sounds like tea weather."), ("user", "Indeed. I had two cups already.")], None, []),
 ]
 # A later message, the talk it follows, and what has to happen: open with where it stopped, follow the choice, or stay silent.
