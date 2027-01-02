@@ -66,6 +66,7 @@ SETS = re.compile(r"^(?:(?:ok|okay|right|alright|yes|so|fine|actually|then|well)
 GOES = re.compile(r"^(?:(?:ok|okay|right|alright|yes|so|fine|well)[\s,]+)*(?:let['’]?s|we['’]ll|i['’]ll) go with\b", re.IGNORECASE)
 NUMBER = re.compile(r"\b(?:\d[\d.,:]*|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|half)\b", re.IGNORECASE)
 HOW_MUCH = re.compile(r"\bhow (?:long|many|much|big|often|far|late|early)\b", re.IGNORECASE)
+CHANGED = re.compile(r"\b(?:actually|instead|rather|after all|on second thoughts?|changed my mind|scrap that|no longer)\b", re.IGNORECASE)
 UNSETTLED = re.compile(r"\b(?:if|would|could|should|might|maybe|perhaps|what|how|why|when|which)\b", re.IGNORECASE)
 BETWEEN = re.compile(r"\bbetween (?P<one>[^,.;?!]{2,40}?) (?:and|or) (?P<two>[^,.;?!]{2,40}?)[\s.!?]*$", re.IGNORECASE)
 WORTH = re.compile(r"\b(?:option|plan [A-Z]\b|idea|approach|versus|vs|or|rule|either|instead|because|too|must|should|has to|have to)\b", re.IGNORECASE)
@@ -98,6 +99,17 @@ def backed(kind: str, line: str, own: bool) -> bool:
             "limit": lambda: bool(LIMIT.search(line)) and not line.endswith("?"), "open": lambda: bool(OPEN.search(line) or DOUBT.search(line)),
             "next": lambda: bool(promises.spot(line) or NEXT.search(line)), "reopen": lambda: bool(decisions.flip(line)),
             "decided": lambda: decisions.spot(line) or bool(TAKES.search(line) or SETS.search(line)) and not line.endswith("?") and not decisions.NOT_MADE.search(line)}.get(kind, lambda: False)()
+
+
+def _same_choice(body: dict, old: dict, new: dict, last: bool) -> bool:
+    """A later decision takes the place of an earlier one only if it answers the same thing. Where to film says nothing about how long."""
+    def offered(entry):  # options put forward together belong to one choice
+        return {e["message"] for e in body.get("option", []) if entry.get("name") and e.get("name", "").lower() == entry["name"].lower()}
+    if offered(old) & offered(new):
+        return True
+    if bool(NUMBER.search(old["line"])) != bool(NUMBER.search(new["line"])):
+        return False
+    return last and bool(CHANGED.search(new["line"])) or len((stems(old["line"]) & stems(new["line"])) - decisions.SMALL) > 1 or bool(set(old.get("answers", [])) & set(new.get("answers", [])))
 
 
 class Pages:
@@ -301,7 +313,13 @@ class Pages:
         if kind == "option" and name and any(e.get("name", "").lower() == name for e in body.get("option", [])):
             return
         if kind == "decided":
-            body["decided"], body["open"] = [], []  # a later choice replaces the earlier one, and settles what was open
+            fits = [q for q in body.get("open", []) if NUMBER.search(entry["line"]) or not HOW_MUCH.search(q["line"])]
+            about = stems(f"{entry['line']} {entry.get('name', '')}")
+            most = max((len(stems(q["line"]) & about) for q in fits), default=0)
+            settled = [q for q in fits if len(stems(q["line"]) & about) == most] if most else fits[-1:]
+            entry = {**entry, "answers": [q["line"] for q in settled]}
+            body["open"] = [q for q in body.get("open", []) if q not in settled]
+            body["decided"] = [d for d in body.get("decided", []) if not _same_choice(body, d, entry, d is body["decided"][-1])]
         body.setdefault(kind, []).append(entry)
         for empty in [k for k, v in body.items() if not v]:
             del body[empty]

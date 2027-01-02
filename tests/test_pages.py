@@ -217,6 +217,33 @@ def test_lets_talk_settles_nothing(line):
     assert not backed("decided", line, True)
 
 
+HARBOUR, FOUR = "Let's go with the harbour for the opening shot.", "Let's make the launch film four minutes long."
+
+
+@pytest.mark.parametrize(("lines", "stand"), [
+    ([HARBOUR, FOUR], [HARBOUR, FOUR]), ([FOUR, HARBOUR], [FOUR, HARBOUR]),
+    ([HARBOUR, FOUR, "Let's make the launch film three minutes long."], [HARBOUR, "Let's make the launch film three minutes long."]),
+    ([HARBOUR, "Let's go with the beach for the opening shot."], ["Let's go with the beach for the opening shot."]),
+    ([FOUR, HARBOUR, "Actually, let's go with the beach."], [FOUR, "Actually, let's go with the beach."]),
+    (["Let's go with option A.", "Let's go with option B."], ["Let's go with option B."])])
+def test_a_later_decision_only_replaces_one_about_the_same_thing(atom, lines, stand):
+    body = {"option": [{"message": 2, "line": "Option A: blue", "name": "blue"}, {"message": 2, "line": "Option B: green", "name": "green"}],
+            "open": [{"message": 1, "line": "How long should the launch film be?"}, {"message": 1, "line": "Where do we film the opening shot?"}]}
+    names = {"Let's go with option A.": "blue", "Let's go with option B.": "green"}
+    for n, line in enumerate(lines, 3):
+        atom.pages._add(body, "decided", {"message": n, "line": line, "name": names.get(line, "")})
+    assert [d["line"] for d in body["decided"]] == stand
+
+
+def test_one_decision_leaves_the_other_question_open(atom):
+    body = {"open": [{"message": 1, "line": "How long should the launch film be?"}, {"message": 1, "line": "Where do we shoot the opening?"}]}
+    atom.pages._add(body, "decided", {"message": 2, "line": HARBOUR})
+    assert [q["line"] for q in body["open"]] == ["How long should the launch film be?"]
+    body = {"open": [{"message": 1, "line": "How long should the launch film be?"}, {"message": 1, "line": "Where do we film the opening shot?"}]}
+    atom.pages._add(body, "decided", {"message": 2, "line": FOUR})
+    assert [q["line"] for q in body["open"]] == ["Where do we film the opening shot?"]
+
+
 @pytest.mark.parametrize(("line", "settled"), [("Let's make the launch film four minutes long.", True), ("Let's use the harbour in the launch film.", False)])
 def test_how_long_is_only_answered_by_a_number(atom, ai, line, settled):
     say(atom, [("user", "How long should the launch film be? I have two options."), ("user", line)], 86_400)
